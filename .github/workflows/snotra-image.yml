@@ -1,0 +1,108 @@
+name: Snotra image
+
+# Builds the LibreChat API image (Dockerfile.multi, target api-build: the same
+# image upstream publishes as librechat-api) from the `snotra` branch of this
+# fork, and pushes it to ghcr.io/<owner>/librechat-api. Derived from
+# tag-images.yml and docker-publish.yml, reduced to what Snotra needs: one
+# architecture (the Coolify server is amd64), GHCR only, GITHUB_TOKEN only.
+#
+# One tag, never rewritten: <upstream version>-snotra-<12-char sha>, e.g.
+# v0.8.9-snotra-0123456789ab. The upstream version is the nearest v* tag the
+# branch starts from. Snotra's compose pins this tag.
+#
+# Never runs on pull requests: a PR build would get a token able to push.
+
+on:
+  push:
+    branches:
+      - snotra
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: snotra-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and push librechat-api (amd64)
+    # A manual run from another branch would publish an image Snotra never reviewed.
+    if: github.ref == 'refs/heads/snotra'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          # Full history and tags: the upstream version comes from `git describe`.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Registry names must be lowercase, and the repository owner is not guaranteed to be.
+      - name: Compute build metadata
+        env:
+          BUILD_BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_VERSION=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD)
+          if [[ ! "$UPSTREAM_VERSION" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+            echo "::error::Nearest upstream tag is not v<semver>: $UPSTREAM_VERSION"
+            exit 1
+          fi
+          printf 'GHCR_IMAGE=ghcr.io/%s/librechat-api\n' "${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+          printf 'IMAGE_TAG=%s-snotra-%s\n' "$UPSTREAM_VERSION" "$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
+          printf 'BUILD_COMMIT=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          printf 'BUILD_BRANCH=%s\n' "$BUILD_BRANCH_NAME" >> "$GITHUB_ENV"
+          printf 'BUILD_DATE=%s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
+
+      # A tag is never rewritten: a second run on the same commit stops here.
+      - name: Refuse an existing tag
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "${GHCR_IMAGE}:${IMAGE_TAG}" > /dev/null 2>&1; then
+            echo "::error::${GHCR_IMAGE}:${IMAGE_TAG} already exists; tags are never rewritten."
+            exit 1
+          fi
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.multi
+          target: api-build
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.GHCR_IMAGE }}:${{ env.IMAGE_TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.BUILD_COMMIT }}
+          cache-from: type=gha,scope=snotra-image
+          cache-to: type=gha,scope=snotra-image,mode=max
+          build-args: |
+            BUILD_COMMIT=${{ env.BUILD_COMMIT }}
+            BUILD_BRANCH=${{ env.BUILD_BRANCH }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+
+      - name: Inspect image
+        env:
+          BUILD_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "Pushed ${GHCR_IMAGE}:${IMAGE_TAG} (${BUILD_DIGEST})"
+          docker buildx imagetools inspect "${GHCR_IMAGE}:${IMAGE_TAG}"
