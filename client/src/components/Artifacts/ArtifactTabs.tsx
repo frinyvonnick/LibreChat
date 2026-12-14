@@ -5,7 +5,9 @@ import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { editor } from 'monaco-editor';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
 import { MermaidRenderer } from '~/components/Messages/Content/Mermaid/Mermaid';
+import { CANVAS_PAGE_ARTIFACT_TYPE } from './canvasDropTools'; // fork (snotra)
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
+import CanvasPageFrame from './CanvasPageFrame'; // fork (snotra)
 import { useArtifactCode } from '~/Providers/EditorContext';
 import { normalizeArtifactType } from '~/utils/artifacts';
 import { ArtifactCodeEditor } from './ArtifactCodeEditor';
@@ -86,6 +88,9 @@ function MermaidArtifactTabs({
 }
 
 export default function ArtifactTabs(props: ArtifactTabsProps) {
+  if (props.artifact.type === CANVAS_PAGE_ARTIFACT_TYPE) {
+    return <CanvasPageFrame artifact={props.artifact} />; // fork (snotra)
+  }
   if (normalizeArtifactType(props.artifact.type ?? '') === MERMAID_ARTIFACT_TYPE) {
     return (
       <MermaidArtifactTabs

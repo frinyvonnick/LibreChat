@@ -1,0 +1,153 @@
+import { Constants } from 'librechat-data-provider';
+
+/**
+ * Fork (snotra) L2: which canvas-drop tool calls show the page in the side panel.
+ *
+ * Provisional split (Q5, 14/12), kept to two named lists so it changes in one line: moving
+ * `create_canvas` and `update_canvas` to the first list makes them open the panel too. No
+ * other file names these tools.
+ */
+
+/** Tools that change the live version: a card, and the panel opens on its own during the reply. */
+export const CANVAS_DROP_AUTO_OPEN_TOOLS = [
+  'deploy_canvas',
+  'finalize_deploy',
+  'publish_changes',
+  'publish_draft',
+  'confirm_publication',
+  'rollback_canvas',
+] as const;
+
+/** Tools that draw a card to click, without opening the panel. */
+export const CANVAS_DROP_CARD_ONLY_TOOLS = ['create_canvas', 'update_canvas'] as const;
+
+export const CANVAS_DROP_SERVER_NAME = 'canvas-drop';
+export const CANVAS_PAGE_ARTIFACT_TYPE = 'application/vnd.snotra.canvas-page';
+
+/** The one tool whose answer, not its arguments, names the page. */
+const ID_FROM_OUTPUT_TOOL = 'create_canvas';
+const EMBED_ENTRY_PATH = '/.well-known/canvas-drop/embed';
+const CANVAS_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const LINK_TOKEN_PATTERN = /^cdl1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+const TOOL_SUFFIX = `${Constants.mcp_delimiter}${CANVAS_DROP_SERVER_NAME}`;
+const autoOpenTools = new Set<string>(CANVAS_DROP_AUTO_OPEN_TOOLS);
+const cardOnlyTools = new Set<string>(CANVAS_DROP_CARD_ONLY_TOOLS);
+
+export type CanvasDropToolMatch = { tool: string; autoOpen: boolean };
+
+/** `deploy_canvas_mcp_canvas-drop` → `{ tool: 'deploy_canvas', autoOpen: true }`. */
+export function matchCanvasDropTool(name: string | null | undefined): CanvasDropToolMatch | null {
+  if (name == null || !name.endsWith(TOOL_SUFFIX)) {
+    return null;
+  }
+  const tool = name.slice(0, -TOOL_SUFFIX.length);
+  if (autoOpenTools.has(tool)) {
+    return { tool, autoOpen: true };
+  }
+  if (cardOnlyTools.has(tool)) {
+    return { tool, autoOpen: false };
+  }
+  return null;
+}
+
+/** What the artifact stores: never a token, only the page and its public address. */
+export type CanvasPage = { canvasId: string; url: string | null };
+
+function readObject(value: unknown): Record<string, unknown> | null {
+  let parsed = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function readCanvasId(value: unknown): string | null {
+  return typeof value === 'string' && CANVAS_ID_PATTERN.test(value) ? value : null;
+}
+
+/** The public page address, for « Ouvrir dans un onglet ». Only `https:` is kept. */
+function readPageUrl(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.username === '' && url.password === ''
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page a finished canvas-drop call is about, or `null` when no card should show: another
+ * tool, a call still running or failed, an answer that is not the tool's JSON object.
+ */
+export function readCanvasPage({
+  name,
+  args,
+  output,
+  failed = false,
+}: {
+  name: string | null | undefined;
+  args: unknown;
+  output?: string | null;
+  failed?: boolean;
+}): (CanvasPage & { autoOpen: boolean }) | null {
+  const match = matchCanvasDropTool(name);
+  if (match == null || failed || !output) {
+    return null;
+  }
+  const answer = readObject(output);
+  if (answer == null) {
+    return null;
+  }
+  const canvasId =
+    match.tool === ID_FROM_OUTPUT_TOOL
+      ? readCanvasId(answer.id)
+      : readCanvasId(readObject(args)?.id);
+  if (canvasId == null) {
+    return null;
+  }
+  return { canvasId, url: readPageUrl(answer.url), autoOpen: match.autoOpen };
+}
+
+export function canvasPageArtifactId(canvasId: string): string {
+  return `canvas-page-${canvasId}`;
+}
+
+/**
+ * Shape check of an entry address before it goes into the frame. The server already checked
+ * the host against the canvas-drop MCP host; the client refuses anything that is not
+ * `https://<page host>/.well-known/canvas-drop/embed?t=cdl1.…`.
+ */
+export function isCanvasEmbedUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  const params = [...url.searchParams.keys()];
+  return (
+    url.protocol === 'https:' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.port === '' &&
+    url.hash === '' &&
+    url.hostname.split('.').length >= 3 &&
+    url.pathname === EMBED_ENTRY_PATH &&
+    params.length === 1 &&
+    params[0] === 't' &&
+    LINK_TOKEN_PATTERN.test(url.searchParams.get('t') ?? '')
+  );
+}
