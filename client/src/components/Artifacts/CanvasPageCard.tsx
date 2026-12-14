@@ -1,0 +1,120 @@
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import type { ArtifactRowKind } from '~/utils/artifacts';
+import type { Artifact } from '~/common';
+import { readCanvasPage, canvasPageArtifactId, CANVAS_PAGE_ARTIFACT_TYPE } from './canvasDropTools';
+import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
+import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useLocalize } from '~/hooks';
+
+const CANVAS_PAGE_ROW_KIND: ArtifactRowKind = {
+  lang: '',
+  label: { text: 'canvas-drop' },
+  rendersPreview: true,
+  fallbackGlyph: 'preview',
+};
+
+interface CanvasPageCardProps {
+  name: string | null | undefined;
+  args: unknown;
+  output?: string | null;
+  failed?: boolean;
+}
+
+/** The page slug, read from its public address, names the row; the generic label otherwise. */
+function pageTitle(url: string | null): string | null {
+  if (url == null) {
+    return null;
+  }
+  return new URL(url).hostname.split('.')[0] || null;
+}
+
+/**
+ * Fork (snotra) L2: the card under a canvas-drop tool call that shows the page in the side
+ * panel. It follows `ToolArtifactCard`: one registration per page (the latest card claims
+ * it), the panel opens on its own only for a card mounted during the reply and only for the
+ * tools of `CANVAS_DROP_AUTO_OPEN_TOOLS`; in history it waits for a click. The artifact holds
+ * `{ canvasId, url }` only: the frame asks for its single-use link at every opening.
+ */
+function CanvasPageCardView({
+  page,
+}: {
+  page: { canvasId: string; url: string | null; autoOpen: boolean };
+}) {
+  const localize = useLocalize();
+  const claimKey = useId();
+  const artifactId = canvasPageArtifactId(page.canvasId);
+  const { useMessage, useArtifactPanel, useToolArtifactClaim } = useMessagePartsHost();
+  const { isSubmitting, messageId } = useMessage();
+  const { currentArtifactId, registered, register, open, close } = useArtifactPanel(artifactId);
+  const [claim, setClaim] = useToolArtifactClaim(artifactId);
+  const mountedDuringReply = useRef(isSubmitting === true);
+  const isMyClaim = claim === claimKey;
+  const isSelected = currentArtifactId === artifactId;
+  const title = pageTitle(page.url) ?? localize('com_ui_canvas_page');
+
+  const artifact = useMemo<Artifact>(
+    () => ({
+      id: artifactId,
+      type: CANVAS_PAGE_ARTIFACT_TYPE,
+      title,
+      content: JSON.stringify({ canvasId: page.canvasId, url: page.url }),
+      messageId: messageId || undefined,
+      lastUpdateTime: Date.now(),
+    }),
+    [artifactId, title, page.canvasId, page.url, messageId],
+  );
+
+  useLayoutEffect(() => {
+    setClaim(claimKey);
+    return () => {
+      setClaim((previous) => (previous === claimKey ? null : previous));
+    };
+  }, [claimKey, setClaim]);
+
+  useEffect(() => {
+    if (!isMyClaim) {
+      return;
+    }
+    if (
+      registered != null &&
+      registered.content === artifact.content &&
+      registered.type === artifact.type &&
+      registered.title === artifact.title
+    ) {
+      return;
+    }
+    register(artifact);
+  }, [artifact, registered, isMyClaim, register]);
+
+  useEffect(() => {
+    if (page.autoOpen && mountedDuringReply.current) {
+      open(artifactId);
+    }
+  }, [artifactId, page.autoOpen, open]);
+
+  if (claim != null && !isMyClaim) {
+    return null;
+  }
+
+  return (
+    <ArtifactRow
+      title={title}
+      kind={CANVAS_PAGE_ROW_KIND}
+      isSelected={isSelected}
+      onOpen={() => (isSelected ? close() : open(artifactId))}
+      artifactId={artifactId}
+    />
+  );
+}
+
+const CanvasPageCard = memo(({ name, args, output, failed }: CanvasPageCardProps) => {
+  const page = readCanvasPage({ name, args, output, failed });
+  if (page == null) {
+    return null;
+  }
+  return <CanvasPageCardView key={page.canvasId} page={page} />;
+});
+
+CanvasPageCard.displayName = 'CanvasPageCard';
+
+export default CanvasPageCard;

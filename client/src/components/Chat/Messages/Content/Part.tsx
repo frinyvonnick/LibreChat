@@ -48,6 +48,8 @@ import {
   SubagentCall,
   SteerPart,
 } from './Parts';
+import { withCanvasPageCard } from '~/components/Artifacts/canvasDropRenderer'; // fork (snotra)
+import { matchCanvasDropTool } from '~/components/Artifacts/canvasDropTools'; // fork (snotra)
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
@@ -407,8 +409,13 @@ const renderDefaultTool: ToolRenderer = ({
   />
 );
 
+const renderCanvasDropTool = withCanvasPageCard(renderDefaultTool); // fork (snotra)
+
 /** Calls a name alone cannot route: programmatic bash by its arguments, handoffs by prefix. */
 const matchTool = ({ name, args }: AgentToolCall): ToolRenderer | undefined => {
+  if (matchCanvasDropTool(name) != null) {
+    return renderCanvasDropTool; // fork (snotra): canvas-drop page card
+  }
   if (isBashProgrammaticToolCall(name, args)) {
     return renderBashProgrammatic;
   }
