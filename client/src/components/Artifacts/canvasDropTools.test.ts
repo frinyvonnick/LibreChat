@@ -196,18 +196,22 @@ describe('readCanvasPage', () => {
     ).toBeNull();
   });
 
-  it.each(['http://ma-page.yvonnickfrin.page/', 'javascript:alert(1)', 'not a url', 42])(
-    'keeps no tab address for %p',
-    (url) => {
-      expect(
-        readCanvasPage({
-          name: 'deploy_canvas_mcp_canvas-drop',
-          args: { id: 'cnv_1' },
-          output: JSON.stringify({ url }),
-        })?.url,
-      ).toBeNull();
-    },
-  );
+  it.each([
+    'http://ma-page.yvonnickfrin.page/',
+    'javascript:alert(1)',
+    'not a url',
+    42,
+    'https://evil.example/',
+    'https://ma-page.yvonnickfrin.page.evil.example/',
+  ])('keeps no tab address for %p', (url) => {
+    expect(
+      readCanvasPage({
+        name: 'deploy_canvas_mcp_canvas-drop',
+        args: { id: 'cnv_1' },
+        output: JSON.stringify({ url }),
+      })?.url,
+    ).toBeNull();
+  });
 
   it('ignores another tool', () => {
     expect(
@@ -241,6 +245,13 @@ describe('isCanvasEmbedUrl', () => {
     ['a fragment', `${entry}#x`],
     ['a session token', entry.replace('cdl1.', 'cds1.')],
     ['not a URL', 'nope'],
+    ['another site', `https://ma-page.evil.example/.well-known/canvas-drop/embed?t=${token}`],
+    ['the base host itself', `https://yvonnickfrin.page/.well-known/canvas-drop/embed?t=${token}`],
+    ['two labels', `https://a.b.yvonnickfrin.page/.well-known/canvas-drop/embed?t=${token}`],
+    [
+      'a look-alike host',
+      `https://ma-page.yvonnickfrin.page.evil.example/.well-known/canvas-drop/embed?t=${token}`,
+    ],
   ])('refuses %s', (_label, url) => {
     expect(isCanvasEmbedUrl(url)).toBe(false);
   });

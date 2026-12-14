@@ -143,6 +143,42 @@ describe('CanvasPageFrame', () => {
     );
   });
 
+  it('refuses a well-formed entry address on another site', async () => {
+    mockPost.mockResolvedValue({
+      embedUrl: `https://ma-page.evil.example/.well-known/canvas-drop/embed?t=${TOKEN}`,
+      expiresAt: '2026-12-15T08:02:00.000Z',
+    });
+    render(<CanvasPageFrame artifact={artifact()} />);
+
+    expect(await screen.findByText('com_ui_canvas_page_unavailable')).toBeInTheDocument();
+    expect(screen.queryByTitle('ma-page')).not.toBeInTheDocument();
+  });
+
+  it.each(['javascript:alert(1)', 'https://evil.example/'])(
+    'never links a tab to %s, an address outside canvas-drop',
+    async (url) => {
+      render(<CanvasPageFrame artifact={artifact(url)} />);
+      await screen.findByTitle('ma-page');
+
+      expect(screen.getByRole('link', { name: 'com_ui_canvas_page_open_tab' })).toHaveAttribute(
+        'href',
+        PAGE_URL,
+      );
+    },
+  );
+
+  it('ignores an artifact of this type that no page card registered', () => {
+    /** A message can declare any artifact type in its text; only the card names `canvas-page-<id>`. */
+    render(
+      <CanvasPageFrame
+        artifact={{ ...artifact(), id: 'page_application/vnd.snotra.canvas-page_x_msg-1' }}
+      />,
+    );
+
+    expect(screen.getByText('com_ui_canvas_page_unavailable')).toBeInTheDocument();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
   it('shows a network failure as unavailable', async () => {
     mockPost.mockRejectedValue(new Error('Network Error'));
     render(<CanvasPageFrame artifact={artifact()} />);

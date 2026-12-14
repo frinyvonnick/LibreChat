@@ -5,7 +5,13 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useReinitializeMCPServerMutation } from 'librechat-data-provider/react-query';
 import type { TranslationKeys } from '~/hooks';
 import type { Artifact } from '~/common';
-import { CANVAS_DROP_SERVER_NAME, isCanvasEmbedUrl } from './canvasDropTools';
+import {
+  CANVAS_DROP_SERVER_NAME,
+  canvasPageArtifactId,
+  isCanvasEmbedUrl,
+  readCanvasId,
+  readPageUrl,
+} from './canvasDropTools';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -33,13 +39,18 @@ type FrameState =
 
 type EmbedLink = { embedUrl?: unknown; expiresAt?: unknown };
 
-function readPage(content: string | undefined): { canvasId: string; url: string | null } | null {
+/**
+ * The page of an artifact a page card registered. A message can declare an artifact of this
+ * type in its text, so the id must be the card's, and the content is checked again.
+ */
+function readPage(artifact: Artifact): { canvasId: string; url: string | null } | null {
   try {
-    const page = JSON.parse(content ?? '') as { canvasId?: unknown; url?: unknown };
-    if (typeof page.canvasId !== 'string' || page.canvasId === '') {
+    const page = JSON.parse(artifact.content ?? '') as { canvasId?: unknown; url?: unknown };
+    const canvasId = readCanvasId(page.canvasId);
+    if (canvasId == null || artifact.id !== canvasPageArtifactId(canvasId)) {
       return null;
     }
-    return { canvasId: page.canvasId, url: typeof page.url === 'string' ? page.url : null };
+    return { canvasId, url: readPageUrl(page.url) };
   } catch {
     return null;
   }
@@ -52,7 +63,7 @@ function readErrorCode(error: unknown): string {
 
 export default function CanvasPageFrame({ artifact }: { artifact: Artifact }) {
   const localize = useLocalize();
-  const page = useMemo(() => readPage(artifact.content), [artifact.content]);
+  const page = useMemo(() => readPage(artifact), [artifact]);
   const [state, setState] = useState<FrameState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const { mutateAsync: reinitialize } = useReinitializeMCPServerMutation();

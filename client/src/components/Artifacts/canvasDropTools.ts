@@ -22,12 +22,15 @@ export const CANVAS_DROP_AUTO_OPEN_TOOLS = [
 export const CANVAS_DROP_CARD_ONLY_TOOLS = ['create_canvas', 'update_canvas'] as const;
 
 export const CANVAS_DROP_SERVER_NAME = 'canvas-drop';
+/** Pages live on `<slug>.<base host>`; the frame and the tab link never leave it. */
+export const CANVAS_DROP_PAGE_BASE_HOST = 'yvonnickfrin.page';
 export const CANVAS_PAGE_ARTIFACT_TYPE = 'application/vnd.snotra.canvas-page';
 
 /** The one tool whose answer, not its arguments, names the page. */
 const ID_FROM_OUTPUT_TOOL = 'create_canvas';
 const EMBED_ENTRY_PATH = '/.well-known/canvas-drop/embed';
 const CANVAS_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const PAGE_LABEL_PATTERN = /^[a-z0-9-]{1,63}$/;
 const LINK_TOKEN_PATTERN = /^cdl1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 const TOOL_SUFFIX = `${Constants.mcp_delimiter}${CANVAS_DROP_SERVER_NAME}`;
@@ -69,20 +72,32 @@ function readObject(value: unknown): Record<string, unknown> | null {
   return parsed as Record<string, unknown>;
 }
 
-function readCanvasId(value: unknown): string | null {
+export function readCanvasId(value: unknown): string | null {
   return typeof value === 'string' && CANVAS_ID_PATTERN.test(value) ? value : null;
 }
 
-/** The public page address, for « Ouvrir dans un onglet ». Only `https:` is kept. */
-function readPageUrl(value: unknown): string | null {
+/** `https://<one label>.<base host>`, without credentials or port. */
+function isPageOrigin(url: URL): boolean {
+  const suffix = `.${CANVAS_DROP_PAGE_BASE_HOST}`;
+  const { hostname } = url;
+  return (
+    url.protocol === 'https:' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.port === '' &&
+    hostname.endsWith(suffix) &&
+    PAGE_LABEL_PATTERN.test(hostname.slice(0, -suffix.length))
+  );
+}
+
+/** The public page address, for « Ouvrir dans un onglet »: a page host of canvas-drop only. */
+export function readPageUrl(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
   }
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.username === '' && url.password === ''
-      ? url.href
-      : null;
+    return isPageOrigin(url) ? url.href : null;
   } catch {
     return null;
   }
@@ -126,9 +141,9 @@ export function canvasPageArtifactId(canvasId: string): string {
 }
 
 /**
- * Shape check of an entry address before it goes into the frame. The server already checked
- * the host against the canvas-drop MCP host; the client refuses anything that is not
- * `https://<page host>/.well-known/canvas-drop/embed?t=cdl1.…`.
+ * Check of an entry address before it goes into the frame. The server already checked the
+ * host against the canvas-drop MCP host; the client checks again, and refuses anything that
+ * is not `https://<slug>.<base host>/.well-known/canvas-drop/embed?t=cdl1.…`.
  */
 export function isCanvasEmbedUrl(value: string): boolean {
   let url: URL;
@@ -139,12 +154,8 @@ export function isCanvasEmbedUrl(value: string): boolean {
   }
   const params = [...url.searchParams.keys()];
   return (
-    url.protocol === 'https:' &&
-    url.username === '' &&
-    url.password === '' &&
-    url.port === '' &&
+    isPageOrigin(url) &&
     url.hash === '' &&
-    url.hostname.split('.').length >= 3 &&
     url.pathname === EMBED_ENTRY_PATH &&
     params.length === 1 &&
     params[0] === 't' &&
