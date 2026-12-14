@@ -51,7 +51,9 @@ export default function Row({
           <div className="text-text-secondary text-xs break-words">{description}</div>
         )}
       </div>
-      {children != null && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+      {children != null && (
+        <div className="flex max-w-[60%] shrink-0 items-center gap-2">{children}</div>
+      )}
     </div>
   );
 }
