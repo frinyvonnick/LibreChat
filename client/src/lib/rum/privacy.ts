@@ -40,6 +40,7 @@ const CREDENTIAL_ROUTES = [
   /\/api\/channels\/workspaces\/connect\/?$/i,
   /\/api\/channels\/links\/(?:preview|accept)\/?$/i,
   /\/api\/agents\/[^/]+\/channels\/[^/]+\/?$/i,
+  /\/api\/canvas-drop\/embed-link\/?$/i, // fork (snotra): single-use embed token
 ];
 
 /** Match the request URL, not the current page, so buffered auth calls stay protected. */
