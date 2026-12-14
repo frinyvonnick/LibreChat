@@ -147,6 +147,7 @@ const {
   applyAttachmentOnlyText,
   hydrateMissingIndexTokenCounts,
   injectSkillPrimes,
+  moveDynamicInstructionsToMessages,
   buildAgentEventActorSkillMessages,
   collectFreshSkillPrimeNames,
   isSkillPrimeMessage,
@@ -4959,6 +4960,18 @@ class AgentClient extends BaseClient {
               hasMessageFormatOptions ? messageFormatOptions : undefined,
             ).messages
           : memorySourceMessages;
+
+      /** A custom OpenAI-compatible server caches by prefix: a single agent's dynamic system
+       *  tail moves before the latest user message, so a changed memory or file list does not
+       *  make the server re-read the whole history. */
+      if (!this.agentConfigs || this.agentConfigs.size === 0) {
+        ({ messages: initialMessages, indexTokenCountMap } = moveDynamicInstructionsToMessages({
+          agent: this.options.agent,
+          messages: initialMessages,
+          indexTokenCountMap,
+          tokenCounter,
+        }));
+      }
 
       /**
        * @param {BaseMessage[]} messages
