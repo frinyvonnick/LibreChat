@@ -132,18 +132,33 @@ describe('POST /api/canvas-drop/embed-link', () => {
     expect(response.body).toEqual({ code });
   });
 
-  it('asks to reconnect canvas-drop when the MCP connection needs OAuth', async () => {
-    mockCallTool.mockImplementation(async ({ oauthStart }) => {
-      await oauthStart('https://yvonnickfrin.page/oauth/authorize?state=x');
-      throw new Error('OAuth flow initiated - return early');
+  it('asks to reconnect canvas-drop at once, without waiting for a sign-in nobody will do', async () => {
+    /** Like `MCPManager.callTool`: an attended caller waits on the OAuth flow until its signal
+     *  aborts; an unattended one leaves at the first prompt with `OAuthPromptUnattendedError`. */
+    mockCallTool.mockImplementation(async ({ unattended, oauthStart, options }) => {
+      if (unattended) {
+        const error = new Error('MCP sign-in is required and cannot be completed');
+        error.name = 'OAuthPromptUnattendedError';
+        error.code = 'mcp_reauth_required';
+        throw error;
+      }
+      await oauthStart?.('https://yvonnickfrin.page/oauth/authorize?state=x');
+      await new Promise((_resolve, reject) =>
+        options.signal.addEventListener('abort', () => reject(options.signal.reason)),
+      );
     });
 
-    const response = await request(createApp())
+    const answered = request(createApp())
       .post('/api/canvas-drop/embed-link')
-      .send({ canvasId: 'cnv_123' });
+      .send({ canvasId: 'cnv_123' })
+      .then((response) => response);
+    const tooSlow = new Promise((resolve) => setTimeout(() => resolve('too slow'), 1000));
+    const response = await Promise.race([answered, tooSlow]);
 
+    expect(response).not.toBe('too slow');
     expect(response.status).toBe(424);
     expect(response.body).toEqual({ code: 'MCP_REAUTH_REQUIRED' });
+    expect(mockCallTool.mock.calls[0][0].unattended).toBe(true);
   });
 
   it('asks to reconnect canvas-drop when the credential is rejected', async () => {

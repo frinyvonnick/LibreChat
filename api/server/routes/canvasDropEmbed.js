@@ -37,6 +37,7 @@ const REFUSALS = [
 
 /** Errors after which only a new OAuth consent helps; matched by name across bundles. */
 const REAUTH_ERROR_NAMES = new Set([
+  'OAuthPromptUnattendedError',
   'MCPAuthenticationRejectedError',
   'MCPAuthenticationRefreshError',
   'OpenIDReauthRequiredError',
@@ -139,13 +140,13 @@ function classifyRefusal(text) {
 }
 
 /**
- * Calls `create_embed_link` with the person's MCP connection. An OAuth prompt is not
- * forwarded anywhere: it only marks the call as needing a reconnection.
- * @param {{ req: import('express').Request, canvasId: string, signal: AbortSignal,
- *   onReauthRequired: () => void }} args
+ * Calls `create_embed_link` with the person's MCP connection. The call is unattended: nobody
+ * follows an OAuth prompt from here, so the first prompt ends the call at once with
+ * `OAuthPromptUnattendedError` instead of waiting the whole timeout for a sign-in.
+ * @param {{ req: import('express').Request, canvasId: string, signal: AbortSignal }} args
  * @returns {Promise<{ configured: false } | { configured: true, text: string, baseHost: string }>}
  */
-async function callEmbedTool({ req, canvasId, signal, onReauthRequired }) {
+async function callEmbedTool({ req, canvasId, signal }) {
   const user = createSafeUser(req.user);
   const configServers = await resolveConfigServers(req);
   const serverConfig = await getMCPServersRegistry().getServerConfig(
@@ -168,9 +169,7 @@ async function callEmbedTool({ req, canvasId, signal, onReauthRequired }) {
     options: { signal },
     flowManager: getFlowStateManager(getLogStores(CacheKeys.FLOWS)),
     tokenMethods: { findToken, createToken, updateToken, deleteTokens },
-    oauthStart: async () => {
-      onReauthRequired();
-    },
+    unattended: true,
   });
   return { configured: true, text: typeof text === 'string' ? text : '', baseHost };
 }
@@ -184,17 +183,9 @@ async function createEmbedLink(req, res) {
     return send(failures.invalidRequest);
   }
 
-  let reauthRequired = false;
   const signal = AbortSignal.timeout(EMBED_LINK_TIMEOUT_MS);
   try {
-    const result = await callEmbedTool({
-      req,
-      canvasId,
-      signal,
-      onReauthRequired: () => {
-        reauthRequired = true;
-      },
-    });
+    const result = await callEmbedTool({ req, canvasId, signal });
     if (!result.configured) {
       return send(failures.embedDisabled);
     }
@@ -208,7 +199,7 @@ async function createEmbedLink(req, res) {
     }
     return send(failure);
   } catch (error) {
-    if (reauthRequired || REAUTH_ERROR_NAMES.has(error?.name)) {
+    if (REAUTH_ERROR_NAMES.has(error?.name)) {
       return send(failures.reauthRequired);
     }
     // Only the error class: its message may echo the connection or the tool answer.
