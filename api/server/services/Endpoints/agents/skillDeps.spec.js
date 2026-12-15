@@ -95,7 +95,11 @@ const mockDb = {
 
 jest.mock('~/models', () => mockDb);
 
-const { getSkillToolDeps, getSkillManagementFileSaver } = require('./skillDeps');
+const {
+  getSkillToolDeps,
+  getSkillManagementFileSaver,
+  canAuthorSkillFiles,
+} = require('./skillDeps');
 
 describe('skillDeps saveSkillFileContent', () => {
   beforeEach(() => {
@@ -190,5 +194,30 @@ describe('skillDeps saveSkillFileContent', () => {
     });
     expect(mockSaveSkillManagementFileContent).toHaveBeenCalledWith(params);
     expect(mockSaveSkillFileContent).not.toHaveBeenCalled();
+  });
+});
+
+/* Fork (snotra) P2: `canAuthorSkillFiles` is the public face of `isAgentSkillAuthoringEnabledForRun`. */
+describe('skill writing for a saved agent', () => {
+  const run = (agent) =>
+    canAuthorSkillFiles({
+      agent,
+      scopedEditableSkillIds: ['skill-1'],
+      skillCreateAllowed: true,
+      skillsCapabilityEnabled: true,
+      ephemeralSkillsToggle: true,
+    });
+
+  it('stays closed with chosen skills while skill_authoring_enabled is false', () => {
+    expect(run({ id: 'agent_saved', skills_enabled: true, skill_authoring_enabled: false })).toBe(
+      false,
+    );
+    expect(run({ id: 'agent_saved', skills_enabled: true })).toBe(false);
+  });
+
+  it('opens when skill_authoring_enabled is true', () => {
+    expect(run({ id: 'agent_saved', skills_enabled: true, skill_authoring_enabled: true })).toBe(
+      true,
+    );
   });
 });
