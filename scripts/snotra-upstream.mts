@@ -3,25 +3,32 @@
  * Fork snotra: UPSTREAM.md must name every commit the fork adds on top of its
  * upstream base, and nothing else.
  *
- * The added commits are the non-merge commits of `<base>..HEAD`, the base being
- * the "Commit de base" line of UPSTREAM.md. Each one must appear in the list of
- * added commits (lines "- `<hash>` <title>") and on at least one "Commit :" line
- * of the QA; every hash of those lines must be an added commit. A commit that
- * only touches UPSTREAM.md is left out: no commit can hold its own hash, so the
- * list and the QA of a patch land in such a commit after the patch. A branch
- * without UPSTREAM.md (upstream's own branches) has nothing to check.
+ * For a commit, the script reads UPSTREAM.md as that commit holds it. The base
+ * must be the commit of the upstream tag the file names ("Version d'origine").
+ * The added commits are the non-merge commits of `<base>..<commit>`, less those
+ * that only touch UPSTREAM.md: no commit can hold its own hash, so the list
+ * line and the scenarios of a patch land in such a commit after the patch.
+ * Each added commit must appear in the list (lines "- `<hash>` <title>") and on
+ * at least one "Commit :" line of the QA; every hash of those lines must be an
+ * added commit; a branch that adds nothing is refused. A fork commit without
+ * UPSTREAM.md is refused.
  *
- * Runs from .husky/pre-push, before upstream's own pre-push checks:
+ *   node scripts/snotra-upstream.mts                 checks HEAD
+ *   node scripts/snotra-upstream.mts --pushed-refs   checks the refs on stdin
  *
- *   node scripts/snotra-upstream.mts
+ * .husky/pre-push uses the second form with the lines git gives the hook,
+ * `<local ref> <local sha> <remote ref> <remote sha>`. It checks the pushed
+ * branches of the fork, those whose commit holds this script; deletions, tags
+ * and upstream branches have nothing to check.
  */
 
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 export interface Upstream {
+  version: string;
   base: string;
   /** Hashes of the list of added commits, in file order. */
   listed: string[];
@@ -29,17 +36,39 @@ export interface Upstream {
   scenarioCommits: string[];
 }
 
+export interface GitResult {
+  ok: boolean;
+  out: string;
+  err: string;
+}
+
+export type Git = (args: string[]) => GitResult;
+
 const UPSTREAM_FILE = 'UPSTREAM.md';
+const SCRIPT_FILE = 'scripts/snotra-upstream.mts';
+const UPSTREAM_REPOSITORY = 'https://github.com/danny-avila/LibreChat.git';
+const VERSION_LINE = /^(?:- )?Version d['’]origine\s*:\s*`(v\d+\.\d+\.\d+)`/m;
 const BASE_LINE = /^(?:- )?Commit de base\s*:\s*`([0-9a-f]{40})`/m;
 const LIST_LINE = /^- `([0-9a-f]{7,40})`/;
 const SCENARIO_LINE = /^\s*(?:[-*>]\s*)?Commit\s*:\s*(.*?)(?:\s+—\s+Test\s*:.*)?$/;
 const HASH = /`([0-9a-f]{7,40})`/g;
+const FULL_SHA = /^[0-9a-f]{40}$/;
+const ZERO_SHA = /^0+$/;
 const NOT_ADDED = 'qui n’est pas un commit ajouté (fusion, commit amont ou hash faux)';
 
+/** A fault of UPSTREAM.md, reported as its sentence alone. */
+class UpstreamError extends Error {}
+
+const short = (sha: string): string => sha.slice(0, 9);
+
 export function readUpstream(text: string): Upstream {
+  const version = VERSION_LINE.exec(text)?.[1];
+  if (!version) {
+    throw new UpstreamError('UPSTREAM.md : ligne « Version d’origine : `vX.Y.Z` » introuvable');
+  }
   const base = BASE_LINE.exec(text)?.[1];
   if (!base) {
-    throw new Error(
+    throw new UpstreamError(
       'UPSTREAM.md : ligne « Commit de base : `<sha de 40 caractères>` » introuvable',
     );
   }
@@ -56,7 +85,7 @@ export function readUpstream(text: string): Upstream {
       scenarioCommits.push(...[...scenarioMatch[1].matchAll(HASH)].map((match) => match[1]));
     }
   }
-  return { base, listed, scenarioCommits };
+  return { version, base, listed, scenarioCommits };
 }
 
 /**
@@ -73,7 +102,7 @@ export function addedCommits(log: string): string[] {
     }
   };
   for (const line of log.split(/\r?\n/).filter(Boolean)) {
-    if (/^[0-9a-f]{40}$/.test(line)) {
+    if (FULL_SHA.test(line)) {
       close();
       sha = line;
       files = [];
@@ -87,8 +116,10 @@ export function addedCommits(log: string): string[] {
 
 /** The faults of UPSTREAM.md against the full shas of the added commits; empty when it is right. */
 export function upstreamFaults(upstream: Upstream, added: string[]): string[] {
+  if (added.length === 0) {
+    return ['aucun commit ajouté depuis la base : la base doit être le commit du tag d’origine'];
+  }
   const faults: string[] = [];
-  const short = (sha: string): string => sha.slice(0, 9);
   const names = (hashes: string[], sha: string): boolean =>
     hashes.some((hash) => sha.startsWith(hash));
   const isAdded = (hash: string): boolean => added.some((sha) => sha.startsWith(hash));
@@ -116,37 +147,97 @@ export function upstreamFaults(upstream: Upstream, added: string[]): string[] {
   return faults;
 }
 
+/** The faults of the commit `sha` against its own UPSTREAM.md; empty when it is right. */
+export function commitFaults(sha: string, git: Git): string[] {
+  const file = git(['show', `${sha}:${UPSTREAM_FILE}`]);
+  if (!file.ok) {
+    return [`UPSTREAM.md absent du commit ${short(sha)} : le fork doit garder ce fichier`];
+  }
+  let upstream: Upstream;
+  try {
+    upstream = readUpstream(file.out);
+  } catch (error) {
+    if (error instanceof UpstreamError) {
+      return [error.message];
+    }
+    throw error;
+  }
+  const tag = git(['rev-parse', '--verify', '--quiet', `${upstream.version}^{commit}`]);
+  if (!tag.ok) {
+    return [
+      `tag ${upstream.version} absent de ce dépôt : git fetch ${UPSTREAM_REPOSITORY} tag ${upstream.version}`,
+    ];
+  }
+  if (tag.out.trim() !== upstream.base) {
+    return [
+      `la base ${short(upstream.base)} n’est pas le commit du tag ${upstream.version} (${short(tag.out.trim())})`,
+    ];
+  }
+  const log = git(['log', '--no-merges', '--format=%H', '--name-only', `${upstream.base}..${sha}`]);
+  if (!log.ok) {
+    return [`git log ${short(upstream.base)}..${short(sha)} a échoué : ${log.err}`];
+  }
+  return upstreamFaults(upstream, addedCommits(log.out));
+}
+
+/** The commits of the pushed fork branches: no deletion, no tag, no branch without this script. */
+export function forkBranchCommits(input: string, git: Git): string[] {
+  const commits: string[] = [];
+  for (const line of input.split(/\r?\n/)) {
+    const [localRef, localSha] = line.trim().split(/\s+/);
+    if (!localRef?.startsWith('refs/heads/') || !localSha || !FULL_SHA.test(localSha)) {
+      continue;
+    }
+    if (ZERO_SHA.test(localSha) || !git(['cat-file', '-e', `${localSha}:${SCRIPT_FILE}`]).ok) {
+      continue;
+    }
+    commits.push(localSha);
+  }
+  return [...new Set(commits)];
+}
+
 function main(): number {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const file = resolve(root, UPSTREAM_FILE);
-  if (!existsSync(file)) {
-    return 0;
-  }
-  const upstream = readUpstream(readFileSync(file, 'utf8'));
-  const log = spawnSync(
-    'git',
-    ['log', '--no-merges', '--format=%H', '--name-only', `${upstream.base}..HEAD`],
-    { cwd: root, encoding: 'utf8' },
-  );
-  if (log.status !== 0) {
-    console.error(
-      `snotra-upstream : git log a échoué : ${(log.stderr || log.error?.message || '').trim()}`,
-    );
-    return 1;
-  }
-  const added = addedCommits(log.stdout);
-  const faults = upstreamFaults(upstream, added);
-  if (faults.length > 0) {
-    console.error(`UPSTREAM.md ne correspond pas aux ${added.length} commits ajoutés :`);
-    for (const fault of faults) {
-      console.error(`  - ${fault}`);
+  const git: Git = (args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    return {
+      ok: result.status === 0,
+      out: result.stdout ?? '',
+      err: (result.stderr || result.error?.message || `exited with ${result.status}`).trim(),
+    };
+  };
+  let commits: string[];
+  if (process.argv.includes('--pushed-refs')) {
+    commits = forkBranchCommits(readFileSync(0, 'utf8'), git);
+  } else {
+    const head = git(['rev-parse', 'HEAD']);
+    if (!head.ok) {
+      console.error(`snotra-upstream : git rev-parse HEAD a échoué : ${head.err}`);
+      return 1;
     }
-    return 1;
+    commits = [head.out.trim()];
   }
-  console.log(`UPSTREAM.md : ${added.length} commits ajoutés, tous listés et couverts par la QA.`);
-  return 0;
+  let failed = false;
+  for (const sha of commits) {
+    const faults = commitFaults(sha, git);
+    if (faults.length > 0) {
+      failed = true;
+      console.error(`UPSTREAM.md du commit ${short(sha)} :`);
+      for (const fault of faults) {
+        console.error(`  - ${fault}`);
+      }
+    } else {
+      console.log(`UPSTREAM.md du commit ${short(sha)} : à jour.`);
+    }
+  }
+  return failed ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = main();
+  try {
+    process.exitCode = main();
+  } catch (error) {
+    console.error(`snotra-upstream : ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
 }
