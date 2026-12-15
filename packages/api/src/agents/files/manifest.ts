@@ -215,6 +215,21 @@ export function createRunFileManifest<TArtifact extends RunArtifact>({
     audit({ action: 'inherit', scope, executionId: execution.id, fileIds: [...inputs] });
   }
 
+  /** Fork (snotra) P4: copies an agent spawned of itself (`self`) under the same parent
+   *  execution read each other's publications, so a review copy reads the production copy's
+   *  file. A named agent, or another execution of an agent its parent called, gains nothing. */
+  function isSisterCopy(actor: RunFileActor, provenance: RunFileProvenance): boolean {
+    const execution = executions.get(actor.executionId);
+    return (
+      execution != null &&
+      provenance.parentExecutionId != null &&
+      provenance.agentId === actor.agentId &&
+      provenance.parentAgentId === actor.agentId &&
+      execution.parentId === provenance.parentExecutionId &&
+      execution.parentAgentId === actor.agentId
+    );
+  }
+
   function canRead(actor: RunFileActor, file: TFile): boolean {
     if (inputs.has(file.file_id)) return true;
     const provenance = file.metadata?.runFile;
@@ -222,6 +237,7 @@ export function createRunFileManifest<TArtifact extends RunArtifact>({
     if (actor.executionId === provenance.executionId && actor.agentId === provenance.agentId) {
       return true;
     }
+    if (isSisterCopy(actor, provenance)) return true;
     let parentId = provenance.parentExecutionId;
     let parentAgentId = provenance.parentAgentId;
     const visited = new Set<string>();

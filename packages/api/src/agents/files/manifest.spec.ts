@@ -188,8 +188,44 @@ describe('run file manifest', () => {
     const b = { executionId: 'self-b', agentId: 'lead' };
     manifest.stage(a, { id: 'csv', filename: 'report.csv' });
     const file = await manifest.publish(a, 'csv');
-    expect((await manifest.list(b)).map((entry) => entry.file_id)).not.toContain(file.file_id);
     await expect(manifest.publish(b, 'csv')).rejects.toThrow('Only artifacts');
+    // Fork (snotra) P4: the sister copy reads it (below); it still cannot publish it.
+    expect((await manifest.list(b)).map((entry) => entry.file_id)).toContain(file.file_id);
+  });
+
+  /** Fork (snotra) P4: the review copy of a producer reads the file its production copy
+   *  published; no other execution gains anything. */
+  it('lets a self copy read what its sister copy published, and nobody else', async () => {
+    const { manifest } = setup();
+    for (const id of ['copy-produce', 'copy-review']) {
+      manifest.register({
+        id,
+        parentId: 'parent',
+        parentAgentId: 'lead',
+        agentIds: ['lead'],
+        allowedAgentIds: [],
+      });
+    }
+    manifest.register({
+      id: 'child-again',
+      parentId: 'parent',
+      parentAgentId: 'lead',
+      agentIds: ['worker'],
+      allowedAgentIds: [],
+    });
+    const produce = { executionId: 'copy-produce', agentId: 'lead' };
+    const review = { executionId: 'copy-review', agentId: 'lead' };
+    manifest.stage(produce, { id: 'xlsx', filename: 'depenses.xlsx' });
+    const copyFile = await manifest.publish(produce, 'xlsx');
+    manifest.stage(child, { id: 'csv', filename: 'report.csv' });
+    const childFile = await manifest.publish(child, 'csv');
+
+    const ids = async (actor: { executionId: string; agentId: string }) =>
+      (await manifest.getFiles(actor)).map((file) => file.file_id);
+    expect(await ids(review)).toEqual(['input', copyFile.file_id]);
+    expect(await ids(sibling)).toEqual(['input']);
+    expect(await ids({ executionId: 'child-again', agentId: 'worker' })).toEqual(['input']);
+    expect(await ids(child)).toEqual(['input', childFile.file_id]);
   });
 
   it('requires both deployment permission and explicit recipients for sibling sharing', async () => {
