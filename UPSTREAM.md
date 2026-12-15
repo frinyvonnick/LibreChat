@@ -5,9 +5,17 @@ Ce fichier est la seule liste des ajouts de la branche `snotra` du fork
 chaque ajout change, vu de l'extérieur, avec le test qui le prouve. La raison de chaque
 changement est dans son message de commit ; ce fichier ne la répète pas.
 
-Un contrôle le tient à jour : `node scripts/snotra-upstream.mts`, lancé par le `pre-push`
-([`.husky/pre-push`](.husky/pre-push)). Il refuse un commit ajouté absent de la liste ou de
-toute ligne « Commit : » de la QA, et une ligne qui cite un commit qui n'est pas un ajout.
+Un contrôle le tient à jour : [`scripts/snotra-upstream.mts`](scripts/snotra-upstream.mts),
+lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) sur chaque branche
+du fork poussée. Il lit ce fichier dans le commit poussé et refuse :
+
+- un fichier absent, ou sans « Version d'origine » ou « Commit de base » ;
+- un commit de base qui n'est pas le commit du tag de « Version d'origine » ;
+- une branche qui n'ajoute aucun commit ;
+- un commit ajouté absent de la liste ou de toute ligne « Commit : » de la QA ;
+- un hash de la liste ou de la QA qui n'est pas un commit ajouté.
+
+À la main : `node scripts/snotra-upstream.mts` contrôle `HEAD`.
 
 ## 1. D'où on est parti
 
@@ -27,23 +35,31 @@ décrites en tête de [`.github/workflows/snotra-image.yml`](.github/workflows/s
 1. Récupérer le tag : `git fetch https://github.com/danny-avila/LibreChat.git tag vX.Y.Z`.
 2. Sur une branche de travail partie de `snotra` : `git merge vX.Y.Z`. Une fusion, pas un
    rebase : les commits ajoutés gardent leur hash, et la liste comme la QA restent justes.
-3. Résoudre les conflits. Un ajout que l'origine a repris (par exemple la reprise
-   `81cded98e`) reste dans la liste ; le noter dans sa fonctionnalité.
-4. Dans ce fichier, changer « Version d'origine » et « Commit de base » (le commit du tag),
+3. Dans cette fusion, résoudre les conflits et rien d'autre. Le contrôle ne lit pas les
+   fusions : toute adaptation d'un ajout à la nouvelle version va dans son propre commit,
+   après la fusion, listé ici avec son scénario.
+4. Un ajout que l'origine a repris (par exemple la reprise `81cded98e`) reste dans la liste ;
+   le noter dans sa fonctionnalité.
+5. Dans ce fichier, changer « Version d'origine » et « Commit de base » (le commit du tag),
    dans un commit qui ne touche que `UPSTREAM.md`.
-5. Lancer `node scripts/snotra-upstream.mts`, puis les tests cités par la QA. Fusionner
+6. Lancer `node scripts/snotra-upstream.mts`, puis les tests cités par la QA. Fusionner
    dans `snotra` avec `--no-ff`.
+7. Pousser le tag sur le fork (`git push origin vX.Y.Z`, geste d'Yvonnick) avant de pousser
+   `snotra`. Sans lui, le workflow d'image ne trouve pas la nouvelle version et garde
+   l'ancienne dans l'étiquette, sans erreur.
 
 ### Ajouter un patch
 
 Le commit du patch d'abord, puis un commit qui ne touche que `UPSTREAM.md` : sa ligne dans
 la liste et ses scénarios. Un commit ne peut pas citer son propre hash ; c'est pourquoi le
-contrôle laisse de côté les commits qui ne touchent que ce fichier.
+contrôle laisse de côté les commits qui ne touchent que ce fichier. Même règle qu'à la
+montée de version : un changement ne se cache pas dans une fusion, il a son commit.
 
 ## 2. Les commits ajoutés
 
 Les commits de `d4e85d220..snotra`, hors fusions, du plus ancien au plus récent. Les commits
-qui ne touchent que `UPSTREAM.md` n'y figurent pas.
+qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
+`git log --merges d4e85d220..snotra`.
 
 - `81cded98e` 🗂️ fix: Infer MIME Types for .reg Files and application/octet-stream Fallback (#19447)
 - `6f73421bb` ci: build the Snotra LibreChat image on push to snotra
@@ -68,15 +84,8 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas.
 - `27b449767` test(snotra): use SDK step types in the subagent outcome fixture
 - `a50a9a6f3` fix(snotra): keep each turn's dynamic tail in place for the prompt cache
 - `3b8d2600d` feat(snotra): refuse a push whose UPSTREAM.md misses an added commit
-
-Les fusions, hors liste :
-
-| Fusion | Titre |
-|---|---|
-| `f4ec028d5` | feat(snotra): merge canvas-drop page links opened as buttons |
-| `8c4e3ca6d` | fix(snotra): merge the tool round rebuild for the prompt cache |
-| `ff26d61f2` | test(snotra): merge the SDK step types fix for the subagent outcome fixture |
-| `2b2abdd1f` | fix(snotra): merge the dynamic tail kept in place for the prompt cache |
+- `80e64844b` fix(snotra): check the pushed UPSTREAM.md against the upstream tag
+- `9b724094d` test(snotra): prove the embed-link bodies stay out of RUM export
 
 ## 3. QA
 
@@ -147,13 +156,21 @@ Route `POST /api/canvas-drop/embed-link`.
 
 Commit : `79e8d374e`, `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« returns the embed link of the page and the host it checked, and nothing else ») ; [`api/server/canvasDropEmbed.mount.spec.js`](api/server/canvasDropEmbed.mount.spec.js)
 
+#### Scénario : une requête valide n'appelle que `create_embed_link`
+
+- Étant donné une requête qui ne porte que l'identifiant de la page
+- Quand le serveur la traite
+- Alors il appelle `create_embed_link` du serveur canvas-drop, au nom de la personne connectée, et aucun autre outil
+
+Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« calls only create_embed_link on the canvas-drop server, as the signed-in person »)
+
 #### Scénario : le corps de la requête ne choisit ni l'outil ni le serveur
 
 - Étant donné une requête dont le corps nomme un autre outil ou un autre serveur MCP
-- Quand le serveur la traite
-- Alors il n'appelle que `create_embed_link` du serveur canvas-drop, au nom de la personne connectée
+- Quand le serveur la reçoit
+- Alors il la refuse (400 `INVALID_REQUEST`) sans appeler canvas-drop
 
-Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« calls only create_embed_link on the canvas-drop server, as the signed-in person » ; « cannot be steered to another tool or another server by the body »)
+Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« cannot be steered to another tool or another server by the body »)
 
 #### Scénario : reconnexion demandée tout de suite
 
@@ -191,9 +208,9 @@ Commit : `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](ap
 
 - Étant donné la télémétrie RUM active dans le navigateur
 - Quand le panneau appelle la route du lien
-- Alors ni la requête ni la réponse ne sont exportées
+- Alors l'appel est exporté sans les corps de la requête et de la réponse, qui portent le jeton
 
-Commit : `85901187c` — Test : [`client/src/lib/rum/canvasDropPrivacy.spec.ts`](client/src/lib/rum/canvasDropPrivacy.spec.ts)
+Commit : `85901187c`, `9b724094d` — Test : [`client/src/lib/rum/canvasDropPrivacy.spec.ts`](client/src/lib/rum/canvasDropPrivacy.spec.ts) (« treats %s as a credential route » ; « exports the embed-link span without its request and response bodies »)
 
 #### Scénario : l'hôte des pages vient de la configuration
 
@@ -476,9 +493,9 @@ Commit : `27b449767` — Test : [`packages/chat/src/react/subagents/__tests__/ou
 
 - Étant donné un outil MCP qui rend une capture (`verify_canvas`), appelé par un agent sur un endpoint custom
 - Quand le résultat part au modèle
-- Alors l'image part comme image, juste après le résultat, et le texte de l'outil ne porte pas ses données en base64
+- Alors l'image part comme artefact `image_url`, et le texte de l'outil ne porte pas ses données en base64 ; le paquet `@librechat/agents` place ensuite l'image dans un message juste après le résultat, comme à l'origine pour `openai`
 
-Commit : `b37b34771` — Test : [`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« sends the capture of a custom endpoint as an image, not as text ») ; [`api/server/services/MCP.spec.js`](api/server/services/MCP.spec.js) (« formats a custom endpoint result as openai, from %s (fork snotra) »)
+Commit : `b37b34771` — Test : [`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« sends the capture of a custom endpoint as an image, not as text » : prouve l'artefact `image_url` et le texte sans base64, pas la place de l'image, qui relève du paquet d'origine) ; [`api/server/services/MCP.spec.js`](api/server/services/MCP.spec.js) (« formats a custom endpoint result as openai, from %s (fork snotra) »)
 
 #### Scénario : le dialecte déclaré par l'endpoint
 
@@ -522,10 +539,26 @@ Commit : `3b8d2600d` — Test : [`scripts/snotra-upstream.test.mts`](scripts/sno
 
 Commit : `3b8d2600d` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« leaves out the commits that only touch UPSTREAM.md, which cannot name themselves »)
 
-#### Scénario : le push lance le contrôle
+#### Scénario : le fichier manque ou est illisible
 
-- Étant donné une branche qui porte `UPSTREAM.md`
-- Quand Yvonnick pousse
-- Alors le `pre-push` lance le contrôle avant les contrôles d'origine, et refuse le push s'il échoue
+- Étant donné un commit du fork sans `UPSTREAM.md`, ou dont le fichier n'a pas de « Version d'origine » ou de « Commit de base »
+- Quand le contrôle tourne
+- Alors il échoue en une phrase, sans pile d'appels
 
-Commit : `3b8d2600d` — Test : aucun (preuve à la main : le contrôle rouge puis vert, relevé dans le rendu du 15/12/2026)
+Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a fork commit without UPSTREAM.md » ; « refuses an UPSTREAM.md without version or base, in one sentence »)
+
+#### Scénario : la base est le commit du tag d'origine
+
+- Étant donné un « Commit de base » qui n'est pas le commit du tag de « Version d'origine », ou une base déplacée qui ne laisse aucun commit ajouté
+- Quand le contrôle tourne
+- Alors il échoue ; si le tag manque dans le dépôt, il donne la commande pour le récupérer
+
+Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a base that is not the commit of the upstream tag » ; « refuses a branch that adds no commit, the sign of a base moved over the fork » ; « asks to fetch the upstream tag when it is missing here »)
+
+#### Scénario : le push contrôle ce qu'il envoie
+
+- Étant donné un push de branches, de tags et de suppressions
+- Quand le `pre-push` tourne
+- Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque branche du fork poussée, lu dans le commit poussé ; les suppressions, les tags et les branches d'origine passent sans contrôle
+
+Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks a pushed commit against the UPSTREAM.md of that commit » ; « checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` n'a pas de test automatique : preuve à la main, push rouge puis vert, relevée le 15/12/2026.
