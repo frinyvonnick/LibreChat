@@ -99,6 +99,8 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `aee363090` fix(snotra): keep a sharing subagent's stateful route on non-code tools
 - `699fc9c56` feat(snotra): let a self copy read what its sister copy published
 - `8a5bf3641` fix(snotra): give a self copy the run-file tools of a shared run
+- `8382e84d0` test(snotra): hold every condition of the sister-copy read
+- `2baa7856d` docs(snotra): state the cost of the stateful-route fix in its comment
 
 ## 3. QA
 
@@ -624,15 +626,25 @@ Commit : `8a5bf3641` — Test : [`packages/api/src/agents/files/runtime.spec.ts`
 - Quand il lance une copie
 - Alors la copie reçoit `list_run_files`, `publish_artifact` et `read_run_file`, sans `ask_user_question`, et ne peut pas lancer de copie
 
-Commit : `8a5bf3641` — Test : [`packages/api/src/agents/files/runtime.spec.ts`](packages/api/src/agents/files/runtime.spec.ts) (« gives a self copy the run-file tools, and only them, once the SDK builds its inputs »)
+Commit : `8a5bf3641`, `8382e84d0` — Test : [`packages/api/src/agents/files/runtime.spec.ts`](packages/api/src/agents/files/runtime.spec.ts) (« gives a self copy the run-file tools, and only them, once the SDK builds its inputs »)
 
 #### Scénario : la copie de relecture lit le fichier de sa sœur
 
 - Étant donné un classeur publié par la copie de production
 - Quand une autre copie du même agent, lancée par le même parent, le lit par `read_run_file`
-- Alors elle reçoit ses cases (`B14` : `=SUM(B2:B13)`, 780) ; un autre agent nommé lancé par le même parent reçoit « File not found. »
+- Alors elle reçoit ses cases (`B14` : formule `SUM(B2:B13)`, valeur 780) ; un autre agent nommé lancé par le même parent reçoit « File not found. »
 
 Commit : `699fc9c56`, `8a5bf3641` — Test : [`packages/api/src/agents/files/manifest.spec.ts`](packages/api/src/agents/files/manifest.spec.ts) (« lets a self copy read what its sister copy published, and nobody else ») ; [`e2e/specs/mock/run-file-copies.spec.ts`](e2e/specs/mock/run-file-copies.spec.ts) (« a production copy publishes, its sister reads the file, a named sibling cannot »)
+
+Le test amont « does not confuse concurrent self-spawns with the parent or each other » change de sens à dessein : une copie lit maintenant ce que sa sœur a publié (`toContain` au lieu de `not.toContain`). Elle ne peut toujours pas le republier. À garder tel quel à la prochaine montée de version.
+
+#### Scénario : les copies de deux appels du même agent restent séparées
+
+- Étant donné un agent appelé deux fois dans le même run, chaque appel avec sa copie, ou une équipe dont un membre se copie pendant qu'un autre l'appelle par son nom
+- Quand une copie publie un fichier
+- Alors la copie de l'autre appel, l'autre appel nommé, et l'appel nommé de l'équipe ne le lisent pas, et la copie ne lit pas ce qu'a publié l'appel nommé
+
+Commit : `699fc9c56`, `8382e84d0` — Test : [`packages/api/src/agents/files/manifest.spec.ts`](packages/api/src/agents/files/manifest.spec.ts) (« keeps the copies of two calls of the same agent apart » ; « refuses a named call that shares a parent with a copy of the same agent »)
 
 ### Fonctionnalité : un sous-agent avec état garde sa route d'exécution
 
@@ -642,7 +654,7 @@ Commit : `699fc9c56`, `8a5bf3641` — Test : [`packages/api/src/agents/files/man
 - Quand il appelle `file_search` ou un outil MCP
 - Alors l'appel passe, sans « The shared-file execution environment changed during this run. »
 
-Commit : `aee363090` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« keeps the shared stateful route of a file-sharing subagent when it calls %s »)
+Commit : `aee363090`, `2baa7856d` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« keeps the shared stateful route of a file-sharing subagent when it calls %s »)
 
 ### Fonctionnalité : une image d'outil MCP arrive au modèle du boîtier comme une image
 
