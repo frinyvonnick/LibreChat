@@ -235,6 +235,116 @@ describe('POST /api/canvas-drop/embed-link', () => {
   });
 });
 
+describe('POST /api/canvas-drop/resolve-page', () => {
+  const PAGE_URL = `https://ma-page.${BASE_HOST}/`;
+  const resolve = (body) => request(createApp()).post('/api/canvas-drop/resolve-page').send(body);
+
+  beforeEach(() => {
+    mockCallTool.mockResolvedValue(
+      toolText({
+        id: 'cnv_123',
+        slug: 'ma-page',
+        url: PAGE_URL,
+        publicationState: 'published',
+        publicationToken: 'secret-publication-token',
+      }),
+    );
+  });
+
+  it('returns the id and address of the page, and nothing else', async () => {
+    const response = await resolve({ pageUrl: `${PAGE_URL}notes?x=1#top` });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ canvasId: 'cnv_123', url: PAGE_URL });
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('asks canvas-drop for the page host only, with get_canvas, as the signed-in person', async () => {
+    await resolve({ pageUrl: `${PAGE_URL}notes?x=1#top` });
+
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+    const invocation = mockCallTool.mock.calls[0][0];
+    expect(invocation.serverName).toBe('canvas-drop');
+    expect(invocation.toolName).toBe('get_canvas');
+    expect(invocation.toolArguments).toEqual({ ref: PAGE_URL, view: 'brief' });
+    expect(invocation.user).toEqual({ id: 'user-1', role: 'USER' });
+    expect(invocation.unattended).toBe(true);
+  });
+
+  it.each([
+    ['no body', undefined],
+    ['another key', { pageUrl: PAGE_URL, toolName: 'delete_canvas' }],
+    ['a number', { pageUrl: 42 }],
+    ['not an address', { pageUrl: 'ma-page' }],
+    ['plain http', { pageUrl: PAGE_URL.replace('https:', 'http:') }],
+    ['the base host itself', { pageUrl: `https://${BASE_HOST}/` }],
+    ['two labels', { pageUrl: `https://a.ma-page.${BASE_HOST}/` }],
+    ['a look-alike host', { pageUrl: `https://ma-page.${BASE_HOST}.evil.example/` }],
+    ['a suffix-only host', { pageUrl: `https://evil${BASE_HOST}/` }],
+    ['credentials', { pageUrl: `https://u:p@ma-page.${BASE_HOST}/` }],
+    ['a port', { pageUrl: `https://ma-page.${BASE_HOST}:8443/` }],
+    ['an over-long address', { pageUrl: `${PAGE_URL}${'a'.repeat(2048)}` }],
+  ])('refuses %s without calling canvas-drop', async (_label, body) => {
+    const response = await resolve(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ code: 'INVALID_REQUEST' });
+    expect(mockCallTool).not.toHaveBeenCalled();
+  });
+
+  it('names an unknown or hidden page CANVAS_NOT_FOUND', async () => {
+    mockCallTool.mockResolvedValue(toolText('canvas not found'));
+
+    const response = await resolve({ pageUrl: PAGE_URL });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ code: 'CANVAS_NOT_FOUND' });
+  });
+
+  it.each([
+    ['an answer that is not JSON', 'SOMETHING_ELSE: unexpected'],
+    ['an id outside the pattern', JSON.stringify({ id: '../admin', url: PAGE_URL })],
+    ['another page', JSON.stringify({ id: 'cnv_9', url: `https://autre.${BASE_HOST}/` })],
+  ])('refuses %s with UPSTREAM_ERROR', async (_label, text) => {
+    mockCallTool.mockResolvedValue(toolText(text));
+
+    const response = await resolve({ pageUrl: PAGE_URL });
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ code: 'UPSTREAM_ERROR' });
+  });
+
+  it('asks to reconnect canvas-drop when the sign-in is needed', async () => {
+    const error = new Error('MCP sign-in is required and cannot be completed');
+    error.name = 'OAuthPromptUnattendedError';
+    mockCallTool.mockRejectedValue(error);
+
+    const response = await resolve({ pageUrl: PAGE_URL });
+
+    expect(response.status).toBe(424);
+    expect(response.body).toEqual({ code: 'MCP_REAUTH_REQUIRED' });
+  });
+
+  it('reports EMBED_DISABLED when no canvas-drop server is configured', async () => {
+    mockGetServerConfig.mockResolvedValue(undefined);
+
+    const response = await resolve({ pageUrl: PAGE_URL });
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ code: 'EMBED_DISABLED' });
+    expect(mockCallTool).not.toHaveBeenCalled();
+  });
+
+  it('hides any other failure behind UPSTREAM_ERROR, without its message', async () => {
+    mockCallTool.mockRejectedValue(new Error('socket hang up with secret abc'));
+
+    const response = await resolve({ pageUrl: PAGE_URL });
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ code: 'UPSTREAM_ERROR' });
+  });
+});
+
 describe('readEmbedLink', () => {
   const read = (embedUrl, expiresAt = EXPIRES_AT) =>
     readEmbedLink(JSON.stringify({ embedUrl, expiresAt }), BASE_HOST);

@@ -224,3 +224,28 @@ export function findCanvasPageArtifactId(
   }
   return null;
 }
+
+/**
+ * Fork (snotra): the page `POST /api/canvas-drop/resolve-page` named for a link, checked again:
+ * a valid canvas id, and the address of the very page the link points to, on the page host.
+ */
+export function readResolvedCanvasPage(
+  answer: unknown,
+  href: string,
+  baseHost: string = CANVAS_DROP_PAGE_BASE_HOST,
+): CanvasPage | null {
+  const page = readObject(answer);
+  const canvasId = readCanvasId(page?.canvasId);
+  const pageUrl = readPageUrl(page?.url, baseHost);
+  const linkUrl = readPageUrl(href, baseHost);
+  if (canvasId == null || pageUrl == null || linkUrl == null) {
+    return null;
+  }
+  return new URL(pageUrl).origin === new URL(linkUrl).origin ? { canvasId, url: pageUrl } : null;
+}
+
+/** Fork (snotra): the `code` of a canvas-drop route refusal, `UPSTREAM_ERROR` otherwise. */
+export function readCanvasDropErrorCode(error: unknown): string {
+  const code = (error as { response?: { data?: { code?: unknown } } })?.response?.data?.code;
+  return typeof code === 'string' ? code : 'UPSTREAM_ERROR';
+}

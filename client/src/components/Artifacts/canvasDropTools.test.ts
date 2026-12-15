@@ -5,6 +5,7 @@ import {
   readCanvasPage,
   canvasPageArtifactId,
   findCanvasPageArtifactId,
+  readResolvedCanvasPage,
   CANVAS_DROP_AUTO_OPEN_TOOLS,
   CANVAS_DROP_CARD_ONLY_TOOLS,
   CANVAS_PAGE_ARTIFACT_TYPE,
@@ -384,5 +385,38 @@ describe('a link to a canvas-drop page in a reply', () => {
       ),
     ).toBe('canvas-page-cnv_1');
     expect(findCanvasPageArtifactId('https://the-infusion.pages.example.org/', other)).toBeNull();
+  });
+});
+
+describe('the answer of the server for a page published elsewhere', () => {
+  const LINK = 'https://jardin.yvonnickfrin.page/notes';
+
+  it('keeps the canvas id and the page address of the link', () => {
+    expect(
+      readResolvedCanvasPage({ canvasId: 'cnv_7', url: 'https://jardin.yvonnickfrin.page/' }, LINK),
+    ).toEqual({ canvasId: 'cnv_7', url: 'https://jardin.yvonnickfrin.page/' });
+  });
+
+  it('refuses an answer about another page, another host, or without a valid id', () => {
+    for (const answer of [
+      { canvasId: 'cnv_7', url: 'https://autre.yvonnickfrin.page/' },
+      { canvasId: 'cnv_7', url: 'https://jardin.evil.example/' },
+      { canvasId: '../admin', url: 'https://jardin.yvonnickfrin.page/' },
+      { canvasId: 'cnv_7' },
+      null,
+      'cnv_7',
+    ]) {
+      expect(readResolvedCanvasPage(answer, LINK)).toBeNull();
+    }
+  });
+
+  it('reads the page host it is given', () => {
+    expect(
+      readResolvedCanvasPage(
+        { canvasId: 'cnv_7', url: 'https://jardin.pages.example.org/' },
+        'https://jardin.pages.example.org/',
+        'pages.example.org',
+      ),
+    ).toEqual({ canvasId: 'cnv_7', url: 'https://jardin.pages.example.org/' });
   });
 });
