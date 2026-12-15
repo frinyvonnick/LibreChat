@@ -18,6 +18,7 @@ function setup(
     inputs?: TFile[];
     validateMessages?: RunFileSessionDeps['validateMessages'];
     encodeMessages?: RunFileSessionDeps['encodeMessages'];
+    readContent?: RunFileSessionDeps['readContent'];
   } = {},
 ) {
   const saved: TFile[] = [];
@@ -118,6 +119,7 @@ function setup(
     prepareAgent: prepared,
     validateMessages: options.validateMessages ?? jest.fn(),
     encodeMessages: options.encodeMessages ?? (async () => []),
+    readContent: options.readContent,
     emit,
   });
   const context: SubagentExecutionContext = {
@@ -630,4 +632,60 @@ it('restores published references without advertising stale private outputs on r
   expect((await session.list('writer', context)).private_artifact_recovery).toContain('Regenerate');
   await session.close();
   await expect(session.list('parent')).rejects.toThrow('expired');
+});
+
+describe('read (fork snotra P3)', () => {
+  const stored = (file_id: string, user: string, conversationId: string): TFile => ({
+    file_id,
+    filename: `${file_id}.csv`,
+    type: 'text/csv',
+    user,
+    conversationId,
+    bytes: 10,
+    embedded: false,
+    filepath: `/private/${file_id}.csv`,
+    object: 'file',
+    usage: 0,
+    source: FileSources.local,
+    context: FileContext.run_artifact,
+  });
+
+  it('reads a file of the run and gives one answer to an unknown and a foreign file', async () => {
+    const readContent = jest.fn(async (file: TFile) => ({
+      notice: 'untrusted',
+      file_id: file.file_id,
+      filename: file.filename,
+      kind: 'text' as const,
+      start_line: 1,
+      lines: [{ line: 1, text: 'total,30' }],
+      truncated: false,
+    }));
+    const { session, context, saved, preparation } = setup(true, { readContent });
+    const signal = new AbortController().signal;
+    await session.prepare(preparation);
+    await session.capture('writer', context, 'code-call', {
+      session_id: 'writer-session',
+      files: [{ id: 'output', name: 'results.csv' }],
+    });
+    const artifactId = (await session.list('writer', context)).artifacts[0].artifact_id;
+    const own = await session.publish('writer', context, artifactId);
+    saved.push(stored('other-user-file', 'other-user', 'conversation'));
+    saved.push(stored('other-conversation-file', 'user', 'another-conversation'));
+
+    await expect(
+      session.read('parent', undefined, { file_id: own.file_id }, signal),
+    ).resolves.toMatchObject({
+      lines: [{ line: 1, text: 'total,30' }],
+    });
+    const refusals = await Promise.all(
+      ['unknown-file', 'other-user-file', 'other-conversation-file'].map((file_id) =>
+        session.read('parent', undefined, { file_id }, signal).then(
+          () => 'read',
+          (error: Error) => error.message,
+        ),
+      ),
+    );
+    expect(refusals).toEqual(['File not found.', 'File not found.', 'File not found.']);
+    expect(readContent).toHaveBeenCalledTimes(1);
+  });
 });

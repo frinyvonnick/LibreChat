@@ -112,6 +112,8 @@ export interface WorkbookCellRequest {
   range?: string;
   /** Cells returned at most; the rest of the range is reported as truncated. */
   maxCells: number;
+  /** Characters kept of a value and of a formula; a longer one is cut and the cell marked. */
+  maxCellChars: number;
 }
 
 export interface WorkbookCell {
@@ -120,6 +122,8 @@ export interface WorkbookCell {
   value: string;
   /** The formula, without its leading `=`, when the cell has one. */
   formula?: string;
+  /** Present when the value or the formula was cut. */
+  cut?: true;
 }
 
 export interface WorkbookCells {
@@ -136,6 +140,12 @@ export class WorkbookRequestError extends Error {
   }
 }
 
+/** The first `max` characters of `text`, by code point, so no surrogate pair is split. */
+function cutText(text: string, max: number): { text: string; cut: boolean } {
+  if (text.length <= max) return { text, cut: false };
+  return { text: Array.from(text).slice(0, max).join(''), cut: true };
+}
+
 const A1_RANGE_PATTERN = /^[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?$/;
 
 /**
@@ -148,7 +158,11 @@ export function workbookToCells(
   request: WorkbookCellRequest,
 ): WorkbookCells {
   const sheetName = request.sheet ?? workbook.SheetNames[0];
-  const sheet = sheetName != null ? workbook.Sheets[sheetName] : undefined;
+  // An own property only: `__proto__` or `constructor` is not a sheet.
+  const sheet =
+    sheetName != null && Object.prototype.hasOwnProperty.call(workbook.Sheets, sheetName)
+      ? workbook.Sheets[sheetName]
+      : undefined;
   if (sheetName == null || sheet == null) {
     throw new WorkbookRequestError(`Sheet not found: ${request.sheet ?? '(none)'}.`);
   }
@@ -184,8 +198,18 @@ export function workbookToCells(
         truncated = true;
         break;
       }
-      const value = cell.v != null ? sheetUtils.format_cell(cell) : '';
-      cells.push(cell.f != null ? { address, value, formula: cell.f } : { address, value });
+      // Cut here, in the worker, so the API process never receives a huge cell.
+      const value = cutText(
+        cell.v != null ? sheetUtils.format_cell(cell) : '',
+        request.maxCellChars,
+      );
+      const formula = cell.f != null ? cutText(cell.f, request.maxCellChars) : null;
+      cells.push({
+        address,
+        value: value.text,
+        ...(formula != null ? { formula: formula.text } : {}),
+        ...(value.cut || formula?.cut ? { cut: true as const } : {}),
+      });
     }
   }
   return { sheet: sheetName, range: requested ?? used, cells, truncated };

@@ -1894,8 +1894,8 @@ export const runFileReadLimitsSchema = z.object({
   maxCells: z.number().int().min(1).max(10_000).optional().default(500),
   /** Text lines returned at most. */
   maxLines: z.number().int().min(1).max(10_000).optional().default(400),
-  /** Characters of the whole answer at most. */
-  maxOutputChars: z.number().int().min(1).max(1_000_000).optional().default(60_000),
+  /** Characters of the whole answer at most, its envelope included, so at least 1 000. */
+  maxOutputChars: z.number().int().min(1_000).max(1_000_000).optional().default(60_000),
 });
 
 export const agentsEndpointSchema = baseEndpointSchema
