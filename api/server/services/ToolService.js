@@ -2195,12 +2195,15 @@ async function loadToolsForExecution({
   );
 
   let enabledCapabilities;
+  /** Fork (snotra): a file-sharing subagent compares its route with the shared one on every
+   *  tool batch, so the route must be resolved with the capabilities even for a non-code tool. */
   if (
     actionsEnabled === undefined ||
     isPTCRequested ||
     isCodeExecutionToolRequested ||
     isSkillToolRequested ||
-    isSandboxFileToolRequested
+    isSandboxFileToolRequested ||
+    runFileCodeExecutionContext != null
   ) {
     enabledCapabilities = await resolveAgentCapabilities(req, appConfig, agent?.id);
   }
