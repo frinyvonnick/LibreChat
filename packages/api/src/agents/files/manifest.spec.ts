@@ -228,6 +228,80 @@ describe('run file manifest', () => {
     expect(await ids(child)).toEqual(['input', childFile.file_id]);
   });
 
+  it('keeps the copies of two calls of the same agent apart', async () => {
+    const { manifest } = setup();
+    const ids = async (actor: { executionId: string; agentId: string }) =>
+      (await manifest.getFiles(actor)).map((file) => file.file_id);
+    // The lead calls the worker twice in one run; each call spawns a copy of itself.
+    for (const id of ['call-1', 'call-2']) {
+      manifest.register({
+        id,
+        parentId: 'parent',
+        parentAgentId: 'lead',
+        agentIds: ['worker'],
+        allowedAgentIds: ['worker'],
+      });
+      manifest.register({
+        id: `${id}-copy`,
+        parentId: id,
+        parentAgentId: 'worker',
+        agentIds: ['worker'],
+        allowedAgentIds: [],
+      });
+    }
+    const firstCopy = { executionId: 'call-1-copy', agentId: 'worker' };
+    manifest.stage(firstCopy, { id: 'xlsx', filename: 'depenses.xlsx' });
+    const copyFile = await manifest.publish(firstCopy, 'xlsx');
+    expect(await ids({ executionId: 'call-1', agentId: 'worker' })).toContain(copyFile.file_id);
+    expect(await ids({ executionId: 'call-2-copy', agentId: 'worker' })).toEqual(['input']);
+
+    // Two named calls of the worker by the lead are not copies of each other.
+    const firstCall = { executionId: 'call-1', agentId: 'worker' };
+    manifest.stage(firstCall, { id: 'csv', filename: 'report.csv' });
+    const callFile = await manifest.publish(firstCall, 'csv');
+    expect(await ids({ executionId: 'call-2', agentId: 'worker' })).not.toContain(callFile.file_id);
+  });
+
+  it('refuses a named call that shares a parent with a copy of the same agent', async () => {
+    const { manifest } = setup();
+    // A team execution runs the worker and the lead: the worker spawns a copy of itself, the
+    // lead calls the worker by name under the same parent execution.
+    manifest.register({
+      id: 'team',
+      parentId: 'parent',
+      parentAgentId: 'lead',
+      agentIds: ['worker', 'lead'],
+      allowedAgentIds: ['worker'],
+    });
+    manifest.register({
+      id: 'team-copy',
+      parentId: 'team',
+      parentAgentId: 'worker',
+      agentIds: ['worker'],
+      allowedAgentIds: [],
+    });
+    manifest.register({
+      id: 'team-named',
+      parentId: 'team',
+      parentAgentId: 'lead',
+      agentIds: ['worker'],
+      allowedAgentIds: [],
+    });
+    const copy = { executionId: 'team-copy', agentId: 'worker' };
+    manifest.stage(copy, { id: 'xlsx', filename: 'depenses.xlsx' });
+    const copyFile = await manifest.publish(copy, 'xlsx');
+    const named = { executionId: 'team-named', agentId: 'worker' };
+    expect((await manifest.getFiles(named)).map((file) => file.file_id)).not.toContain(
+      copyFile.file_id,
+    );
+    // Nor does the copy read what the named call published.
+    manifest.stage(named, { id: 'csv', filename: 'report.csv' });
+    const namedFile = await manifest.publish(named, 'csv');
+    expect((await manifest.getFiles(copy)).map((file) => file.file_id)).not.toContain(
+      namedFile.file_id,
+    );
+  });
+
   it('requires both deployment permission and explicit recipients for sibling sharing', async () => {
     const disabled = setup().manifest;
     disabled.stage(child, { id: 'csv', filename: 'report.csv' });

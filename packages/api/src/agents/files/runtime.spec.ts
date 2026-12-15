@@ -220,8 +220,9 @@ describe('run file SDK bridge', () => {
       description: 'Ask the person.',
       schema: z.object({}),
     });
+    const session = makeSession();
     const config = await create(
-      makeSession(),
+      session,
       [
         agent('parent', {
           tools: [askTool as unknown as StructuredToolInterface],
@@ -249,8 +250,13 @@ describe('run file SDK bridge', () => {
     ]);
     expect(copy.subagentConfigs).toBeUndefined();
     const signal = new AbortController().signal;
-    await copy.graphTools![0].invoke({}, { metadata: { executionContext: identity }, signal });
+    const listed = await copy.graphTools![0].invoke(
+      {},
+      { metadata: { executionContext: identity }, signal },
+    );
     expect(copy.agentId).toBe('parent');
+    expect(session.list).toHaveBeenCalledWith('parent', identity, signal);
+    expect(JSON.parse(listed)).toEqual({ files: [], artifacts: [] });
   });
 
   it('keeps the adapter and tools absent when the opt-in is off', async () => {
