@@ -96,6 +96,18 @@ const finished = [
   text('La page est publiée.'),
 ];
 
+/** A phase summary that lands after the reply went on: it folds the labeled groups above. */
+const phaseOver = (start: number, end: number): TMessageContentParts =>
+  ({
+    type: ContentTypes.ACTIVITY_LABEL,
+    [ContentTypes.ACTIVITY_LABEL]: 'Built and published the page',
+    activity_label_type: 'phase',
+    activity_start_index: start,
+    activity_end_index: end,
+    activity_count: end - start,
+    pending: false,
+  }) as unknown as TMessageContentParts;
+
 interface Panel {
   visible: boolean;
   currentArtifactId: string | null;
@@ -177,5 +189,27 @@ describe('a canvas-drop publication in a reply', () => {
     fireEvent.click(rows[0]);
     expect(reply.getPanel().visible).toBe(true);
     expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
+  });
+
+  it('never opens the panel again once the reader closed it, when a phase folds the card', () => {
+    const reply = renderReply(whilePublishing, { streaming: true });
+    reply.next(published);
+    expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
+
+    fireEvent.click(screen.getByRole('button', { name: PAGE_ROW }));
+    expect(reply.getPanel().currentArtifactId).toBeNull();
+
+    const folded = [...finished.slice(0, -1), phaseOver(1, 9), finished[finished.length - 1]];
+    reply.next(folded);
+    expect(screen.getByRole('button', { name: /Built and published the page/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(reply.getPanel().currentArtifactId).toBeNull();
+    expect(screen.getAllByRole('button', { name: PAGE_ROW })).toHaveLength(1);
+
+    reply.next(folded, false);
+    expect(reply.getPanel().currentArtifactId).toBeNull();
+    expect(screen.getAllByRole('button', { name: PAGE_ROW })).toHaveLength(1);
   });
 });

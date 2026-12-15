@@ -157,7 +157,15 @@ const phaseLabel = {
   pending: false,
 } as Extract<TMessageContentParts, { type: ContentTypes.ACTIVITY_LABEL }>;
 
-function renderGroup({ streaming, inPhase = false }: { streaming: boolean; inPhase?: boolean }) {
+function renderGroup({
+  streaming,
+  inPhase = false,
+  parts = publishSequence(),
+}: {
+  streaming: boolean;
+  inPhase?: boolean;
+  parts?: PartWithIndex[];
+}) {
   let snapshot: Snapshot = { visibility: false, currentArtifactId: null };
   const renderPart = (part: TMessageContentParts, idx: number, isLastPart: boolean) => (
     <Part
@@ -171,7 +179,7 @@ function renderGroup({ streaming, inPhase = false }: { streaming: boolean; inPha
   );
   const group = (
     <ToolCallGroup
-      parts={publishSequence()}
+      parts={parts}
       labelPart={settledLabel}
       isSubmitting={streaming}
       isLast={streaming}
@@ -199,7 +207,7 @@ function renderGroup({ streaming, inPhase = false }: { streaming: boolean; inPha
           <ActivityPhaseGroup
             labelPart={phaseLabel}
             hasContent
-            spanParts={publishSequence().map(({ part }) => part)}
+            spanParts={parts.map(({ part }) => part)}
           >
             {group}
           </ActivityPhaseGroup>
@@ -232,7 +240,7 @@ describe('ToolCallGroup with canvas-drop calls', () => {
     expect(getSnapshot().visibility).toBe(true);
   });
 
-  it('keeps the page card visible outside the collapsed group, despite the failed check', () => {
+  it('keeps the page card visible outside the collapsed group and opens it on click', () => {
     const getSnapshot = renderGroup({ streaming: false });
 
     expect(screen.queryByTestId('tool-call')).not.toBeInTheDocument();
@@ -242,6 +250,26 @@ describe('ToolCallGroup with canvas-drop calls', () => {
 
     fireEvent.click(pageRows()[0]);
     expect(getSnapshot().currentArtifactId).toBe(canvasPageArtifactId('cnv_1'));
+  });
+
+  it('draws no page card for a failed publication in a collapsed group', () => {
+    const failedDeploy = toolCall(
+      'call_2',
+      'deploy_canvas_mcp_canvas-drop',
+      JSON.stringify({ id: 'cnv_1', files: [] }),
+      'Error processing tool deploy_canvas_mcp_canvas-drop: CONFLICT',
+    );
+    const getSnapshot = renderGroup({
+      streaming: true,
+      parts: [publishSequence()[0], { idx: 2, part: failedDeploy }],
+    });
+
+    expect(screen.getByRole('button', { name: /Published the page/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(pageRows()).toHaveLength(0);
+    expect(getSnapshot().currentArtifactId).toBeNull();
   });
 
   it('draws the page card once when the group is opened', () => {
