@@ -4,6 +4,7 @@ import type * as t from '../types';
 import {
   formatToolContent,
   isRenderableUiResource,
+  resolveToolContentProvider,
   selectResolvedAppResource,
   DEFAULT_MCP_IMAGE_DATA_MAX_BYTES,
 } from '../parsers';
@@ -2111,5 +2112,48 @@ describe('isRenderableUiResource media types', () => {
       serverBinding: 'binding',
       text: '<p>read document</p>',
     });
+  });
+});
+
+/** Fork (snotra): a custom endpoint is served by the OpenAI client, so its MCP images take the
+ *  `openai` path: an `image_url` artifact, never base64 copied into the tool text. */
+describe('resolveToolContentProvider', () => {
+  const custom = [{ name: 'Qwen4-35B-A3B' }, { name: 'Claude proxy', provider: 'anthropic' }];
+
+  it('maps a custom endpoint name to openai, whatever its case', () => {
+    expect(resolveToolContentProvider('qwen4-35b-a3b', custom)).toBe('openai');
+    expect(resolveToolContentProvider('Qwen4-35B-A3B', custom)).toBe('openai');
+  });
+
+  it('keeps the dialect a custom endpoint declares', () => {
+    expect(resolveToolContentProvider('claude proxy', custom)).toBe('anthropic');
+  });
+
+  it('leaves a recognized provider and an unknown name as they are', () => {
+    expect(resolveToolContentProvider('anthropic', custom)).toBe('anthropic');
+    expect(resolveToolContentProvider('assistants', custom)).toBe('assistants');
+    expect(resolveToolContentProvider('essai', undefined)).toBe('essai');
+  });
+
+  it('sends the capture of a custom endpoint as an image, not as text', () => {
+    const data = '/9j/4AAQSkZJRgABAQAAAQABAAD'.repeat(40);
+    const result: t.MCPToolCallResponse = {
+      content: [
+        { type: 'text', text: '{"ok":true}' },
+        { type: 'image', data, mimeType: 'image/jpeg' },
+      ],
+    };
+
+    const [text, artifacts] = formatToolContent(
+      result,
+      resolveToolContentProvider('qwen4-35b-a3b', custom) as t.Provider,
+    );
+
+    expect(text).toBe('{"ok":true}');
+    expect(text).not.toContain(data.slice(0, 20));
+    expect(artifacts?.content).toEqual([
+      { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data}` } },
+    ]);
+    expect(artifacts).not.toHaveProperty('imageAttachments');
   });
 });

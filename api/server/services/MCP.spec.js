@@ -1681,6 +1681,57 @@ describe('User parameter passing tests', () => {
       expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ mcpApps }));
     });
 
+    it.each([
+      ['the provider the tool was built with', undefined],
+      ['the provider of the run metadata', 'Qwen4-35B-A3B'],
+    ])(
+      'formats a custom endpoint result as openai, from %s (fork snotra)',
+      async (_label, metadataProvider) => {
+        const mockUser = { id: 'custom-endpoint-user', role: 'USER' };
+        const mockRes = { write: jest.fn(), flush: jest.fn() };
+        const callTool = jest.fn().mockResolvedValue(['ordinary output', undefined]);
+        const { getRoleByName } = require('~/models');
+        getRoleByName.mockResolvedValue({
+          permissions: {
+            [PermissionTypes.MCP_SERVERS]: {
+              [Permissions.USE]: true,
+            },
+          },
+        });
+        mockGetMCPManager.mockReturnValue({ callTool });
+        mockGetAppConfig.mockResolvedValue({
+          endpoints: { custom: [{ name: 'Qwen4-35B-A3B', baseURL: 'http://boitier/v1' }] },
+        });
+
+        const mcpTool = await createMCPTool({
+          res: mockRes,
+          user: mockUser,
+          config: { url: 'https://custom.example.com/mcp' },
+          toolKey: `test-tool${D}test-server`,
+          provider: 'Qwen4-35B-A3B',
+          userMCPAuthMap: {},
+          availableTools: {
+            [`test-tool${D}test-server`]: {
+              function: {
+                description: 'Cached tool',
+                parameters: { type: 'object', properties: {} },
+              },
+            },
+          },
+        });
+
+        await mcpTool.invoke(
+          {},
+          {
+            configurable: { user: mockUser },
+            metadata: { provider: metadataProvider, thread_id: 'thread-1', run_id: 'run-1' },
+            toolCall: {},
+          },
+        );
+        expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ provider: 'openai' }));
+      },
+    );
+
     it('preserves a completed tool result when optional App enrichment observes cancellation', async () => {
       const mockUser = { id: 'completed-result-user', role: 'USER' };
       const mockRes = { write: jest.fn(), flush: jest.fn() };

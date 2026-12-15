@@ -59,6 +59,7 @@ const {
   getMCPUserConnectionPoolKey,
   bindScheduledMCPInvocation,
   ScheduledMCPPolicyError,
+  resolveToolContentProvider,
 } = require('@librechat/api');
 const {
   Time,
@@ -1305,7 +1306,16 @@ function createToolInstance({
         invocationUserId: config?.configurable?.user_id,
         serverConfig: capturedServerConfig,
       });
-      const provider = (config?.metadata?.provider || capturedProvider)?.toLowerCase();
+      const requestedProvider = (config?.metadata?.provider || capturedProvider)?.toLowerCase();
+      /** Fork (snotra): a custom endpoint takes the path of the provider that serves it, so
+       *  an MCP image reaches the model as an image and never as base64 in the tool text. */
+      const provider =
+        requestedProvider == null
+          ? requestedProvider
+          : resolveToolContentProvider(
+              requestedProvider,
+              (await getAppConfigForUser(userId, effectiveUser))?.endpoints?.custom,
+            );
       const canUseMCP = mcpPermissionContext
         ? await mcpPermissionContext.canUseServers(permissionUser)
         : await userCanUseMCPServers(permissionUser);

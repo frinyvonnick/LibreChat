@@ -111,6 +111,28 @@ const RECOGNIZED_PROVIDERS = new Set([
   'bedrock',
 ]);
 
+/**
+ * Fork (snotra): the provider whose path a tool result takes. A custom endpoint reaches this
+ * function under its own name, which no provider list knows, so its images were copied into the
+ * tool text as base64. The OpenAI client serves a custom endpoint unless its config names
+ * another dialect: it takes that provider's path, and the agents package moves its images into
+ * a user message after the tool result, as for `openai`.
+ */
+export function resolveToolContentProvider(
+  provider: string,
+  customEndpoints: Array<{ name?: string; provider?: string }> | undefined,
+): string {
+  if (RECOGNIZED_PROVIDERS.has(provider)) {
+    return provider;
+  }
+  const name = provider.toLowerCase();
+  const endpoint = customEndpoints?.find((config) => config.name?.toLowerCase() === name);
+  if (endpoint == null) {
+    return provider;
+  }
+  return endpoint.provider?.toLowerCase() ?? 'openai';
+}
+
 const imageFormatters: Record<string, undefined | t.ImageFormatter> = {
   // google: (item) => ({
   //   type: 'image',
