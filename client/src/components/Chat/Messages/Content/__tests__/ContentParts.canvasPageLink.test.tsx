@@ -65,6 +65,28 @@ const toolCall = (id: string, name: string, args: unknown, output = ''): TMessag
     [ContentTypes.TOOL_CALL]: { id, name, args, output, progress: output ? 1 : 0.1 },
   }) as unknown as TMessageContentParts;
 
+/** One filled label per tool batch, as `activityLabel: true` writes them. */
+const batchLabel = (id: string, value: string): TMessageContentParts =>
+  ({
+    type: ContentTypes.ACTIVITY_LABEL,
+    [ContentTypes.ACTIVITY_LABEL]: value,
+    tool_call_ids: [id],
+    status: 'ok',
+    pending: false,
+  }) as unknown as TMessageContentParts;
+
+/** A phase summary that folds the labeled groups between two content indexes. */
+const phaseOver = (start: number, end: number): TMessageContentParts =>
+  ({
+    type: ContentTypes.ACTIVITY_LABEL,
+    [ContentTypes.ACTIVITY_LABEL]: 'Built and published the page',
+    activity_label_type: 'phase',
+    activity_start_index: start,
+    activity_end_index: end,
+    activity_count: end - start,
+    pending: false,
+  }) as unknown as TMessageContentParts;
+
 const text = (value: string): TMessageContentParts =>
   ({ type: ContentTypes.TEXT, text: value }) as unknown as TMessageContentParts;
 
@@ -91,32 +113,42 @@ const PanelProbe = ({ onPanel }: { onPanel: (panel: Panel) => void }) => {
 
 type Message = { content: TMessageContentParts[]; isCreatedByUser?: boolean };
 
-/** The messages of one conversation, sharing one artifacts store as in the app. */
-function renderConversation(messages: Message[]) {
+/**
+ * The messages of one conversation, sharing one artifacts store as in the app. `next` shows
+ * them again with new content, as a reply that goes on or a history that grows.
+ */
+function renderConversation(messages: Message[], { streaming = false } = {}) {
   let panel: Panel = { visible: false, currentArtifactId: null };
-  getDefaultStore().set(isSubmittingFamily(0), false);
-  render(
+  const frame = (shown: Message[], isSubmitting: boolean) => (
     <RecoilRoot>
       <PanelProbe
         onPanel={(next) => {
           panel = next;
         }}
       />
-      {messages.map(({ content, isCreatedByUser = false }, position) => (
+      {shown.map(({ content, isCreatedByUser = false }, position) => (
         <ContentParts
           key={position}
           messageId={`message-${position}`}
           content={content}
           isCreatedByUser={isCreatedByUser}
-          isLast={position === messages.length - 1}
-          isSubmitting={false}
-          isLatestMessage={position === messages.length - 1}
+          isLast={position === shown.length - 1}
+          isSubmitting={isSubmitting && position === shown.length - 1}
+          isLatestMessage={position === shown.length - 1}
           showThinking={false}
         />
       ))}
-    </RecoilRoot>,
+    </RecoilRoot>
   );
-  return { getPanel: () => panel };
+  getDefaultStore().set(isSubmittingFamily(0), streaming);
+  const { rerender } = render(frame(messages, streaming));
+  return {
+    getPanel: () => panel,
+    next: (shown: Message[], isSubmitting = streaming) => {
+      getDefaultStore().set(isSubmittingFamily(0), isSubmitting);
+      rerender(frame(shown, isSubmitting));
+    },
+  };
 }
 
 beforeEach(() => {
@@ -142,7 +174,9 @@ describe('the address of a canvas-drop page in a reply', () => {
     expect(reply.getPanel().visible).toBe(true);
     expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
 
-    const tabLink = screen.getByRole('link', { name: 'com_ui_canvas_page_open_tab' });
+    const tabLink = screen.getByRole('link', {
+      name: 'com_ui_canvas_page_open_tab: the-infusion.yvonnickfrin.page',
+    });
     expect(tabLink).toHaveAttribute('href', PAGE_URL);
     expect(tabLink).toHaveAttribute('target', '_blank');
     expect(mockPost).not.toHaveBeenCalled();
@@ -153,10 +187,9 @@ describe('the address of a canvas-drop page in a reply', () => {
     const reply = renderConversation([{ content: [text(`Ta page : ${ELSEWHERE_URL}`)] }]);
 
     const button = await screen.findByRole('button', { name: ELSEWHERE_URL });
-    expect(screen.getByRole('link', { name: 'com_ui_canvas_page_open_tab' })).toHaveAttribute(
-      'href',
-      ELSEWHERE_URL,
-    );
+    expect(
+      screen.getByRole('link', { name: 'com_ui_canvas_page_open_tab: jardin.yvonnickfrin.page' }),
+    ).toHaveAttribute('href', ELSEWHERE_URL);
     expect(mockPost).not.toHaveBeenCalled();
 
     fireEvent.click(button);
@@ -192,6 +225,62 @@ describe('the address of a canvas-drop page in a reply', () => {
 
     fireEvent.click(reconnect);
     await waitFor(() => expect(mockReinitialize).toHaveBeenCalledWith('canvas-drop'));
+  });
+
+  it('opens the page from history when a phase folds the publishing tools', async () => {
+    const tools = [
+      text('Je publie.'),
+      toolCall('call_0', 'tool_search', '{"query":"canvas"}', 'canvas-drop tools'),
+      batchLabel('call_0', 'Found the canvas tools'),
+      deploy,
+      batchLabel('call_1', 'Published the page'),
+    ];
+    const reply = renderConversation([
+      { content: [...tools, phaseOver(1, 5), text(`Voici [la page](${PAGE_URL}).`)] },
+    ]);
+
+    expect(
+      await screen.findByRole('button', { name: /Built and published the page/ }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(await screen.findByRole('button', { name: 'la page' }));
+    expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('is a button as soon as the reply being written holds the whole address', async () => {
+    const reply = renderConversation([{ content: [deploy, text('La page est en ligne : ')] }], {
+      streaming: true,
+    });
+    reply.next([{ content: [deploy, text('La page est en ligne : https://the-infusion.yvo')] }]);
+    reply.next([{ content: [deploy, text(`La page est en ligne : ${PAGE_URL}`)] }]);
+    expect(await screen.findByRole('button', { name: PAGE_URL })).toBeInTheDocument();
+
+    reply.next(
+      [{ content: [deploy, text(`La page est en ligne : ${PAGE_URL} et voilà.`)] }],
+      false,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: PAGE_URL }));
+    expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page address after a later call about the page that names none', async () => {
+    const update = toolCall(
+      'call_2',
+      'update_canvas_mcp_canvas-drop',
+      JSON.stringify({ id: 'cnv_1', title: 'Nouveau titre' }),
+      JSON.stringify({ id: 'cnv_1', title: 'Nouveau titre' }),
+    );
+    const reply = renderConversation([
+      { content: [deploy, text(`Publiée : [la page](${PAGE_URL})`)] },
+      { content: [update, text(`Renommée : [toujours la page](${PAGE_URL})`)] },
+    ]);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'toujours la page' }));
+    expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
+    fireEvent.click(screen.getByRole('button', { name: 'la page' }));
+    expect(reply.getPanel().currentArtifactId).toBe('canvas-page-cnv_1');
+    expect(mockPost).not.toHaveBeenCalled();
   });
 
   it('keeps a plain link for another host', async () => {

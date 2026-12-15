@@ -373,6 +373,22 @@ describe('a link to a canvas-drop page in a reply', () => {
     expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page/', forged)).toBeNull();
   });
 
+  it('opens the newest of two pages that had the same host', () => {
+    const renamed = {
+      'canvas-page-cnv_old': {
+        ...page('cnv_old', 'https://the-infusion.yvonnickfrin.page/'),
+        lastUpdateTime: 1,
+      },
+      'canvas-page-cnv_new': {
+        ...page('cnv_new', 'https://the-infusion.yvonnickfrin.page/'),
+        lastUpdateTime: 2,
+      },
+    };
+    expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page/', renamed)).toBe(
+      'canvas-page-cnv_new',
+    );
+  });
+
   it('reads the page host it is given', () => {
     const other = {
       [canvasPageArtifactId('cnv_1')]: page('cnv_1', 'https://the-infusion.pages.example.org/'),

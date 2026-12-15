@@ -186,7 +186,7 @@ export function isCanvasEmbedUrl(
 /** The artifact store as the panel keeps it, reduced to what a page lookup reads. */
 type RegisteredArtifacts = Record<
   string,
-  { id: string; type?: string; content?: string } | undefined
+  { id: string; type?: string; content?: string; lastUpdateTime?: number } | undefined
 > | null;
 
 /**
@@ -194,7 +194,8 @@ type RegisteredArtifacts = Record<
  * a plain link. The page is the one a page card of the conversation registered with the same
  * page host: the slug in the host is not the canvas id the embed route needs, so only a page
  * the conversation published or created can open in the panel. The path is not compared: the
- * panel always shows the page from its entry.
+ * panel always shows the page from its entry. Two pages that had the same host (a slug moved,
+ * a page made again): the newest registration wins.
  */
 export function findCanvasPageArtifactId(
   href: string,
@@ -206,6 +207,7 @@ export function findCanvasPageArtifactId(
     return null;
   }
   const linkOrigin = new URL(linkUrl).origin;
+  let found: { id: string; lastUpdateTime: number } | null = null;
   for (const artifact of Object.values(artifacts)) {
     if (artifact?.type !== CANVAS_PAGE_ARTIFACT_TYPE) {
       continue;
@@ -219,10 +221,13 @@ export function findCanvasPageArtifactId(
       pageUrl != null &&
       new URL(pageUrl).origin === linkOrigin
     ) {
-      return artifact.id;
+      const lastUpdateTime = artifact.lastUpdateTime ?? 0;
+      if (found == null || lastUpdateTime >= found.lastUpdateTime) {
+        found = { id: artifact.id, lastUpdateTime };
+      }
     }
   }
-  return null;
+  return found?.id ?? null;
 }
 
 /**

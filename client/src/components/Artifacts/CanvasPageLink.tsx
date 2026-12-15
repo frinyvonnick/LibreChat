@@ -122,14 +122,15 @@ function CanvasPageHostLink({ href, children, baseHost }: AnchorProps & { baseHo
     return <PlainAnchor href={href}>{children}</PlainAnchor>;
   }
 
-  const openTabLabel = localize('com_ui_canvas_page_open_tab');
+  /* Named after the page, so several pages in one paragraph give distinct tab links. */
+  const openTabLabel = `${localize('com_ui_canvas_page_open_tab')}: ${new URL(href).hostname}`;
   return (
     <>
       <button
         type="button"
         onClick={onOpen}
         aria-busy={status === 'resolving'}
-        className="inline cursor-pointer bg-transparent p-0 text-start font-medium underline underline-offset-2"
+        className="text-link-prose inline cursor-pointer bg-transparent p-0 text-start font-medium underline"
       >
         {children}
       </button>
