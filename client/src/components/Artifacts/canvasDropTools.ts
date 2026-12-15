@@ -8,7 +8,11 @@ import { Constants } from 'librechat-data-provider';
  * other file names these tools.
  */
 
-/** Tools that change the live version: a card, and the panel opens on its own during the reply. */
+/**
+ * Tools that change the live version, and `get_canvas`: a card, and the panel opens on its own
+ * during the reply. Fork (snotra) P1: Snotra reads a page a sub-agent published with
+ * `get_canvas`; that call is in the main thread, so the card stays after a reload.
+ */
 export const CANVAS_DROP_AUTO_OPEN_TOOLS = [
   'deploy_canvas',
   'finalize_deploy',
@@ -16,6 +20,7 @@ export const CANVAS_DROP_AUTO_OPEN_TOOLS = [
   'publish_draft',
   'confirm_publication',
   'rollback_canvas',
+  'get_canvas',
 ] as const;
 
 /** Tools that draw a card to click, without opening the panel. */
@@ -30,8 +35,8 @@ export const CANVAS_DROP_SERVER_NAME = 'canvas-drop';
 export const CANVAS_DROP_PAGE_BASE_HOST = 'yvonnickfrin.page';
 export const CANVAS_PAGE_ARTIFACT_TYPE = 'application/vnd.snotra.canvas-page';
 
-/** The one tool whose answer, not its arguments, names the page. */
-const ID_FROM_OUTPUT_TOOL = 'create_canvas';
+/** Tools whose answer, not their arguments, names the page: `get_canvas` may take `ref`. */
+const ID_FROM_OUTPUT_TOOLS = new Set<string>(['create_canvas', 'get_canvas']);
 const EMBED_ENTRY_PATH = '/.well-known/canvas-drop/embed';
 const CANVAS_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const PAGE_LABEL_PATTERN = /^[a-z0-9-]{1,63}$/;
@@ -142,10 +147,9 @@ export function readCanvasPage({
   if (answer == null) {
     return null;
   }
-  const canvasId =
-    match.tool === ID_FROM_OUTPUT_TOOL
-      ? readCanvasId(answer.id)
-      : readCanvasId(readObject(args)?.id);
+  const canvasId = ID_FROM_OUTPUT_TOOLS.has(match.tool)
+    ? readCanvasId(answer.id)
+    : readCanvasId(readObject(args)?.id);
   if (canvasId == null) {
     return null;
   }

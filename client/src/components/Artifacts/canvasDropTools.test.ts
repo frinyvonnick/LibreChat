@@ -111,6 +111,7 @@ describe('matchCanvasDropTool', () => {
     'publish_draft',
     'confirm_publication',
     'rollback_canvas',
+    'get_canvas',
   ])('opens the panel on its own for %s', (tool) => {
     expect(matchCanvasDropTool(`${tool}_mcp_canvas-drop`)).toEqual({ tool, autoOpen: true });
   });
@@ -120,7 +121,7 @@ describe('matchCanvasDropTool', () => {
   });
 
   it.each([
-    'get_canvas_mcp_canvas-drop',
+    'get_canvas_file_mcp_canvas-drop',
     'deploy_canvas_mcp_other-server',
     'deploy_canvas',
     'deploy_canvas_mcp_canvas-drop_extra',
@@ -152,6 +153,16 @@ describe('readCanvasPage', () => {
         output: '{}',
       }),
     ).toEqual({ canvasId: 'cnv_1', url: null, autoOpen: true });
+  });
+
+  it('takes the id from the answer of get_canvas, called by reference', () => {
+    expect(
+      readCanvasPage({
+        name: 'get_canvas_mcp_canvas-drop',
+        args: { ref: 'ma-page' },
+        output: JSON.stringify({ id: 'cnv_1', url: PAGE_URL }),
+      }),
+    ).toEqual({ canvasId: 'cnv_1', url: PAGE_URL, autoOpen: true });
   });
 
   it('takes the id from the answer of create_canvas', () => {
@@ -218,7 +229,11 @@ describe('readCanvasPage', () => {
 
   it('ignores another tool', () => {
     expect(
-      readCanvasPage({ name: 'get_canvas_mcp_canvas-drop', args: { id: 'cnv_1' }, output: '{}' }),
+      readCanvasPage({
+        name: 'get_canvas_file_mcp_canvas-drop',
+        args: { id: 'cnv_1' },
+        output: '{}',
+      }),
     ).toBeNull();
   });
 });

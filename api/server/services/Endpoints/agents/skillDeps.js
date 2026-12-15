@@ -127,7 +127,9 @@ function isAgentSkillAuthoringEnabledForRun({
     }
     return ephemeralSkillsToggle === true;
   }
-  return agent.skills_enabled === true || agent.skill_authoring_enabled === true;
+  /* Fork (snotra) P2: choosing skills gives `skill` and `read_file` only. Writing skill files
+   * opens only on the agent's own opt-in, so an agent cannot rewrite the skills it runs with. */
+  return agent.skill_authoring_enabled === true;
 }
 
 function canAuthorSkillFiles({

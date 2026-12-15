@@ -6,9 +6,13 @@ import { performance } from 'node:perf_hooks';
 import { spreadsheetParsingSchema } from 'librechat-data-provider';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import type { ServerRequest } from '~/types';
+import {
+  createSpreadsheetParser,
+  createSpreadsheetCellReader,
+  SpreadsheetRequestError,
+} from './spreadsheet';
+import { SPREADSHEET_LIMITS, SpreadsheetLimitError } from './workbook';
 import { SpreadsheetBusyError } from '../upload/errors';
-import { createSpreadsheetParser } from './spreadsheet';
-import { SPREADSHEET_LIMITS } from './workbook';
 import { parseDocument } from './crud';
 
 const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -371,5 +375,69 @@ describe('spreadsheet process lifecycle', () => {
     await expect(parser('normal')).rejects.toThrow(/^Spreadsheet processing failed\.$/);
     startup.mockRestore();
     await expect(parser('normal')).resolves.toBe('recovered');
+  });
+});
+
+describe('spreadsheet worker, cell mode (fork snotra P3)', () => {
+  let directory: string;
+  const reader = () =>
+    createSpreadsheetCellReader(
+      path.join(
+        path.dirname(require.resolve('@librechat/api')),
+        'files/documents/spreadsheet-worker.cjs',
+      ),
+    );
+  beforeAll(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'spreadsheet-cells-'));
+  });
+  afterAll(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  async function book(cells: Record<string, unknown>, ref: string): Promise<string> {
+    const workbook = utils.book_new();
+    utils.book_append_sheet(workbook, { '!ref': ref, ...cells }, 'Depenses');
+    const filePath = path.join(directory, `${Math.random().toString(36).slice(2)}.xlsx`);
+    await writeFile(filePath, write(workbook, { type: 'buffer', bookType: 'xlsx' }));
+    return filePath;
+  }
+
+  it('reads a formula and its cached value in the worker process', async () => {
+    const filePath = await book({ B14: { t: 'n', f: 'SUM(B2:B13)', v: 780 } }, 'A1:B14');
+    await expect(
+      reader()(filePath, { range: 'B14', maxCells: 10, maxCellChars: 100 }),
+    ).resolves.toEqual({
+      sheet: 'Depenses',
+      range: 'B14',
+      cells: [{ address: 'B14', value: '780', formula: 'SUM(B2:B13)' }],
+      truncated: false,
+    });
+  });
+
+  it('cuts a long value in the worker process', async () => {
+    const filePath = await book({ A1: { t: 's', v: 'x'.repeat(5000) } }, 'A1');
+    const result = await reader()(filePath, { maxCells: 10, maxCellChars: 100 });
+    expect(result.cells).toEqual([{ address: 'A1', value: 'x'.repeat(100), cut: true }]);
+  });
+
+  it('turns an unknown sheet into a request error with its message', async () => {
+    const filePath = await book({ A1: { t: 'n', v: 1 } }, 'A1');
+    const read = reader()(filePath, { sheet: 'Absente', maxCells: 10, maxCellChars: 100 });
+    await expect(read).rejects.toBeInstanceOf(SpreadsheetRequestError);
+    await expect(read).rejects.toThrow('Sheet not found: Absente.');
+  });
+
+  it('turns a range past the traversal cap into a limit error', async () => {
+    // A small file whose declared dimension covers a whole sheet: writing it through SheetJS
+    // would walk that range, so the dimension is patched in the archive.
+    const zip = await JSZip.loadAsync(await readFile(await book({ A1: { t: 'n', v: 1 } }, 'A1')));
+    const sheetPath = 'xl/worksheets/sheet1.xml';
+    const xml = await zip.file(sheetPath)!.async('string');
+    zip.file(sheetPath, xml.replace('<dimension ref="A1"/>', '<dimension ref="A1:XFD1048576"/>'));
+    const filePath = path.join(directory, 'whole-sheet.xlsx');
+    await writeFile(filePath, await zip.generateAsync({ type: 'nodebuffer' }));
+    await expect(reader()(filePath, { maxCells: 10, maxCellChars: 100 })).rejects.toBeInstanceOf(
+      SpreadsheetLimitError,
+    );
   });
 });

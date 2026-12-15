@@ -16,6 +16,9 @@ const serverPath = path.resolve(
 );
 const mcpHttpServerPath = path.resolve(rootPath, 'e2e/setup/fake-mcp-http-server.js');
 const mcpOAuthServerPath = path.resolve(rootPath, 'e2e/setup/fake-mcp-oauth-server.js');
+/** Fork (snotra): the `canvas-drop` MCP fixture; must match its URL in the e2e config. */
+const canvasDropServerPath = path.resolve(rootPath, 'e2e/setup/fake-canvas-drop-server.js');
+const CANVAS_DROP_PORT = '8795';
 const dynamicMcpServerPath = path.resolve(rootPath, 'e2e/setup/fake-mcp-dynamic-network-server.js');
 const mcpAppServerPath = path.resolve(rootPath, 'e2e/setup/fake-mcp-app-server.mjs');
 /** Must match the `e2e-http` server URL in e2e/config/librechat.e2e.yaml. */
@@ -576,6 +579,16 @@ export default defineConfig({
       cwd: rootPath,
       env: { ...process.env, E2E_MCP_HTTP_PORT: MCP_HTTP_PORT },
       url: `http://127.0.0.1:${MCP_HTTP_PORT}/`,
+      stdout: 'pipe',
+      timeout: 60_000,
+      reuseExistingServer: false,
+    },
+    {
+      // Fork (snotra): `get_canvas` of the canvas-drop page card scenario.
+      command: `node ${canvasDropServerPath}`,
+      cwd: rootPath,
+      env: { ...process.env, E2E_CANVAS_DROP_PORT: CANVAS_DROP_PORT },
+      url: `http://127.0.0.1:${CANVAS_DROP_PORT}/`,
       stdout: 'pipe',
       timeout: 60_000,
       reuseExistingServer: false,

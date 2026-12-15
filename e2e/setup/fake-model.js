@@ -16,9 +16,16 @@ const { AIMessageChunk } = require('@langchain/core/messages');
 const { tryBindReplay } = require('./model-replay');
 const { runFileDeliveryResponses } = require('./run-files-model');
 const { createRunFileLifecycleResponses } = require('./run-files-lifecycle-model');
+const { createRunFileReadResponses } = require('./run-file-read-model');
 const subagentHistory = require('../fixtures/subagent-history.cjs');
 
 const runFileLifecycle = createRunFileLifecycleResponses({
+  findLastToolMessage,
+  getContentText,
+  messageType,
+});
+/** Fork (snotra) P3: the `read_run_file` scenario. */
+const runFileRead = createRunFileReadResponses({
   findLastToolMessage,
   getContentText,
   messageType,
@@ -62,6 +69,12 @@ const MCP_LINK_APP_MARKER = 'E2E_MCP_LINK_APP:';
 const MCP_LEGACY_MARKER = 'E2E_MCP_LEGACY:';
 const MCP_LEGACY_MIMELESS_MARKER = 'E2E_MCP_LEGACY_MIMELESS:';
 const MCP_LEGACY_ACTION_MARKER = 'E2E_LEGACY_ACTION';
+/** Fork (snotra): `E2E_CANVAS_GET:<ref>` calls canvas-drop's `get_canvas` with that `ref`. */
+const CANVAS_GET_MARKER = 'E2E_CANVAS_GET:';
+const CANVAS_GET_TOOL_NAME = 'get_canvas_mcp_canvas-drop';
+/** Fork (snotra): `E2E_REPORT_TOOLS:<label>` replies with the sorted names of the tools bound
+ *  to the model call, as `E2E tools <label>: a,b,c`. */
+const REPORT_TOOLS_MARKER = 'E2E_REPORT_TOOLS:';
 /** `E2E_CACHE_USAGE: 1h` or `5m`: the final usage reports Anthropic-style cache
  *  writes (3000, of which 2000 are 1-hour for `1h`) and 500 cache reads, with
  *  the TTL split on `response_metadata.usage` where the agents SDK leaves it. */
@@ -1601,6 +1614,26 @@ function mcpLinkAppResponses(label, toolNames) {
         id: `call_e2e_mcp_link_app_${label}`,
         name: toolName,
         args: { label },
+        type: 'tool_call',
+      },
+    ],
+  };
+}
+
+/** Fork (snotra): one `get_canvas` call by reference, then a short reply. */
+function canvasGetResponses(reference, toolNames) {
+  if (!toolNames.has(CANVAS_GET_TOOL_NAME)) {
+    return {
+      responses: [`E2E canvas get unavailable: ${CANVAS_GET_TOOL_NAME} was not advertised.`],
+    };
+  }
+  return {
+    responses: ['', `E2E canvas get complete: ${reference}`],
+    toolCalls: [
+      {
+        id: `call_e2e_canvas_get_${reference}`,
+        name: CANVAS_GET_TOOL_NAME,
+        args: { ref: reference },
         type: 'tool_call',
       },
     ],
@@ -3768,6 +3801,9 @@ function resolveResponses({ graph, messages, text, toolNames }) {
   const lifecycle = runFileLifecycle.responsesForText(text);
   if (lifecycle) return lifecycle;
 
+  const runFileReading = runFileRead.responsesForText(text);
+  if (runFileReading) return runFileReading;
+
   const runFileDelivery = runFileDeliveryResponses(text);
   if (runFileDelivery) return runFileDelivery;
 
@@ -3874,6 +3910,11 @@ function resolveResponses({ graph, messages, text, toolNames }) {
 
   if (text.includes(MCP_LEGACY_ACTION_MARKER)) {
     return mcpLegacyActionResponses(toolNames);
+  }
+
+  const canvasGetReference = getMarkerValue(text, CANVAS_GET_MARKER);
+  if (canvasGetReference) {
+    return canvasGetResponses(canvasGetReference, toolNames);
   }
 
   const provisioningTool = provisioningToolResponses({ text, toolNames });
@@ -3992,6 +4033,23 @@ function resolveResponses({ graph, messages, text, toolNames }) {
   const quoteAssertion = quoteAssertionResponses({ messages, text });
   if (quoteAssertion) {
     return quoteAssertion;
+  }
+
+  const reportToolsLabel = getMarkerValue(text, REPORT_TOOLS_MARKER);
+  if (reportToolsLabel) {
+    return {
+      responses: [MOCK_REPLY],
+      resolveOnStream: async (streamMessages, streamOptions, runManager) => {
+        const agentView = await getStreamAgentView({
+          graph,
+          messages: streamMessages,
+          options: streamOptions,
+          runManager,
+        });
+        const names = Array.from(agentView.toolNames).sort().join(',');
+        return { responses: [`E2E tools ${reportToolsLabel}: ${names}`] };
+      },
+    };
   }
 
   if (text.includes(ASSERT_SKILLS_MARKER)) {
@@ -4131,10 +4189,13 @@ module.exports = function fakeModelHook(run, context) {
     toolCalls,
     thrownError,
     overrideSubagentModel:
-      overrideSubagentModel || runFileLifecycle.isFixtureAgents(context?.agents),
+      overrideSubagentModel ||
+      runFileLifecycle.isFixtureAgents(context?.agents) ||
+      runFileRead.isFixtureAgents(context?.agents),
     disableHumanInTheLoop,
     resolveInvocation: async (streamMessages, streamOptions, runManager) =>
       runFileLifecycle.resolveInvocation(streamMessages) ??
+      runFileRead.resolveInvocation(streamMessages) ??
       deferredHitlInvocationResponse({
         graph,
         messages: streamMessages,
