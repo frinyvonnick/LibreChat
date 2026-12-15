@@ -1,14 +1,18 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import {
   addedCommits,
   commitFaults,
   FORK_CHECK_COMMIT,
-  forkBranchCommits,
+  gitIn,
+  pushedChecks,
   readUpstream,
   upstreamFaults,
 } from './snotra-upstream.mts';
 import type { Git } from './snotra-upstream.mts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const BASE = 'd4e85d2205c78413ee27d631d7e3b7313556f21d';
 const HEAD = 'eeeeeeeee0000000000000000000000000000000';
@@ -52,6 +56,7 @@ const repository = (
 ): Git => {
   const answers: Record<string, string> = {
     [`rev-parse --verify --quiet v0.8.9^{commit}`]: BASE,
+    [`merge-base --is-ancestor ${BASE} ${HEAD}`]: '',
     [`log --no-merges --format=%H --name-only ${BASE}..${HEAD}`]: ADDED.map(
       (sha) => `${sha}\n\nsrc/a.ts\n`,
     ).join('\n'),
@@ -204,5 +209,99 @@ test('checks the pushed fork branches only: no deletion, no tag, no upstream bra
     [`merge-base --is-ancestor ${FORK_CHECK_COMMIT} ${fork}`]: '',
     [`merge-base --is-ancestor ${FORK_CHECK_COMMIT} ${forkWithoutScript}`]: '',
   });
-  assert.deepEqual(forkBranchCommits(input, git), [fork, forkWithoutScript]);
+  assert.deepEqual(pushedChecks(input, git), { commits: [fork, forkWithoutScript], faults: [] });
+});
+
+/** A throwaway repository: an upstream tag, a fork root, a patch and its UPSTREAM.md. */
+function realRepository(): {
+  git: Git;
+  base: string;
+  forkRoot: string;
+  patch: string;
+  tip: string;
+  commit: (message: string, files: Record<string, string>) => string;
+} {
+  const root = mkdtempSync(join(tmpdir(), 'snotra-upstream-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const git = gitIn(root);
+  const run = (args: string[]): string => {
+    const result = git(args);
+    assert.ok(result.ok, `git ${args.join(' ')}: ${result.err}`);
+    return result.out.trim();
+  };
+  run(['init', '-q', '-b', 'main']);
+  run(['config', 'user.name', 'Test']);
+  run(['config', 'user.email', 'test@example.invalid']);
+  run(['config', 'commit.gpgsign', 'false']);
+  const commit = (message: string, files: Record<string, string>): string => {
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(join(root, name), content);
+      run(['add', name]);
+    }
+    run(['commit', '-q', '-m', message]);
+    return run(['rev-parse', 'HEAD']);
+  };
+  const base = commit('upstream', { 'a.txt': 'upstream\n' });
+  run(['tag', 'v0.8.9']);
+  const forkRoot = commit('fork root', { 'fork.txt': 'fork\n' });
+  const patch = commit('patch', { 'p.txt': 'patch\n' });
+  const file = [
+    '- Version d’origine : `v0.8.9`',
+    `- Commit de base : \`${base}\``,
+    '',
+    `- \`${forkRoot.slice(0, 9)}\` fork root`,
+    `- \`${patch.slice(0, 9)}\` patch`,
+    '',
+    `Commit : \`${forkRoot.slice(0, 9)}\`, \`${patch.slice(0, 9)}\` — Test : x`,
+    '',
+  ].join('\n');
+  const tip = commit('upstream doc', { 'UPSTREAM.md': file });
+  return { git, base, forkRoot, patch, tip, commit };
+}
+
+const ZERO = '0000000000000000000000000000000000000000';
+
+test('real repository: a fork branch pushed under another local name is checked and passes', () => {
+  const { git, forkRoot, tip } = realRepository();
+  const pushed = pushedChecks(`HEAD ${tip} refs/heads/snotra ${ZERO}\n`, git, forkRoot);
+  assert.deepEqual(pushed, { commits: [tip], faults: [] });
+  assert.deepEqual(commitFaults(tip, git), []);
+});
+
+test('real repository: a rebased snotra branch, without the fork root, is refused', () => {
+  const { git, base, forkRoot, tip } = realRepository();
+  const tree = git(['rev-parse', `${tip}^{tree}`]).out.trim();
+  const rebased = git(['commit-tree', tree, '-p', base, '-m', 'rebased']).out.trim();
+  assert.deepEqual(pushedChecks(`HEAD ${rebased} refs/heads/snotra ${ZERO}\n`, git, forkRoot), {
+    commits: [],
+    faults: [
+      `le commit ${rebased.slice(0, 9)} poussé vers snotra ne contient pas le commit du fork ${forkRoot.slice(0, 9)} : un rebase est interdit, fusionner`,
+    ],
+  });
+});
+
+test('real repository: a fork commit pushed to main is refused', () => {
+  const { git, forkRoot, tip } = realRepository();
+  assert.deepEqual(pushedChecks(`${tip} ${tip} refs/heads/main ${ZERO}\n`, git, forkRoot), {
+    commits: [],
+    faults: [
+      `le commit ${tip.slice(0, 9)} du fork est poussé vers main : main reste la copie de l’origine`,
+    ],
+  });
+});
+
+test('real repository: a base that is not an ancestor of the pushed commit is refused', () => {
+  const { git, base, forkRoot, patch, tip, commit } = realRepository();
+  assert.ok(git(['checkout', '-q', '-b', 'upstream-next', base]).ok);
+  const newer = commit('upstream next', { 'b.txt': 'newer\n' });
+  assert.ok(git(['tag', 'v0.9.0']).ok);
+  assert.ok(git(['checkout', '-q', tip]).ok);
+  const file = git(['show', `${tip}:UPSTREAM.md`])
+    .out.replace('`v0.8.9`', '`v0.9.0`')
+    .replace(base, newer);
+  const moved = commit('move base', { 'UPSTREAM.md': file });
+  assert.ok(forkRoot && patch);
+  assert.deepEqual(commitFaults(moved, git), [
+    `la base ${newer.slice(0, 9)} n’est pas un ancêtre du commit ${moved.slice(0, 9)}`,
+  ]);
 });
