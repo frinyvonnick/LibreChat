@@ -17,9 +17,10 @@
  *   node scripts/snotra-upstream.mts --pushed-refs   checks the refs on stdin
  *
  * .husky/pre-push uses the second form with the lines git gives the hook,
- * `<local ref> <local sha> <remote ref> <remote sha>`. It checks every commit
- * pushed to a branch of the fork, one that holds FORK_CHECK_COMMIT; deletions,
- * tags and upstream branches have nothing to check.
+ * `<local ref> <local sha> <remote ref> <remote sha>` (see pushedChecks): every
+ * commit pushed to a fork branch is checked, a rebased snotra and a fork
+ * commit pushed to main are refused. The base must also be an ancestor of the
+ * checked commit.
  */
 
 import { readFileSync } from 'node:fs';
@@ -47,6 +48,8 @@ export type Git = (args: string[]) => GitResult;
 const UPSTREAM_FILE = 'UPSTREAM.md';
 /** The fork commit that brought this check: a branch that holds it is a fork branch. */
 export const FORK_CHECK_COMMIT = '3b8d2600dc85b48d0ff687038fb76a2863ca1540';
+const FORK_BRANCH = 'refs/heads/snotra';
+const UPSTREAM_BRANCH = 'refs/heads/main';
 const UPSTREAM_REPOSITORY = 'https://github.com/danny-avila/LibreChat.git';
 const VERSION_LINE = /^(?:- )?Version d['’]origine\s*:\s*`(v\d+\.\d+\.\d+)`/m;
 const BASE_LINE = /^(?:- )?Commit de base\s*:\s*`([0-9a-f]{40})`/m;
@@ -174,6 +177,9 @@ export function commitFaults(sha: string, git: Git): string[] {
       `la base ${short(upstream.base)} n’est pas le commit du tag ${upstream.version} (${short(tag.out.trim())})`,
     ];
   }
+  if (!git(['merge-base', '--is-ancestor', upstream.base, sha]).ok) {
+    return [`la base ${short(upstream.base)} n’est pas un ancêtre du commit ${short(sha)}`];
+  }
   const log = git(['log', '--no-merges', '--format=%H', '--name-only', `${upstream.base}..${sha}`]);
   if (!log.ok) {
     return [`git log ${short(upstream.base)}..${short(sha)} a échoué : ${log.err}`];
@@ -181,15 +187,39 @@ export function commitFaults(sha: string, git: Git): string[] {
   return upstreamFaults(upstream, addedCommits(log.out));
 }
 
+export function gitIn(root: string): Git {
+  return (args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    return {
+      ok: result.status === 0,
+      out: result.stdout ?? '',
+      err: (result.stderr || result.error?.message || `exited with ${result.status}`).trim(),
+    };
+  };
+}
+
+export interface PushedChecks {
+  /** The commits to check against their own UPSTREAM.md. */
+  commits: string[];
+  /** Pushes refused outright, one sentence each. */
+  faults: string[];
+}
+
 /**
- * The commits of the pushed fork branches. A line is kept when its remote ref
- * is a branch and its local sha a commit: git writes the local ref as given
- * (`HEAD`, a sha), so only the remote ref says where the push lands. Deletions
- * and tags are left out, and so are the branches that do not hold
- * FORK_CHECK_COMMIT (upstream's own branches).
+ * Sorts the lines git gives the pre-push hook. A line counts by its remote ref
+ * and its local sha: git writes the local ref as given (`HEAD`, a sha), so only
+ * the remote ref says where the push lands. A commit pushed to a branch that
+ * holds `forkCommit` is checked. A push to snotra without it (a rebased fork)
+ * and a fork commit pushed to main are refused. Deletions, tags and upstream
+ * commits on other branches have nothing to check.
  */
-export function forkBranchCommits(input: string, git: Git): string[] {
+export function pushedChecks(
+  input: string,
+  git: Git,
+  forkCommit: string = FORK_CHECK_COMMIT,
+): PushedChecks {
   const commits: string[] = [];
+  const faults: string[] = [];
   for (const line of input.split(/\r?\n/)) {
     const [, localSha, remoteRef] = line.trim().split(/\s+/);
     if (!remoteRef?.startsWith('refs/heads/') || !localSha || !FULL_SHA.test(localSha)) {
@@ -198,27 +228,33 @@ export function forkBranchCommits(input: string, git: Git): string[] {
     if (ZERO_SHA.test(localSha)) {
       continue;
     }
-    if (!git(['merge-base', '--is-ancestor', FORK_CHECK_COMMIT, localSha]).ok) {
-      continue;
+    const isFork = git(['merge-base', '--is-ancestor', forkCommit, localSha]).ok;
+    if (remoteRef === FORK_BRANCH && !isFork) {
+      faults.push(
+        `le commit ${short(localSha)} poussé vers snotra ne contient pas le commit du fork ${short(forkCommit)} : un rebase est interdit, fusionner`,
+      );
+    } else if (remoteRef === UPSTREAM_BRANCH && isFork) {
+      faults.push(
+        `le commit ${short(localSha)} du fork est poussé vers main : main reste la copie de l’origine`,
+      );
+    } else if (isFork) {
+      commits.push(localSha);
     }
-    commits.push(localSha);
   }
-  return [...new Set(commits)];
+  return { commits: [...new Set(commits)], faults };
 }
 
 function main(): number {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const git: Git = (args) => {
-    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-    return {
-      ok: result.status === 0,
-      out: result.stdout ?? '',
-      err: (result.stderr || result.error?.message || `exited with ${result.status}`).trim(),
-    };
-  };
+  const git = gitIn(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
   let commits: string[];
+  let failed = false;
   if (process.argv.includes('--pushed-refs')) {
-    commits = forkBranchCommits(readFileSync(0, 'utf8'), git);
+    const pushed = pushedChecks(readFileSync(0, 'utf8'), git);
+    for (const fault of pushed.faults) {
+      failed = true;
+      console.error(`push refusé : ${fault}`);
+    }
+    commits = pushed.commits;
   } else {
     const head = git(['rev-parse', 'HEAD']);
     if (!head.ok) {
@@ -227,7 +263,6 @@ function main(): number {
     }
     commits = [head.out.trim()];
   }
-  let failed = false;
   for (const sha of commits) {
     const faults = commitFaults(sha, git);
     if (faults.length > 0) {

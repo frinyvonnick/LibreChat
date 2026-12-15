@@ -10,10 +10,12 @@ lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) s
 poussé sur une branche du fork. Il lit ce fichier dans le commit poussé et refuse :
 
 - un fichier absent, ou sans « Version d'origine » ou « Commit de base » ;
-- un commit de base qui n'est pas le commit du tag de « Version d'origine » ;
+- un commit de base qui n'est pas le commit du tag de « Version d'origine », ou qui n'est pas un ancêtre du commit poussé ;
 - une branche qui n'ajoute aucun commit ;
 - un commit ajouté absent de la liste ou de toute ligne « Commit : » de la QA ;
-- un hash de la liste ou de la QA qui n'est pas un commit ajouté.
+- un hash de la liste ou de la QA qui n'est pas un commit ajouté ;
+- un push vers `snotra` qui ne contient pas `3b8d2600d` (une branche refaite par rebase) ;
+- un commit du fork poussé vers `main`.
 
 À la main : `node scripts/snotra-upstream.mts` contrôle `HEAD`.
 
@@ -87,6 +89,13 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `80e64844b` fix(snotra): check the pushed UPSTREAM.md against the upstream tag
 - `9b724094d` test(snotra): prove the embed-link bodies stay out of RUM export
 - `b8827bddd` fix(snotra): check a push by the branch it lands on
+- `1fd9171b0` feat(snotra): draw the canvas-drop page card under get_canvas
+- `52610b4f6` feat(snotra): make skill writing opt-in for a saved agent
+- `eef2fe3af` feat(snotra): read a shared run file with read_run_file
+- `8b8eb44dc` fix(snotra): keep read_run_file within its caps, quickly
+- `329a828c3` test(snotra): unit-test skill writing for a saved agent
+- `75eff4c4c` test(snotra): check that the panel shows the page of get_canvas
+- `cc63601fd` fix(snotra): refuse a rebased snotra push and a base off the pushed branch
 
 ## 3. QA
 
@@ -313,13 +322,29 @@ Commit : `498c7a66e`, `48523d421` — Test : [`client/src/components/Artifacts/C
 
 Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« draws one card per page when two calls publish the same page »)
 
+#### Scénario : lire une page avec `get_canvas` l'ouvre
+
+- Étant donné le modèle qui lit avec `get_canvas` une page publiée, en la désignant par sa référence (son slug)
+- Quand l'appel aboutit pendant la réponse
+- Alors une carte de la page apparaît et le panneau s'ouvre sur cette page ; après un rechargement, la carte reste, fermée
+
+Commit : `1fd9171b0`, `75eff4c4c` — Test : [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« takes the id from the answer of get_canvas, called by reference » ; « opens the panel on its own for %s ») ; [`e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts`](e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts) (« draws the card and opens the panel, then keeps the card after a reload »)
+
+#### Scénario : un `get_canvas` raté n'a pas de carte
+
+- Étant donné un appel `get_canvas` qui échoue
+- Quand la réponse s'affiche
+- Alors aucune carte de page n'apparaît
+
+Commit : `1fd9171b0` — Test : [`e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts`](e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts) (« draws no card under a failed get_canvas »)
+
 #### Scénario : les autres outils gardent leur carte d'origine
 
-- Étant donné un appel d'un outil canvas-drop qui ne publie pas (`get_canvas`), ou un outil du même nom sur un autre serveur
+- Étant donné un appel d'un outil canvas-drop qui ne désigne pas une page (`get_canvas_file`), ou un outil du même nom sur un autre serveur
 - Quand la réponse s'affiche
 - Alors il garde la carte d'outil ordinaire, sans carte de page ; l'outil caché du lien d'intégration n'est jamais routé
 
-Commit : `498c7a66e`, `541f94a07` — Test : [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx) ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« never routes the hidden embed-link tool »)
+Commit : `498c7a66e`, `541f94a07`, `1fd9171b0` — Test : [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx) ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« never routes the hidden embed-link tool »)
 
 #### Scénario : une adresse hors de l'hôte configuré est écartée
 
@@ -488,6 +513,98 @@ Commit : `20ddb002e` — Test : [`packages/api/src/agents/toolRoundReplay.spec.t
 
 Commit : `27b449767` — Test : [`packages/chat/src/react/subagents/__tests__/outcome.spec.ts`](packages/chat/src/react/subagents/__tests__/outcome.spec.ts) (« recognizes the locked SDK aggregate of serialized blocks %j »)
 
+### Fonctionnalité : un agent enregistré n'écrit de skills que s'il y est autorisé
+
+#### Scénario : des skills choisis, sans autorisation d'écrire
+
+- Étant donné un agent enregistré avec des skills choisis et `skill_authoring_enabled` absent ou faux
+- Quand il répond
+- Alors le modèle reçoit `skill` et `read_file`, mais ni `create_file` ni `edit_file`
+
+Commit : `52610b4f6`, `329a828c3` — Test : [`api/server/services/Endpoints/agents/skillDeps.spec.js`](api/server/services/Endpoints/agents/skillDeps.spec.js) (« stays closed with chosen skills while skill_authoring_enabled is false ») ; [`e2e/specs/mock/agent-skill-authoring-opt-in.spec.ts`](e2e/specs/mock/agent-skill-authoring-opt-in.spec.ts) (« a chosen skill gives skill and read_file, without skill writing »)
+
+#### Scénario : l'autorisation d'écrire rend les outils d'écriture
+
+- Étant donné le même agent avec `skill_authoring_enabled` à vrai
+- Quand il répond
+- Alors le modèle reçoit aussi `create_file` et `edit_file`
+
+Commit : `52610b4f6`, `329a828c3` — Test : [`api/server/services/Endpoints/agents/skillDeps.spec.js`](api/server/services/Endpoints/agents/skillDeps.spec.js) (« opens when skill_authoring_enabled is true ») ; [`e2e/specs/mock/agent-skill-authoring-opt-in.spec.ts`](e2e/specs/mock/agent-skill-authoring-opt-in.spec.ts) (« skill_authoring_enabled brings skill writing back »)
+
+#### Scénario : une sélection de skills vidée
+
+- Étant donné un agent dont on a retiré tous les skills choisis, sans autorisation d'écrire
+- Quand il répond
+- Alors le modèle ne reçoit aucun outil de skill
+
+Commit : `52610b4f6` — Test : [`e2e/specs/mock/agent-skills.spec.ts`](e2e/specs/mock/agent-skills.spec.ts) (« creates an agent with deployment and inline skills, then removes and persists one »)
+
+### Fonctionnalité : un agent lit un fichier partagé du run avec `read_run_file`
+
+#### Scénario : un tableur donne ses cellules, valeur et formule
+
+- Étant donné un fichier de dépenses partagé dans le run, avec une formule `SUM` et un nombre saisi
+- Quand l'agent le lit avec une feuille et une plage A1
+- Alors il reçoit les cellules non vides, chacune avec sa valeur affichée et, s'il y en a une, sa formule
+
+Commit : `eef2fe3af` — Test : [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads a formula and a typed number, refuses unknown and foreign files, writes nothing ») ; [`packages/api/src/files/documents/workbook.spec.ts`](packages/api/src/files/documents/workbook.spec.ts) (« gives the shown value and the formula »)
+
+#### Scénario : les formules ne sont pas calculées
+
+- Étant donné une formule sans valeur enregistrée dans le fichier
+- Quand l'agent lit sa cellule
+- Alors la valeur est vide : rien n'est recalculé
+
+Commit : `eef2fe3af` — Test : [`packages/api/src/files/documents/workbook.spec.ts`](packages/api/src/files/documents/workbook.spec.ts) (« gives an empty value for a formula without a cached value »)
+
+#### Scénario : un texte ou un CSV donne des lignes numérotées
+
+- Étant donné un CSV ou un texte partagé dans le run (Word et PDF passent par le même chemin selon le message de `eef2fe3af`, sans test dédié)
+- Quand l'agent le lit à partir d'une ligne
+- Alors il reçoit les lignes numérotées depuis cette ligne
+
+Commit : `eef2fe3af`, `8b8eb44dc` — Test : [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads the requested lines of a CSV, numbered ») ; [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« numbers the lines from start_line »)
+
+#### Scénario : hors de la conversation, la même réponse qu'un fichier inconnu
+
+- Étant donné un identifiant inconnu, le fichier d'une autre personne, ou un fichier d'une autre conversation
+- Quand l'agent demande à le lire
+- Alors il reçoit « File not found. », la même réponse dans les trois cas, et rien n'est lu
+
+Commit : `eef2fe3af`, `8b8eb44dc` — Test : [`packages/api/src/agents/files/session.spec.ts`](packages/api/src/agents/files/session.spec.ts) (« reads a file of the run and gives one answer to an unknown and a foreign file ») ; [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads a formula and a typed number, refuses unknown and foreign files, writes nothing »)
+
+#### Scénario : la lecture tient dans ses plafonds
+
+- Étant donné un fichier plus long ou plus gros que les plafonds de `fileSharing.readLimits`
+- Quand l'agent le lit
+- Alors il reçoit au plus le nombre de lignes, de cellules et de caractères permis, avec l'indication que la réponse est coupée ; un fichier trop gros ou une plage trop grande est refusé
+
+Commit : `eef2fe3af`, `8b8eb44dc` — Test : [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« stops at maxLines and says so » ; « keeps the whole answer, escaping and envelope included, within maxOutputChars » ; « refuses a stream past maxBytes ») ; [`packages/api/src/files/documents/workbook.spec.ts`](packages/api/src/files/documents/workbook.spec.ts) (« stops at maxCells and says so » ; « refuses a range larger than the traversal cap »)
+
+#### Scénario : une ligne ou une cellule trop longue est coupée et signalée
+
+- Étant donné une ligne ou une cellule plus longue que la réponse permise
+- Quand l'agent la lit
+- Alors elle arrive coupée et marquée comme coupée, jamais à zéro ligne, et la ligne suivante se lit en repartant de son numéro
+
+Commit : `8b8eb44dc` — Test : [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« cuts a line longer than the cap and marks it, never zero lines » ; « reads the next line after a cut one with start_line » ; « cuts a first cell too long for the answer and marks it ») ; [`packages/api/src/files/documents/spreadsheet.spec.ts`](packages/api/src/files/documents/spreadsheet.spec.ts) (« cuts a long value in the worker process »)
+
+#### Scénario : une feuille ou un type inconnus
+
+- Étant donné une feuille absente (y compris `__proto__`), ou un type de fichier que l'outil ne lit pas
+- Quand l'agent demande à la lire
+- Alors il reçoit « Sheet not found » ou `UNSUPPORTED_TYPE`, sans que le fichier soit lu pour un type inconnu
+
+Commit : `eef2fe3af`, `8b8eb44dc` — Test : [`packages/api/src/files/documents/workbook.spec.ts`](packages/api/src/files/documents/workbook.spec.ts) (« answers Sheet not found for the sheet name %s ») ; [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« refuses a type it cannot read with UNSUPPORTED_TYPE, before reading bytes »)
+
+#### Scénario : la lecture n'écrit rien
+
+- Étant donné un fichier publié dans le run
+- Quand l'agent le lit
+- Alors le fichier enregistré reste identique, octet pour octet
+
+Commit : `eef2fe3af` — Test : [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads a formula and a typed number, refuses unknown and foreign files, writes nothing »)
+
 ### Fonctionnalité : une image d'outil MCP arrive au modèle du boîtier comme une image
 
 #### Scénario : une capture part comme image
@@ -563,3 +680,27 @@ Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/sno
 - Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque commit poussé sur une branche du fork (une branche qui contient `3b8d2600d`), lu dans ce commit ; les suppressions, les tags et les branches d'origine passent sans contrôle
 
 Commit : `80e64844b`, `b8827bddd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks a pushed commit against the UPSTREAM.md of that commit » ; « checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` n'a pas de test automatique : preuve à la main, push rouge puis vert, relevée le 15/12/2026.
+
+#### Scénario : une branche `snotra` refaite par rebase
+
+- Étant donné une branche `snotra` refaite par rebase, qui ne contient plus `3b8d2600d`
+- Quand Yvonnick la pousse vers `snotra`
+- Alors le push est refusé en une phrase : un rebase est interdit, il faut fusionner
+
+Commit : `cc63601fd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a rebased snotra branch, without the fork root, is refused » ; « real repository: a fork branch pushed under another local name is checked and passes »)
+
+#### Scénario : un commit du fork poussé vers `main`
+
+- Étant donné un commit du fork
+- Quand il est poussé vers `main`
+- Alors le push est refusé : `main` reste la copie de l'origine
+
+Commit : `cc63601fd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a fork commit pushed to main is refused »)
+
+#### Scénario : une base qui n'est pas un ancêtre du commit poussé
+
+- Étant donné un `UPSTREAM.md` dont la version et la base désignent un tag d'origine plus récent, pas encore fusionné dans la branche
+- Quand le contrôle tourne
+- Alors il échoue : la base doit être un ancêtre du commit poussé
+
+Commit : `cc63601fd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a base that is not an ancestor of the pushed commit is refused »)
