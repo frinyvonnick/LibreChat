@@ -1886,6 +1886,18 @@ export const subagentActivityConfigSchema = z.object({
 
 export type TSubagentActivityConfig = z.infer<typeof subagentActivityConfigSchema>;
 
+/** Fork (snotra) P3: caps of `read_run_file`; every field has its default. */
+export const runFileReadLimitsSchema = z.object({
+  /** Bytes read from storage at most. */
+  maxBytes: z.number().int().min(1).max(104_857_600).optional().default(15_728_640),
+  /** Non-empty spreadsheet cells returned at most. */
+  maxCells: z.number().int().min(1).max(10_000).optional().default(500),
+  /** Text lines returned at most. */
+  maxLines: z.number().int().min(1).max(10_000).optional().default(400),
+  /** Characters of the whole answer at most. */
+  maxOutputChars: z.number().int().min(1).max(1_000_000).optional().default(60_000),
+});
+
 export const agentsEndpointSchema = baseEndpointSchema
   .omit({ baseURL: true })
   .merge(
@@ -2088,6 +2100,8 @@ export const agentsEndpointSchema = baseEndpointSchema
             .optional()
             .default(268_435_456),
           ttlMs: z.number().int().min(1).max(86_400_000).optional().default(3_600_000),
+          /** Fork (snotra) P3: caps of `read_run_file`, which reads a run file without writing it. */
+          readLimits: runFileReadLimitsSchema.optional(),
         })
         .optional(),
       /** Maximum concurrent Code API uploads per route and authenticated principal. */

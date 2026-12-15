@@ -1,11 +1,22 @@
 import { read, utils, SSF } from 'xlsx';
 import { readFile, stat } from 'node:fs/promises';
-import { workbookToText, SPREADSHEET_LIMITS, SpreadsheetLimitError } from './workbook';
+import type { WorkbookCellRequest, WorkbookCells } from './workbook';
+import {
+  workbookToText,
+  workbookToCells,
+  SPREADSHEET_LIMITS,
+  SpreadsheetLimitError,
+  WorkbookRequestError,
+} from './workbook';
 import { assertSafeZipSize, ZipBombError } from './zipSafety';
 
-export type SpreadsheetReply = { ok: true; text: string } | { ok: false; limited: boolean };
+export type SpreadsheetReply =
+  | { ok: true; text: string }
+  | { ok: true; cells: WorkbookCells }
+  | { ok: false; limited: boolean; message?: string };
 
-async function run(filePath: string): Promise<void> {
+/** Fork (snotra) P3: a second argument, the JSON of a cell request, asks for cells, not text. */
+async function run(filePath: string, cellRequest?: string): Promise<void> {
   let reply: SpreadsheetReply;
   try {
     if ((await stat(filePath)).size > SPREADSHEET_LIMITS.inputBytes) {
@@ -44,14 +55,21 @@ async function run(filePath: string): Promise<void> {
       cellHTML: false,
       dense: false,
     });
-    reply = { ok: true, text: workbookToText(workbook, utils, SSF.format) };
+    reply =
+      cellRequest == null
+        ? { ok: true, text: workbookToText(workbook, utils, SSF.format) }
+        : {
+            ok: true,
+            cells: workbookToCells(workbook, utils, JSON.parse(cellRequest) as WorkbookCellRequest),
+          };
   } catch (error) {
     reply = {
       ok: false,
       limited: error instanceof SpreadsheetLimitError || error instanceof ZipBombError,
+      ...(error instanceof WorkbookRequestError ? { message: error.message } : {}),
     };
   }
   process.send?.(reply, () => process.disconnect());
 }
 
-void run(process.argv[2]);
+void run(process.argv[2], process.argv[3]);

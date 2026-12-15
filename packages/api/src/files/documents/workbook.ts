@@ -103,3 +103,90 @@ export function workbookToText(
     (name) => `${name}:\n${sheetUtils.sheet_to_csv(workbook.Sheets[name])}\n`,
   ).join('');
 }
+
+/** Fork (snotra) P3: which cells `read_run_file` asks of one sheet. */
+export interface WorkbookCellRequest {
+  /** Sheet name; the first sheet when absent. */
+  sheet?: string;
+  /** `A1` notation, one cell or a rectangle; the sheet's used range when absent. */
+  range?: string;
+  /** Cells returned at most; the rest of the range is reported as truncated. */
+  maxCells: number;
+}
+
+export interface WorkbookCell {
+  address: string;
+  /** The value as the sheet displays it. */
+  value: string;
+  /** The formula, without its leading `=`, when the cell has one. */
+  formula?: string;
+}
+
+export interface WorkbookCells {
+  sheet: string;
+  range: string;
+  cells: WorkbookCell[];
+  truncated: boolean;
+}
+
+export class WorkbookRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkbookRequestError';
+  }
+}
+
+const A1_RANGE_PATTERN = /^[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?$/;
+
+/**
+ * Fork (snotra) P3: the cells of one range, each with its displayed value and its formula. Empty
+ * cells are left out; the walk stops at `maxCells` non-empty cells.
+ */
+export function workbookToCells(
+  workbook: WorkBook,
+  sheetUtils: typeof utils,
+  request: WorkbookCellRequest,
+): WorkbookCells {
+  const sheetName = request.sheet ?? workbook.SheetNames[0];
+  const sheet = sheetName != null ? workbook.Sheets[sheetName] : undefined;
+  if (sheetName == null || sheet == null) {
+    throw new WorkbookRequestError(`Sheet not found: ${request.sheet ?? '(none)'}.`);
+  }
+  const requested = request.range?.toUpperCase();
+  if (requested != null && !A1_RANGE_PATTERN.test(requested)) {
+    throw new WorkbookRequestError('The range must use A1 notation, such as B14 or A1:D20.');
+  }
+  const used = sheet['!ref'];
+  if (used == null) {
+    return { sheet: sheetName, range: requested ?? '', cells: [], truncated: false };
+  }
+  // Cells outside the used range are empty: the walk never leaves it, whatever was asked.
+  const bounds = sheetUtils.decode_range(used);
+  const range = sheetUtils.decode_range(requested ?? used);
+  range.s.r = Math.max(range.s.r, bounds.s.r);
+  range.s.c = Math.max(range.s.c, bounds.s.c);
+  range.e.r = Math.min(range.e.r, bounds.e.r);
+  range.e.c = Math.min(range.e.c, bounds.e.c);
+  if (range.e.r < range.s.r || range.e.c < range.s.c) {
+    return { sheet: sheetName, range: requested ?? used, cells: [], truncated: false };
+  }
+  if ((range.e.r - range.s.r + 1) * (range.e.c - range.s.c + 1) > SPREADSHEET_LIMITS.cells) {
+    throw new SpreadsheetLimitError();
+  }
+  const cells: WorkbookCell[] = [];
+  let truncated = false;
+  for (let row = range.s.r; row <= range.e.r && !truncated; row++) {
+    for (let col = range.s.c; col <= range.e.c; col++) {
+      const address = sheetUtils.encode_cell({ r: row, c: col });
+      const cell: CellObject | undefined = sheet[address];
+      if (!cell || (cell.v == null && cell.f == null)) continue;
+      if (cells.length >= request.maxCells) {
+        truncated = true;
+        break;
+      }
+      const value = cell.v != null ? sheetUtils.format_cell(cell) : '';
+      cells.push(cell.f != null ? { address, value, formula: cell.f } : { address, value });
+    }
+  }
+  return { sheet: sheetName, range: requested ?? used, cells, truncated };
+}

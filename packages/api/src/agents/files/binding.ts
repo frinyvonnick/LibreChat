@@ -1,4 +1,4 @@
-import { agentsEndpointSchema } from 'librechat-data-provider';
+import { agentsEndpointSchema, runFileReadLimitsSchema } from 'librechat-data-provider';
 import type { CodeEnvFile, SubagentExecutionContext } from '@librechat/agents';
 import type { TFile } from 'librechat-data-provider';
 import type { PublishedCodeOutputResult } from '~/files/code/publication';
@@ -9,11 +9,31 @@ import type { ToolEndCallback } from '~/agents/handlers';
 import type { RunFileHost } from './host';
 import { createRunArtifactSnapshotAdapter } from '~/files/code/snapshot';
 import { createRunArtifactPublisher } from '~/files/code/publication';
+import { spreadsheetToCells } from '~/files/documents/spreadsheet';
 import { createRunFileSnapshotStore } from './snapshots';
+import { parseDocument } from '~/files/documents/crud';
 import { createRunFileMessageEncoder } from './encode';
+import { resolveDownloadPath } from '~/storage/path';
+import { readRunFileContent } from './read';
 import { createRunFileHost } from './host';
 
 type HostOptions = Parameters<typeof createRunFileHost>[0];
+
+/** Fork (snotra) P3: the bytes of a stored file, refused past `maxBytes`. */
+async function readStoredBytes(
+  stream: AsyncIterable<Uint8Array | string>,
+  maxBytes: number,
+): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > maxBytes) throw new Error('The file is too large to read here.');
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks);
+}
 type PublisherOptions = Parameters<typeof createRunArtifactPublisher>[0];
 
 type ProvisionCallback = (
@@ -122,6 +142,7 @@ export function createChatRunFileBindings({
         previewRevision: result.previewRevision,
       }),
   });
+  const readLimits = runFileReadLimitsSchema.parse(policy.readLimits ?? {});
   const emitted = new Set<string>();
   const messageEncoder = createRunFileMessageEncoder({ ...encoder, req, getStrategyFunctions });
   const host = createRunFileHost({
@@ -154,6 +175,40 @@ export function createChatRunFileBindings({
       signal?.throwIfAborted();
       return file;
     },
+    readContent: (file, request, signal) =>
+      readRunFileContent(
+        file,
+        request,
+        {
+          limits: readLimits,
+          readBytes: async (target, readSignal) => {
+            const strategy = getStrategyFunctions(target.source ?? 'local');
+            const stream = await strategy.getDownloadStream(req, resolveDownloadPath(target), {
+              signal: readSignal,
+            });
+            try {
+              return await readStoredBytes(stream, readLimits.maxBytes);
+            } finally {
+              stream.destroy();
+            }
+          },
+          readCells: (filePath, cellRequest) =>
+            spreadsheetToCells(filePath, cellRequest, req.config?.spreadsheetParsing),
+          readDocumentText: async (filePath, target, mimeType) =>
+            (
+              await parseDocument({
+                file: {
+                  path: filePath,
+                  originalname: target.filename,
+                  mimetype: mimeType,
+                  size: target.bytes,
+                } as Express.Multer.File,
+                req,
+              })
+            ).text,
+        },
+        signal,
+      ),
     emit: async (file) => {
       if (!emitted.has(file.file_id)) {
         artifactPromises.push(Promise.resolve(file));

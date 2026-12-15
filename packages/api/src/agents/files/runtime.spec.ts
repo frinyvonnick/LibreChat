@@ -51,6 +51,15 @@ function makeSession(active = true) {
     capture: jest.fn(async () => true),
     withCodeExecution: async (_agentId, _context, _signal, execute) => execute(),
     prepareTools: jest.fn(async () => undefined),
+    read: jest.fn(async () => ({
+      notice: 'untrusted',
+      file_id: 'durable-file',
+      filename: 'results.csv',
+      kind: 'text' as const,
+      start_line: 1,
+      lines: [{ line: 1, text: 'total,30' }],
+      truncated: false,
+    })),
     actorFor: jest.fn((agentId: string) => ({ agentId, executionId: 'root-run' })),
     close: jest.fn(async () => undefined),
   } satisfies RunFileSession;
@@ -167,6 +176,7 @@ describe('run file SDK bridge', () => {
       expect(input?.graphTools?.map((tool) => tool.name)).toEqual([
         'list_run_files',
         'publish_artifact',
+        'read_run_file',
       ]);
     }
     const signal = new AbortController().signal;
@@ -184,6 +194,17 @@ describe('run file SDK bridge', () => {
       signal,
     );
     expect(JSON.parse(result)).toEqual({ file_id: 'durable-file', filename: 'results.csv' });
+    const read = await parent!.graphTools![2].invoke(
+      { file_id: 'durable-file', start_line: 1 },
+      { signal },
+    );
+    expect(session.read).toHaveBeenCalledWith(
+      'parent',
+      undefined,
+      { file_id: 'durable-file', start_line: 1 },
+      signal,
+    );
+    expect(JSON.parse(read).lines).toEqual([{ line: 1, text: 'total,30' }]);
   });
 
   it('keeps the adapter and tools absent when the opt-in is off', async () => {
@@ -221,6 +242,7 @@ describe('run file SDK bridge', () => {
         expect(input?.graphTools?.map((entry) => entry.name)).toEqual([
           'list_run_files',
           'publish_artifact',
+          'read_run_file',
         ]);
       }
     },
@@ -259,6 +281,7 @@ describe('run file SDK bridge', () => {
       expect(member.graphTools?.map((entry) => entry.name)).toEqual([
         'list_run_files',
         'publish_artifact',
+        'read_run_file',
       ]);
     }
   });
