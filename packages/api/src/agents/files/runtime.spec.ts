@@ -6,7 +6,12 @@ jest.mock('@librechat/agents', () => ({
 
 import { z } from 'zod';
 import { ImageDetail } from 'librechat-data-provider';
-import { Run, InMemorySubagentTaskStore } from '@librechat/agents';
+import {
+  Run,
+  buildChildInputs,
+  InMemorySubagentTaskStore,
+  normalizeSubagentConfigEntries,
+} from '@librechat/agents';
 import { tool } from '@librechat/agents/langchain/tools';
 import type { LCTool, SubagentExecutionContext } from '@librechat/agents';
 import type { StructuredToolInterface } from '@librechat/agents/langchain/tools';
@@ -205,6 +210,47 @@ describe('run file SDK bridge', () => {
       signal,
     );
     expect(JSON.parse(read).lines).toEqual([{ line: 1, text: 'total,30' }]);
+  });
+
+  /** Fork (snotra): a copy (`self`) lost the run-file tools, because the SDK drops the
+   *  graph tools of a self entry; the copy then could neither list nor publish its output. */
+  it('gives a self copy the run-file tools, and only them, once the SDK builds its inputs', async () => {
+    const askTool = tool(async () => 'answer', {
+      name: 'ask_user_question',
+      description: 'Ask the person.',
+      schema: z.object({}),
+    });
+    const config = await create(
+      makeSession(),
+      [
+        agent('parent', {
+          tools: [askTool as unknown as StructuredToolInterface],
+          subagents: { enabled: true, allowSelf: true, shareFiles: true },
+        }),
+      ],
+      { hitlCapable: true },
+    );
+    const parent = config.graphConfig.agents[0];
+    expect(parent.graphTools?.map((entry) => entry.name)).toContain('ask_user_question');
+    const [selfEntry] = normalizeSubagentConfigEntries(
+      parent.subagentConfigs as Parameters<typeof normalizeSubagentConfigEntries>[0],
+      { _sourceInputs: parent } as unknown as Parameters<typeof normalizeSubagentConfigEntries>[1],
+    );
+    expect(selfEntry.type).toBe('self');
+    const copy = buildChildInputs(
+      selfEntry as Parameters<typeof buildChildInputs>[0],
+      'parent',
+      3,
+    ) as unknown as BuiltAgentInput;
+    expect(copy.graphTools?.map((entry) => entry.name)).toEqual([
+      'list_run_files',
+      'publish_artifact',
+      'read_run_file',
+    ]);
+    expect(copy.subagentConfigs).toBeUndefined();
+    const signal = new AbortController().signal;
+    await copy.graphTools![0].invoke({}, { metadata: { executionContext: identity }, signal });
+    expect(copy.agentId).toBe('parent');
   });
 
   it('keeps the adapter and tools absent when the opt-in is off', async () => {

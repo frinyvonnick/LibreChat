@@ -17,6 +17,7 @@ const { tryBindReplay } = require('./model-replay');
 const { runFileDeliveryResponses } = require('./run-files-model');
 const { createRunFileLifecycleResponses } = require('./run-files-lifecycle-model');
 const { createRunFileReadResponses } = require('./run-file-read-model');
+const { createRunFileCopiesResponses } = require('./run-file-copies-model');
 const subagentHistory = require('../fixtures/subagent-history.cjs');
 
 const runFileLifecycle = createRunFileLifecycleResponses({
@@ -26,6 +27,12 @@ const runFileLifecycle = createRunFileLifecycleResponses({
 });
 /** Fork (snotra) P3: the `read_run_file` scenario. */
 const runFileRead = createRunFileReadResponses({
+  findLastToolMessage,
+  getContentText,
+  messageType,
+});
+/** Fork (snotra): the self-copies scenario (a copy publishes, its sister reads). */
+const runFileCopies = createRunFileCopiesResponses({
   findLastToolMessage,
   getContentText,
   messageType,
@@ -3804,6 +3811,9 @@ function resolveResponses({ graph, messages, text, toolNames }) {
   const runFileReading = runFileRead.responsesForText(text);
   if (runFileReading) return runFileReading;
 
+  const runFileCopying = runFileCopies.responsesForText(text);
+  if (runFileCopying) return runFileCopying;
+
   const runFileDelivery = runFileDeliveryResponses(text);
   if (runFileDelivery) return runFileDelivery;
 
@@ -4191,11 +4201,13 @@ module.exports = function fakeModelHook(run, context) {
     overrideSubagentModel:
       overrideSubagentModel ||
       runFileLifecycle.isFixtureAgents(context?.agents) ||
-      runFileRead.isFixtureAgents(context?.agents),
+      runFileRead.isFixtureAgents(context?.agents) ||
+      runFileCopies.isFixtureAgents(context?.agents),
     disableHumanInTheLoop,
     resolveInvocation: async (streamMessages, streamOptions, runManager) =>
       runFileLifecycle.resolveInvocation(streamMessages) ??
       runFileRead.resolveInvocation(streamMessages) ??
+      runFileCopies.resolveInvocation(streamMessages) ??
       deferredHitlInvocationResponse({
         graph,
         messages: streamMessages,

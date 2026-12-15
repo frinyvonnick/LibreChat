@@ -83,6 +83,14 @@ import {
   resolveAttachedCodeApprovalMode,
 } from '~/agents/hitl/byom';
 import {
+  READ_RUN_FILE_TOOL,
+  LIST_RUN_FILES_TOOL,
+  PUBLISH_ARTIFACT_TOOL,
+  createRunFileTools,
+  eventOnlyRunFileTools,
+  isRunFileSharingSupported,
+} from './files/runtime';
+import {
   CHECK_BACKGROUND_TASK_NAME,
   registerBackgroundTaskTool,
   stripBackgroundFromToolRegistry,
@@ -114,11 +122,6 @@ import {
   ASK_USER_QUESTION_TOOL_NAME,
   createAskUserQuestionTool,
 } from '~/agents/hitl/askUserQuestionTool';
-import {
-  createRunFileTools,
-  eventOnlyRunFileTools,
-  isRunFileSharingSupported,
-} from './files/runtime';
 import { resolveToolApprovalPolicy, exemptAskUserQuestionFromApproval } from '~/agents/hitl/policy';
 import { applyCustomHandoffPromptKeyCompatibility } from '~/agents/handoffPromptKeyCompatibility';
 import { stripIntentFromToolRegistry, stripIntentFromToolDefinitions } from '~/agents/intent';
@@ -2059,6 +2062,41 @@ function buildIsolatedAgentInputs(
   return childInputs;
 }
 
+/** The run-file tools a shared run gives an agent among its graph tools. */
+const RUN_FILE_TOOL_NAMES = new Set([
+  LIST_RUN_FILES_TOOL,
+  PUBLISH_ARTIFACT_TOOL,
+  READ_RUN_FILE_TOOL,
+]);
+
+/**
+ * Fork (snotra): the SDK drops every graph tool of a `self` entry, so a copy lost
+ * `list_run_files`, `publish_artifact` and `read_run_file` and could not publish its output.
+ * With a shared run, the copy gets the parent's inputs explicitly, as a non-`self` entry of
+ * the same type, with the run-file tools as its only graph tools (never `ask_user_question`).
+ * It still gets no subagents of its own: only `allowNested` would keep them.
+ */
+function withSelfRunFileTools(
+  config: SubagentConfigEntry,
+  agentInput: AgentInputs,
+): SubagentConfigEntry {
+  const graphTools = (agentInput as AgentInputs & { graphTools?: GenericTool[] }).graphTools;
+  const runFileTools = graphTools?.filter((entry) => RUN_FILE_TOOL_NAMES.has(entry.name));
+  if (runFileTools == null || runFileTools.length === 0) {
+    return config;
+  }
+  const inputs = (config as { agentInputs?: AgentInputs }).agentInputs ?? agentInput;
+  return {
+    ...config,
+    self: false,
+    agentInputs: {
+      ...inputs,
+      graphTools: runFileTools,
+      compactionSemanticIndex: undefined,
+    } as AgentInputs,
+  } as SubagentConfigEntry;
+}
+
 function buildSubagentConfigs(
   agent: RunAgent,
   agentInput: AgentInputs,
@@ -2100,7 +2138,7 @@ function buildSubagentConfigs(
      *  which does not inherit those messages: it goes back to the child's instructions. */
     const relocatedTail = agent.relocatedDynamicInstructions;
     const selfInstructions = relocatedTail ? { additional_instructions: relocatedTail } : {};
-    configs.push({
+    const selfConfig: SubagentConfigEntry = {
       self: true,
       type: SELF_SUBAGENT_TYPE,
       name: selfName,
@@ -2135,7 +2173,8 @@ function buildSubagentConfigs(
             },
           }
         : {}),
-    });
+    };
+    configs.push(withSelfRunFileTools(selfConfig, agentInput));
   }
 
   /** Cycle-safety: include the current agent in `ancestors` before
