@@ -4,6 +4,7 @@ import {
   readPageBaseHost,
   readCanvasPage,
   canvasPageArtifactId,
+  findCanvasPageArtifactId,
   CANVAS_DROP_AUTO_OPEN_TOOLS,
   CANVAS_DROP_CARD_ONLY_TOOLS,
   CANVAS_PAGE_ARTIFACT_TYPE,
@@ -315,5 +316,73 @@ describe('another canvas-drop host', () => {
 describe('the panel for a canvas-drop page', () => {
   it('offers the preview only, never a code tab', () => {
     expect(isPreviewOnlyArtifact(CANVAS_PAGE_ARTIFACT_TYPE)).toBe(true);
+  });
+});
+
+describe('a link to a canvas-drop page in a reply', () => {
+  const page = (canvasId: string, url: string | null) => ({
+    id: canvasPageArtifactId(canvasId),
+    type: CANVAS_PAGE_ARTIFACT_TYPE,
+    title: canvasId,
+    content: JSON.stringify({ canvasId, url }),
+  });
+  const known = {
+    [canvasPageArtifactId('cnv_1')]: page('cnv_1', 'https://the-infusion.yvonnickfrin.page/'),
+    'other-artifact': { id: 'other-artifact', type: 'text/html', content: '<p>hi</p>' },
+  };
+
+  it('finds the page a card of the conversation registered, by its host', () => {
+    expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page/', known)).toBe(
+      'canvas-page-cnv_1',
+    );
+    expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page', known)).toBe(
+      'canvas-page-cnv_1',
+    );
+    expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page/notes', known)).toBe(
+      'canvas-page-cnv_1',
+    );
+  });
+
+  it('finds nothing for a page on the host that no card registered', () => {
+    expect(findCanvasPageArtifactId('https://autre-page.yvonnickfrin.page/', known)).toBeNull();
+    expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page/', null)).toBeNull();
+  });
+
+  it('finds nothing for an address off the page host', () => {
+    for (const href of [
+      'https://example.com/',
+      'http://the-infusion.yvonnickfrin.page/',
+      'https://the-infusion.yvonnickfrin.page:8443/',
+      'https://yvonnickfrin.page/',
+      'https://a.the-infusion.yvonnickfrin.page/',
+      'not a url',
+    ]) {
+      expect(findCanvasPageArtifactId(href, known)).toBeNull();
+    }
+  });
+
+  it('only trusts an artifact whose id is the card id of its page', () => {
+    const forged = {
+      'canvas-page-cnv_9': {
+        ...page('cnv_1', 'https://the-infusion.yvonnickfrin.page/'),
+        id: 'canvas-page-cnv_9',
+      },
+      'canvas-page-cnv_2': page('cnv_2', null),
+    };
+    expect(findCanvasPageArtifactId('https://the-infusion.yvonnickfrin.page/', forged)).toBeNull();
+  });
+
+  it('reads the page host it is given', () => {
+    const other = {
+      [canvasPageArtifactId('cnv_1')]: page('cnv_1', 'https://the-infusion.pages.example.org/'),
+    };
+    expect(
+      findCanvasPageArtifactId(
+        'https://the-infusion.pages.example.org/',
+        other,
+        'pages.example.org',
+      ),
+    ).toBe('canvas-page-cnv_1');
+    expect(findCanvasPageArtifactId('https://the-infusion.pages.example.org/', other)).toBeNull();
   });
 });

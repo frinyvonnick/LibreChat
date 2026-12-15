@@ -182,3 +182,45 @@ export function isCanvasEmbedUrl(
     LINK_TOKEN_PATTERN.test(url.searchParams.get('t') ?? '')
   );
 }
+
+/** The artifact store as the panel keeps it, reduced to what a page lookup reads. */
+type RegisteredArtifacts = Record<
+  string,
+  { id: string; type?: string; content?: string } | undefined
+> | null;
+
+/**
+ * Fork (snotra): the panel artifact of the page a link in a reply points to, or `null` to keep
+ * a plain link. The page is the one a page card of the conversation registered with the same
+ * page host: the slug in the host is not the canvas id the embed route needs, so only a page
+ * the conversation published or created can open in the panel. The path is not compared: the
+ * panel always shows the page from its entry.
+ */
+export function findCanvasPageArtifactId(
+  href: string,
+  artifacts: RegisteredArtifacts,
+  baseHost: string = CANVAS_DROP_PAGE_BASE_HOST,
+): string | null {
+  const linkUrl = readPageUrl(href, baseHost);
+  if (linkUrl == null || artifacts == null) {
+    return null;
+  }
+  const linkOrigin = new URL(linkUrl).origin;
+  for (const artifact of Object.values(artifacts)) {
+    if (artifact?.type !== CANVAS_PAGE_ARTIFACT_TYPE) {
+      continue;
+    }
+    const page = readObject(artifact.content ?? '');
+    const canvasId = readCanvasId(page?.canvasId);
+    const pageUrl = readPageUrl(page?.url, baseHost);
+    if (
+      canvasId != null &&
+      artifact.id === canvasPageArtifactId(canvasId) &&
+      pageUrl != null &&
+      new URL(pageUrl).origin === linkOrigin
+    ) {
+      return artifact.id;
+    }
+  }
+  return null;
+}

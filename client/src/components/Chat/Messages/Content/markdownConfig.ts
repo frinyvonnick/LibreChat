@@ -7,7 +7,6 @@ import type { ElementType } from 'react';
 import type { RehypeModules } from './rehype';
 import {
   code,
-  a,
   p,
   img,
   table,
@@ -26,6 +25,7 @@ import {
   MCPUIResource,
   MCPUIResourceCarousel,
 } from '~/components/MCPUIResource';
+import { CanvasPageAnchor } from '~/components/Artifacts/CanvasPageLink'; // fork (snotra)
 import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/Citation';
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { remarkApproxTilde, remarkSingleDollarMath } from '~/utils';
@@ -68,7 +68,7 @@ export const getRehypePlugins = (modules: RehypeModules | null): PluggableList =
 
 export const getMarkdownComponents = (): { [nodeType: string]: ElementType } => ({
   code,
-  a,
+  a: CanvasPageAnchor, // fork (snotra): a link to a canvas-drop page opens the panel
   p,
   img,
   table,
