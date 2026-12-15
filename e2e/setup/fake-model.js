@@ -65,6 +65,9 @@ const MCP_LEGACY_ACTION_MARKER = 'E2E_LEGACY_ACTION';
 /** Fork (snotra): `E2E_CANVAS_GET:<ref>` calls canvas-drop's `get_canvas` with that `ref`. */
 const CANVAS_GET_MARKER = 'E2E_CANVAS_GET:';
 const CANVAS_GET_TOOL_NAME = 'get_canvas_mcp_canvas-drop';
+/** Fork (snotra): `E2E_REPORT_TOOLS:<label>` replies with the sorted names of the tools bound
+ *  to the model call, as `E2E tools <label>: a,b,c`. */
+const REPORT_TOOLS_MARKER = 'E2E_REPORT_TOOLS:';
 /** `E2E_CACHE_USAGE: 1h` or `5m`: the final usage reports Anthropic-style cache
  *  writes (3000, of which 2000 are 1-hour for `1h`) and 500 cache reads, with
  *  the TTL split on `response_metadata.usage` where the agents SDK leaves it. */
@@ -4020,6 +4023,23 @@ function resolveResponses({ graph, messages, text, toolNames }) {
   const quoteAssertion = quoteAssertionResponses({ messages, text });
   if (quoteAssertion) {
     return quoteAssertion;
+  }
+
+  const reportToolsLabel = getMarkerValue(text, REPORT_TOOLS_MARKER);
+  if (reportToolsLabel) {
+    return {
+      responses: [MOCK_REPLY],
+      resolveOnStream: async (streamMessages, streamOptions, runManager) => {
+        const agentView = await getStreamAgentView({
+          graph,
+          messages: streamMessages,
+          options: streamOptions,
+          runManager,
+        });
+        const names = Array.from(agentView.toolNames).sort().join(',');
+        return { responses: [`E2E tools ${reportToolsLabel}: ${names}`] };
+      },
+    };
   }
 
   if (text.includes(ASSERT_SKILLS_MARKER)) {

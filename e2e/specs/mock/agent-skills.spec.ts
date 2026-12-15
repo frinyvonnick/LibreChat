@@ -13,7 +13,6 @@ import { fetchJson, getAccessToken, requestJson, sendMessage } from './helpers';
 const DEPLOYMENT_SKILL_NAME = 'e2e-deployment-skill';
 const SKILL_ASSERTION_MARKER = 'E2E_ASSERT_SKILLS:';
 const SKILL_ASSERTION_FINAL_TEXT = 'E2E skill assertion passed';
-const SKILL_ASSERTION_AUTHORING_ONLY_TEXT = `${SKILL_ASSERTION_FINAL_TEXT}: authoring-only`;
 const SKILL_ASSERTION_NO_SKILLS_TEXT = `${SKILL_ASSERTION_FINAL_TEXT}: none`;
 const MANUAL_SKILL_ASSERTION_MARKER = 'E2E_ASSERT_MANUAL_SKILL:';
 const MANUAL_SKILL_ASSERTION_FINAL_TEXT = 'E2E manual skill assertion passed';
@@ -452,10 +451,9 @@ test.describe('Agent Builder skills', () => {
       /** Emptying the allowlist stays in Selected: the mode is explicit now, so
        *  removing the last skill no longer infers Off. Only `skills` is written,
        *  and an explicit Selected with nothing selected resolves to no skills at
-       *  runtime, which the picker and the run below both confirm. Skills stay
-       *  enabled, so that run can still author one: it keeps the `skill` tool in
-       *  its authoring variant with nothing in the catalog, which is what
-       *  separates this from the Off agent below. */
+       *  runtime, which the picker and the run below both confirm. Fork (snotra) P2:
+       *  skills stay enabled, but authoring is opt-in (`skill_authoring_enabled`),
+       *  so with nothing in the catalog the run has no `skill` tool at all. */
       const emptiedResponsePromise = waitForAgentMutation(page, 'PATCH', createdAgentId);
       await form.getByRole('button', { name: 'Save', exact: true }).click();
       const emptiedResponse = await emptiedResponsePromise;
@@ -490,7 +488,7 @@ test.describe('Agent Builder skills', () => {
       );
       expect(emptiedRuntimeResponse.ok()).toBeTruthy();
       await expect(
-        page.getByTestId('messages-view').getByText(SKILL_ASSERTION_AUTHORING_ONLY_TEXT),
+        page.getByTestId('messages-view').getByText(SKILL_ASSERTION_NO_SKILLS_TEXT),
       ).toBeVisible({ timeout: 30000 });
     } finally {
       await settleCleanup([
