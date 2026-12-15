@@ -2196,7 +2196,9 @@ async function loadToolsForExecution({
 
   let enabledCapabilities;
   /** Fork (snotra): a file-sharing subagent compares its route with the shared one on every
-   *  tool batch, so the route must be resolved with the capabilities even for a non-code tool. */
+   *  tool batch, so the route must be resolved with the capabilities even for a non-code tool.
+   *  Cost, accepted: such a batch now also reads the capabilities and, with execute_code on,
+   *  the role permission, as a code batch does. */
   if (
     actionsEnabled === undefined ||
     isPTCRequested ||
