@@ -163,6 +163,13 @@ describe('sanitizeMessageForTransmit', () => {
     expect(message.metadata).toHaveProperty('thoughtSignatures');
   });
 
+  it('keeps the stored dynamic context private without modifying persisted metadata', () => {
+    const metadata = Object.freeze({ dynamicContext: '<system_context>…', remaining: 'visible' });
+    const message = Object.freeze({ messageId: 'answer', metadata });
+    expect(sanitizeMessageForTransmit(message).metadata).toEqual({ remaining: 'visible' });
+    expect(message.metadata).toHaveProperty('dynamicContext');
+  });
+
   it('should remove fileContext from message', () => {
     const message = {
       messageId: 'msg-123',

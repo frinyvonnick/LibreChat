@@ -190,5 +190,8 @@ export function sanitizeJobMetadata(metadata: Partial<GenerationJobMetadata>): J
   if (metadata.contextMeta) {
     patch.contextMeta = metadata.contextMeta;
   }
+  if (metadata.dynamicContext) {
+    patch.dynamicContext = metadata.dynamicContext;
+  }
   return patch;
 }

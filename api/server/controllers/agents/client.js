@@ -22,6 +22,7 @@ const {
   getProviderConfig,
   resolveTitleConfig,
   formatMemoryContext,
+  memoryInstructions,
   createCachedTokenCounter,
   applyContextToAgent,
   isMemoryAgentEnabled,
@@ -148,6 +149,7 @@ const {
   hydrateMissingIndexTokenCounts,
   injectSkillPrimes,
   moveDynamicInstructionsToMessages,
+  restoreStoredDynamicContexts,
   releaseDynamicInstructionsHeldInMessages,
   buildAgentEventActorSkillMessages,
   collectFreshSkillPrimeNames,
@@ -3124,6 +3126,12 @@ class AgentClient extends BaseClient {
         );
         if (agentMemoryContext) {
           agentRunContextParts.push(agentMemoryContext);
+          /** Announced even for an empty store, it is the same at every turn: it stays in the
+           *  system message when the tail moves (tail.ts). Otherwise it appears with the first
+           *  memory, so it moves with the memories and the system message does not change. */
+          if (agentHasMemory || memoryAgentEnabled) {
+            agent.fixedInstructions = [...(agent.fixedInstructions ?? []), memoryInstructions];
+          }
         }
       }
       if (scopedContext) {
@@ -3730,6 +3738,7 @@ class AgentClient extends BaseClient {
    *   thoughtSignatures?: import('@librechat/api').GoogleThoughtSignatures,
    *   contextUsage?: import('librechat-data-provider').TContextUsageEvent,
    *   usage?: import('librechat-data-provider').TResponseUsage,
+   *   dynamicContext?: string,
    * } | undefined}
    */
   buildResponseMetadata() {
@@ -3737,11 +3746,15 @@ class AgentClient extends BaseClient {
      *   thoughtSignatures?: import('@librechat/api').GoogleThoughtSignatures,
      *   contextUsage?: import('librechat-data-provider').TContextUsageEvent,
      *   usage?: import('librechat-data-provider').TResponseUsage,
+     *   dynamicContext?: string,
      * }} */
     const metadata = {};
     const signatures = this.collectedThoughtSignatures;
     if (signatures && Object.keys(signatures).length > 0) {
       metadata.thoughtSignatures = signatures;
+    }
+    if (this.dynamicContext) {
+      metadata.dynamicContext = this.dynamicContext;
     }
     const usageEvents = this.usageEmitSink ?? [];
     /** Persist the breakdown only when the latest snapshot's OWN run completed —
@@ -4965,18 +4978,47 @@ class AgentClient extends BaseClient {
 
       /** A custom OpenAI-compatible server caches by prefix: a single agent's dynamic system
        *  tail moves before the latest user message, so a changed memory or file list does not
-       *  make the server re-read the whole history. An event-actor turn keeps it in the system
+       *  make the server re-read the whole history. Earlier turns' tails come back from their
+       *  responses at their place, so the request starts with the previous one. An event-actor turn keeps it in the system
        *  message: a warm continuation sends only its new event, so a moved tail would be lost. */
       if (
         (!this.agentConfigs || this.agentConfigs.size === 0) &&
         this.eventActorInvocationId == null
       ) {
-        ({ messages: initialMessages, indexTokenCountMap } = moveDynamicInstructionsToMessages({
+        ({ messages: initialMessages, indexTokenCountMap } = restoreStoredDynamicContexts({
+          messages: initialMessages,
+          indexTokenCountMap,
+          history: this.modelBoundStoredMessages ?? [],
+          tokenCounter,
+        }));
+        let dynamicContext;
+        ({
+          messages: initialMessages,
+          indexTokenCountMap,
+          dynamicContext,
+        } = moveDynamicInstructionsToMessages({
           agent: this.options.agent,
           messages: initialMessages,
           indexTokenCountMap,
           tokenCounter,
+          now: this.options.req?.turnStartedAt ?? Date.now(),
         }));
+        /** Stored with the response (`buildResponseMetadata`), so later turns send it again;
+         *  on the job too, for a stopped response (`buildAbortedResponseMetadata`). */
+        this.dynamicContext = dynamicContext;
+        const streamId = this.options.req?._resumableStreamId;
+        if (dynamicContext && streamId) {
+          await GenerationJobManager.updateMetadata(
+            streamId,
+            { dynamicContext },
+            this.jobCreatedAt,
+          ).catch((error) =>
+            logger.warn(
+              `[AgentClient] Failed to publish the dynamic context for ${streamId}`,
+              getSafeErrorMetadata(error),
+            ),
+          );
+        }
       }
 
       /**
@@ -5733,7 +5775,7 @@ class AgentClient extends BaseClient {
       /** The paused run may have moved the dynamic tail into its messages, which the
        *  checkpoint replays: it must not come back in the system message. */
       if (!this.agentConfigs || this.agentConfigs.size === 0) {
-        releaseDynamicInstructionsHeldInMessages({
+        this.dynamicContext = releaseDynamicInstructionsHeldInMessages({
           agent: this.options.agent,
           messages: await getResumeCheckpointMessages(
             appConfig,

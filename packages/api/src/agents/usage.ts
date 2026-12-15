@@ -716,8 +716,11 @@ function parseUsageEvents(value?: string | null): TTokenUsageEvent[] {
  * partial answer text on top (no overlap to cancel).
  */
 export function buildAbortedResponseMetadata(
-  job: { tokenUsage?: string | null; contextUsage?: string | null } | null | undefined,
-): { usage?: TResponseUsage; summaryUsedTokens?: number } | undefined {
+  job:
+    | { tokenUsage?: string | null; contextUsage?: string | null; dynamicContext?: string | null }
+    | null
+    | undefined,
+): { usage?: TResponseUsage; summaryUsedTokens?: number; dynamicContext?: string } | undefined {
   const events = parseUsageEvents(job?.tokenUsage);
   const usage = aggregateEmittedUsage(events);
 
@@ -734,7 +737,12 @@ export function buildAbortedResponseMetadata(
    *  marker and the client's partial-text addition has no overlap to cancel. */
   const summaryUsedTokens = computeSummaryUsedTokens(snapshot);
 
-  const metadata: { usage?: TResponseUsage; summaryUsedTokens?: number } = {};
+  const metadata: { usage?: TResponseUsage; summaryUsedTokens?: number; dynamicContext?: string } =
+    {};
+  /** The stopped turn's moved tail: the next turn sends it again at its place (`tail.ts`). */
+  if (job?.dynamicContext) {
+    metadata.dynamicContext = job.dynamicContext;
+  }
   if (usage) {
     metadata.usage = usage;
   }

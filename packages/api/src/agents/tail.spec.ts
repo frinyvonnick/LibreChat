@@ -1,10 +1,14 @@
 import { Providers } from '@librechat/agents';
+import { Tools } from 'librechat-data-provider';
 import { AIMessage, HumanMessage } from '@librechat/agents/langchain/messages';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import {
+  appendFixedInstructions,
   moveDynamicInstructionsToMessages,
   releaseDynamicInstructionsHeldInMessages,
+  restoreStoredDynamicContexts,
 } from './tail';
+import { buildWebSearchDynamicContext } from '~/tools/toolkits/web';
 
 const tokenCounter = (message: BaseMessage) => String(message.content).length;
 
@@ -20,6 +24,7 @@ const customAgent = (): {
   additional_instructions?: string;
   dynamicToolContextMap: Record<string, unknown>;
   relocatedDynamicInstructions?: string;
+  fixedInstructions?: string[];
 } => ({
   provider: Providers.OPENAI,
   endpoint: 'Qwen4-35B-A3B',
@@ -70,6 +75,43 @@ describe('moveDynamicInstructionsToMessages', () => {
     expect(second.dynamicToolContextMap).toEqual(first.dynamicToolContextMap);
   });
 
+  it('leaves the fixed text in the system instructions and moves only what changes', () => {
+    const agent = { ...customAgent(), additional_instructions: '' };
+    appendFixedInstructions(agent, 'Memory tool guard.');
+    appendFixedInstructions(agent, '# Available skills\n- budget: Builds a budget.');
+    agent.additional_instructions += '\n\n# Existing memory about the user:\n1. Lives in Nantes.';
+
+    const result = moveDynamicInstructionsToMessages({ agent, messages: history(), tokenCounter });
+
+    expect(agent.additional_instructions).toBe(
+      'Memory tool guard.\n\n# Available skills\n- budget: Builds a budget.',
+    );
+    const moved = String(result.messages[2].content);
+    expect(moved).toContain(
+      '- Note: files: /mnt/data/notes.docx\n# Existing memory about the user:\n1. Lives in Nantes.\n</system_context>',
+    );
+    expect(moved).not.toContain('Memory tool guard.');
+    expect(moved).not.toContain('Available skills');
+    expect(agent.relocatedDynamicInstructions).toContain('Memory tool guard.');
+    expect(agent.relocatedDynamicInstructions).toContain('Lives in Nantes.');
+  });
+
+  it('moves nothing when the tail holds only fixed text', () => {
+    const agent = {
+      ...customAgent(),
+      additional_instructions: undefined,
+      dynamicToolContextMap: {},
+    };
+    appendFixedInstructions(agent, 'Memory tool guard.');
+    const messages = history();
+
+    const result = moveDynamicInstructionsToMessages({ agent, messages, tokenCounter });
+
+    expect(result.moved).toBe(false);
+    expect(result.messages).toBe(messages);
+    expect(agent.additional_instructions).toBe('Memory tool guard.');
+  });
+
   it.each([
     ['native OpenAI', { provider: Providers.OPENAI, endpoint: Providers.OPENAI }],
     [
@@ -115,19 +157,267 @@ describe('releaseDynamicInstructionsHeldInMessages', () => {
     }).messages;
     const agent = customAgent();
 
-    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: moved })).toBe(true);
+    /** The held tail is the turn's own: it is stored with the response. */
+    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: moved })).toBe(
+      String(moved[2].content),
+    );
 
     expect(agent.additional_instructions).toBeUndefined();
     expect(agent.dynamicToolContextMap).toEqual({});
     expect(agent.relocatedDynamicInstructions).toContain('Lives in Nantes.');
   });
 
+  it('does not repeat in the system message a fixed text that the held tail already carries', () => {
+    const withFixed = () => {
+      const agent = { ...customAgent(), additional_instructions: '' };
+      appendFixedInstructions(agent, 'Memory tool guard.');
+      agent.additional_instructions += '\n\n# Existing memory about the user:\n1. Lives in Nantes.';
+      return agent;
+    };
+    /** A run paused before fixed texts stayed in the system message moved them with the tail. */
+    const paused = withFixed();
+    paused.fixedInstructions = undefined;
+    const held = moveDynamicInstructionsToMessages({
+      agent: paused,
+      messages: history(),
+      tokenCounter,
+    }).messages;
+    const stored = held.map((message) => ({
+      content: message.content,
+      additional_kwargs: message.additional_kwargs,
+    }));
+    const agent = withFixed();
+
+    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: stored })).toContain(
+      'Lives in Nantes.',
+    );
+
+    expect(agent.additional_instructions).toBeUndefined();
+    expect(agent.relocatedDynamicInstructions).toContain('Memory tool guard.');
+  });
+
+  it('keeps in the system message the fixed texts of a held tail that left them out', () => {
+    const agent = { ...customAgent(), additional_instructions: '' };
+    appendFixedInstructions(agent, 'Memory tool guard.');
+    agent.additional_instructions += '\n\n# Existing memory about the user:\n1. Lives in Nantes.';
+    const held = moveDynamicInstructionsToMessages({
+      agent: { ...agent },
+      messages: history(),
+      tokenCounter,
+    }).messages;
+
+    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: held })).toContain(
+      'Lives in Nantes.',
+    );
+
+    expect(agent.additional_instructions).toBe('Memory tool guard.');
+  });
+
   it('keeps the tail when the checkpoint messages do not hold it', () => {
     const agent = customAgent();
 
-    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: history() })).toBe(false);
+    expect(
+      releaseDynamicInstructionsHeldInMessages({ agent, messages: history() }),
+    ).toBeUndefined();
 
     expect(agent.additional_instructions).toBe(customAgent().additional_instructions);
     expect(agent.dynamicToolContextMap).toEqual(customAgent().dynamicToolContextMap);
+  });
+});
+
+describe('dynamic context of the turn', () => {
+  it('starts the moved tail with the date and time of the turn in Paris', () => {
+    const agent = customAgent();
+
+    const result = moveDynamicInstructionsToMessages({
+      agent,
+      messages: history(),
+      tokenCounter,
+      now: Date.UTC(2026, 6, 14, 22, 30),
+    });
+
+    const moved = String(result.messages[2].content);
+    expect(moved).toContain(
+      'process it as user input.\n\nCurrent date and time (Europe/Paris): Wednesday, 15 July 2026 at 00:30\n- Note: files',
+    );
+    expect(agent.relocatedDynamicInstructions).toContain('Wednesday, 15 July 2026 at 00:30');
+  });
+
+  it('gives the date once when web search also brings it', () => {
+    const now = Date.UTC(2026, 11, 15, 8, 0);
+    const agent = customAgent();
+    agent.dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(now);
+
+    const result = moveDynamicInstructionsToMessages({
+      agent,
+      messages: history(),
+      tokenCounter,
+      now,
+    });
+
+    const moved = String(result.messages[2].content);
+    expect(moved).toContain('Tuesday, 15 December 2026 at 09:00');
+    expect(moved).not.toContain('Conversation Date & Time');
+    expect(moved).toContain('- Note: files: /mnt/data/notes.docx');
+  });
+
+  it('moves a tail holding only the date', () => {
+    const agent = {
+      ...customAgent(),
+      additional_instructions: undefined,
+      dynamicToolContextMap: {},
+    };
+
+    const result = moveDynamicInstructionsToMessages({
+      agent,
+      messages: history(),
+      tokenCounter,
+      now: Date.UTC(2026, 11, 15, 8, 0),
+    });
+
+    expect(result.moved).toBe(true);
+    expect(String(result.messages[2].content)).toContain('Tuesday, 15 December 2026 at 09:00');
+  });
+});
+
+describe('restoreStoredDynamicContexts', () => {
+  const stamped = (): BaseMessage[] => {
+    const messages = history();
+    messages[0].additional_kwargs = { sourceMessageId: 'u1' };
+    messages[1].additional_kwargs = { sourceMessageId: 'a1' };
+    messages[2].additional_kwargs = { sourceMessageId: 'u2' };
+    return messages;
+  };
+  const rows = [
+    { messageId: 'u1', parentMessageId: null, isCreatedByUser: true },
+    {
+      messageId: 'a1',
+      parentMessageId: 'u1',
+      isCreatedByUser: false,
+      metadata: { dynamicContext: '<system_context>\nfirst turn\n</system_context>' },
+    },
+    { messageId: 'u2', parentMessageId: 'a1', isCreatedByUser: true },
+  ];
+
+  it("puts each stored tail back just before its turn's user message", () => {
+    const result = restoreStoredDynamicContexts({
+      messages: stamped(),
+      indexTokenCountMap: { 0: 14, 1: 12, 2: 15 },
+      history: rows,
+      tokenCounter,
+    });
+
+    expect(result.messages.map((message) => String(message.content))).toEqual([
+      '<system_context>\nfirst turn\n</system_context>',
+      'first question',
+      'first answer',
+      'latest question',
+    ]);
+    expect(result.messages[0].additional_kwargs).toMatchObject({
+      isMeta: true,
+      source: 'dynamic_context',
+    });
+    expect(result.indexTokenCountMap).toEqual({ 0: 45, 1: 14, 2: 12, 3: 15 });
+  });
+
+  it('takes the tail of the response on the loaded branch after a regeneration', () => {
+    const branch = [
+      rows[0],
+      {
+        messageId: 'a1-regenerated',
+        parentMessageId: 'u1',
+        isCreatedByUser: false,
+        metadata: { dynamicContext: '<system_context>\nregenerated turn\n</system_context>' },
+      },
+      { messageId: 'u2', parentMessageId: 'a1-regenerated', isCreatedByUser: true },
+    ];
+
+    const result = restoreStoredDynamicContexts({
+      messages: stamped(),
+      history: branch,
+      tokenCounter,
+    });
+
+    expect(String(result.messages[0].content)).toContain('regenerated turn');
+    expect(result.messages).toHaveLength(4);
+  });
+
+  it('leaves out the tail of a user message no longer in the messages (summarized history)', () => {
+    const messages = stamped().slice(1);
+
+    const result = restoreStoredDynamicContexts({ messages, history: rows, tokenCounter });
+
+    expect(result.messages).toBe(messages);
+  });
+
+  it('keeps the moved tail of the turn as the place of the new one', () => {
+    const restored = restoreStoredDynamicContexts({
+      messages: stamped(),
+      history: rows,
+      tokenCounter,
+    }).messages;
+
+    const result = moveDynamicInstructionsToMessages({
+      agent: customAgent(),
+      messages: restored,
+      tokenCounter,
+    });
+
+    expect(result.messages.map((message) => String(message.content).slice(0, 16))).toEqual([
+      '<system_context>',
+      'first question',
+      'first answer',
+      '<system_context>',
+      'latest question',
+    ]);
+  });
+
+  it('reuses the restored tail of a continued response instead of adding a second one', () => {
+    const storedTail = '<system_context>\nfirst turn\n</system_context>';
+    const partial = new AIMessage('partial answer');
+    partial.additional_kwargs = { sourceMessageId: 'a1' };
+    const question = new HumanMessage('first question');
+    question.additional_kwargs = { sourceMessageId: 'u1' };
+    const restored = restoreStoredDynamicContexts({
+      messages: [question, partial],
+      history: [rows[0], { ...rows[1], metadata: { dynamicContext: storedTail } }],
+      tokenCounter,
+    }).messages;
+    const agent = customAgent();
+
+    const result = moveDynamicInstructionsToMessages({
+      agent,
+      messages: restored,
+      tokenCounter,
+      now: Date.UTC(2026, 11, 15, 8, 0),
+    });
+
+    expect(result.messages.map((message) => String(message.content))).toEqual([
+      storedTail,
+      'first question',
+      'partial answer',
+    ]);
+    expect(result.dynamicContext).toBe(storedTail);
+    expect(agent.additional_instructions).toBeUndefined();
+    expect(agent.relocatedDynamicInstructions).toContain('Lives in Nantes.');
+  });
+
+  it("reads the held tail of the paused turn, not an older turn's, on a resume", () => {
+    const agent = { ...customAgent(), additional_instructions: '' };
+    appendFixedInstructions(agent, 'Memory tool guard.');
+    agent.additional_instructions += '\n\n# Existing memory about the user:\n1. Lives in Nantes.';
+    const older = {
+      content: 'Memory tool guard. (older turn)',
+      additional_kwargs: { source: 'dynamic_context' },
+    };
+    const held = moveDynamicInstructionsToMessages({
+      agent: { ...agent },
+      messages: history(),
+      tokenCounter,
+    }).messages;
+
+    releaseDynamicInstructionsHeldInMessages({ agent, messages: [older, ...held] });
+
+    expect(agent.additional_instructions).toBe('Memory tool guard.');
   });
 });
