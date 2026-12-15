@@ -10,10 +10,12 @@ lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) s
 poussé sur une branche du fork. Il lit ce fichier dans le commit poussé et refuse :
 
 - un fichier absent, ou sans « Version d'origine » ou « Commit de base » ;
-- un commit de base qui n'est pas le commit du tag de « Version d'origine » ;
+- un commit de base qui n'est pas le commit du tag de « Version d'origine », ou qui n'est pas un ancêtre du commit poussé ;
 - une branche qui n'ajoute aucun commit ;
 - un commit ajouté absent de la liste ou de toute ligne « Commit : » de la QA ;
-- un hash de la liste ou de la QA qui n'est pas un commit ajouté.
+- un hash de la liste ou de la QA qui n'est pas un commit ajouté ;
+- un push vers `snotra` qui ne contient pas `3b8d2600d` (une branche refaite par rebase) ;
+- un commit du fork poussé vers `main`.
 
 À la main : `node scripts/snotra-upstream.mts` contrôle `HEAD`.
 
@@ -93,6 +95,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `8b8eb44dc` fix(snotra): keep read_run_file within its caps, quickly
 - `329a828c3` test(snotra): unit-test skill writing for a saved agent
 - `75eff4c4c` test(snotra): check that the panel shows the page of get_canvas
+- `cc63601fd` fix(snotra): refuse a rebased snotra push and a base off the pushed branch
 
 ## 3. QA
 
@@ -677,3 +680,27 @@ Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/sno
 - Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque commit poussé sur une branche du fork (une branche qui contient `3b8d2600d`), lu dans ce commit ; les suppressions, les tags et les branches d'origine passent sans contrôle
 
 Commit : `80e64844b`, `b8827bddd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks a pushed commit against the UPSTREAM.md of that commit » ; « checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` n'a pas de test automatique : preuve à la main, push rouge puis vert, relevée le 15/12/2026.
+
+#### Scénario : une branche `snotra` refaite par rebase
+
+- Étant donné une branche `snotra` refaite par rebase, qui ne contient plus `3b8d2600d`
+- Quand Yvonnick la pousse vers `snotra`
+- Alors le push est refusé en une phrase : un rebase est interdit, il faut fusionner
+
+Commit : `cc63601fd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a rebased snotra branch, without the fork root, is refused » ; « real repository: a fork branch pushed under another local name is checked and passes »)
+
+#### Scénario : un commit du fork poussé vers `main`
+
+- Étant donné un commit du fork
+- Quand il est poussé vers `main`
+- Alors le push est refusé : `main` reste la copie de l'origine
+
+Commit : `cc63601fd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a fork commit pushed to main is refused »)
+
+#### Scénario : une base qui n'est pas un ancêtre du commit poussé
+
+- Étant donné un `UPSTREAM.md` dont la version et la base désignent un tag d'origine plus récent, pas encore fusionné dans la branche
+- Quand le contrôle tourne
+- Alors il échoue : la base doit être un ancêtre du commit poussé
+
+Commit : `cc63601fd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a base that is not an ancestor of the pushed commit is refused »)
