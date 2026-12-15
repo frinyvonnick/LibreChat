@@ -6,8 +6,8 @@ chaque ajout change, vu de l'extérieur, avec le test qui le prouve. La raison d
 changement est dans son message de commit ; ce fichier ne la répète pas.
 
 Un contrôle le tient à jour : [`scripts/snotra-upstream.mts`](scripts/snotra-upstream.mts),
-lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) sur chaque branche
-du fork poussée. Il lit ce fichier dans le commit poussé et refuse :
+lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) sur chaque commit
+poussé sur une branche du fork. Il lit ce fichier dans le commit poussé et refuse :
 
 - un fichier absent, ou sans « Version d'origine » ou « Commit de base » ;
 - un commit de base qui n'est pas le commit du tag de « Version d'origine » ;
@@ -86,6 +86,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `3b8d2600d` feat(snotra): refuse a push whose UPSTREAM.md misses an added commit
 - `80e64844b` fix(snotra): check the pushed UPSTREAM.md against the upstream tag
 - `9b724094d` test(snotra): prove the embed-link bodies stay out of RUM export
+- `b8827bddd` fix(snotra): check a push by the branch it lands on
 
 ## 3. QA
 
@@ -557,8 +558,8 @@ Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/sno
 
 #### Scénario : le push contrôle ce qu'il envoie
 
-- Étant donné un push de branches, de tags et de suppressions
+- Étant donné un push de branches (y compris `git push origin HEAD:snotra`), de tags et de suppressions
 - Quand le `pre-push` tourne
-- Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque branche du fork poussée, lu dans le commit poussé ; les suppressions, les tags et les branches d'origine passent sans contrôle
+- Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque commit poussé sur une branche du fork (une branche qui contient `3b8d2600d`), lu dans ce commit ; les suppressions, les tags et les branches d'origine passent sans contrôle
 
-Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks a pushed commit against the UPSTREAM.md of that commit » ; « checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` n'a pas de test automatique : preuve à la main, push rouge puis vert, relevée le 15/12/2026.
+Commit : `80e64844b`, `b8827bddd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks a pushed commit against the UPSTREAM.md of that commit » ; « checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` n'a pas de test automatique : preuve à la main, push rouge puis vert, relevée le 15/12/2026.
