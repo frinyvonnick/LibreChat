@@ -1,0 +1,565 @@
+# UPSTREAM — ce que le fork Snotra ajoute à LibreChat
+
+Ce fichier est la seule liste des ajouts de la branche `snotra` du fork
+`frinyvonnick/LibreChat`. Il dit d'où la branche part, quels commits elle ajoute, et ce que
+chaque ajout change, vu de l'extérieur, avec le test qui le prouve. La raison de chaque
+changement est dans son message de commit ; ce fichier ne la répète pas.
+
+Un contrôle le tient à jour : [`scripts/snotra-upstream.mts`](scripts/snotra-upstream.mts),
+lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) sur chaque commit
+poussé sur une branche du fork. Il lit ce fichier dans le commit poussé et refuse :
+
+- un fichier absent, ou sans « Version d'origine » ou « Commit de base » ;
+- un commit de base qui n'est pas le commit du tag de « Version d'origine » ;
+- une branche qui n'ajoute aucun commit ;
+- un commit ajouté absent de la liste ou de toute ligne « Commit : » de la QA ;
+- un hash de la liste ou de la QA qui n'est pas un commit ajouté.
+
+À la main : `node scripts/snotra-upstream.mts` contrôle `HEAD`.
+
+## 1. D'où on est parti
+
+- Dépôt d'origine : [danny-avila/LibreChat](https://github.com/danny-avila/LibreChat).
+- Version d'origine : `v0.8.9`.
+- Commit de base : `d4e85d2205c78413ee27d631d7e3b7313556f21d`
+
+Le commit de base est celui du tag `v0.8.9` (« 🚀 v0.8.9 (#18236) », 17/11/2026). Relevé le
+15/12/2026 : `git merge-base snotra origin/main` sur un clone du fork, dont la branche `main`
+suit celle d'origine, rend ce commit, égal à `git rev-parse v0.8.9^{commit}`.
+
+L'image Docker tirée de cette branche, et son étiquette `<version>-snotra-<sha>`, sont
+décrites en tête de [`.github/workflows/snotra-image.yml`](.github/workflows/snotra-image.yml).
+
+### Remonter vers une nouvelle version d'origine
+
+1. Récupérer le tag : `git fetch https://github.com/danny-avila/LibreChat.git tag vX.Y.Z`.
+2. Sur une branche de travail partie de `snotra` : `git merge vX.Y.Z`. Une fusion, pas un
+   rebase : les commits ajoutés gardent leur hash, et la liste comme la QA restent justes.
+3. Dans cette fusion, résoudre les conflits et rien d'autre. Le contrôle ne lit pas les
+   fusions : toute adaptation d'un ajout à la nouvelle version va dans son propre commit,
+   après la fusion, listé ici avec son scénario.
+4. Un ajout que l'origine a repris (par exemple la reprise `81cded98e`) reste dans la liste ;
+   le noter dans sa fonctionnalité.
+5. Dans ce fichier, changer « Version d'origine » et « Commit de base » (le commit du tag),
+   dans un commit qui ne touche que `UPSTREAM.md`.
+6. Lancer `node scripts/snotra-upstream.mts`, puis les tests cités par la QA. Fusionner
+   dans `snotra` avec `--no-ff`.
+7. Pousser le tag sur le fork (`git push origin vX.Y.Z`, geste d'Yvonnick) avant de pousser
+   `snotra`. Sans lui, le workflow d'image ne trouve pas la nouvelle version et garde
+   l'ancienne dans l'étiquette, sans erreur.
+
+### Ajouter un patch
+
+Le commit du patch d'abord, puis un commit qui ne touche que `UPSTREAM.md` : sa ligne dans
+la liste et ses scénarios. Un commit ne peut pas citer son propre hash ; c'est pourquoi le
+contrôle laisse de côté les commits qui ne touchent que ce fichier. Même règle qu'à la
+montée de version : un changement ne se cache pas dans une fusion, il a son commit.
+
+## 2. Les commits ajoutés
+
+Les commits de `d4e85d220..snotra`, hors fusions, du plus ancien au plus récent. Les commits
+qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
+`git log --merges d4e85d220..snotra`.
+
+- `81cded98e` 🗂️ fix: Infer MIME Types for .reg Files and application/octet-stream Fallback (#19447)
+- `6f73421bb` ci: build the Snotra LibreChat image on push to snotra
+- `79e8d374e` feat(snotra): add POST /api/canvas-drop/embed-link (L1)
+- `85901187c` fix(snotra): keep the canvas-drop embed link out of RUM telemetry
+- `541f94a07` feat(snotra): show a canvas-drop page in the artifacts panel (L2)
+- `498c7a66e` feat(snotra): add the canvas-drop page card under publishing tool calls (L2)
+- `4524df0a8` fix(snotra): answer MCP_REAUTH_REQUIRED at once from the embed-link route
+- `70e3594b3` fix(snotra): keep the canvas-drop frame and tab link on the page host
+- `7e8d32a88` feat(snotra): move the dynamic system tail before the latest user message
+- `c85cfd539` feat(snotra): send the dynamic tail of a custom endpoint after the history
+- `5a4dbf940` fix(snotra): keep the moved dynamic tail on resume, event actors and self subagents
+- `b37b34771` fix(snotra): send an MCP image of a custom endpoint as an image
+- `b73b4432b` fix(snotra): check canvas-drop pages against the configured host
+- `7050885ce` fix(snotra): read the app config for unknown tool providers only
+- `87494949e` fix(snotra): keep the canvas-drop page card outside folded tool groups
+- `48523d421` test(snotra): guard a failed publication and a closed panel for page cards
+- `cc71c9768` feat(snotra): open a canvas-drop page from its link in a reply
+- `66eeb3f54` feat(snotra): open any canvas-drop page linked in a reply
+- `fc0e142f4` fix(snotra): keep the canvas-drop page address across later calls
+- `20ddb002e` fix(snotra): rebuild tool rounds as the model saw them for the prompt cache
+- `27b449767` test(snotra): use SDK step types in the subagent outcome fixture
+- `a50a9a6f3` fix(snotra): keep each turn's dynamic tail in place for the prompt cache
+- `3b8d2600d` feat(snotra): refuse a push whose UPSTREAM.md misses an added commit
+- `80e64844b` fix(snotra): check the pushed UPSTREAM.md against the upstream tag
+- `9b724094d` test(snotra): prove the embed-link bodies stay out of RUM export
+- `b8827bddd` fix(snotra): check a push by the branch it lands on
+
+## 3. QA
+
+Une « Fonctionnalité » par ajout visible. Chaque « Scénario » se lit de l'extérieur : ce que
+voit la personne, ou ce que reçoit le modèle. Sous chaque scénario, le ou les commits qui y
+répondent et le test qui le prouve. « Test : aucun » marque un trou à combler.
+
+Le fonctionnement du panneau canvas-drop est décrit dans la spec du dépôt Snotra,
+[`docs/reference/spec-canvas-panneau-librechat.md`](https://github.com/frinyvonnick/Snotra/blob/dev/docs/reference/spec-canvas-panneau-librechat.md) ;
+la queue dynamique et le cache de prompt dans
+[`docs/journal/2026-12-15-cache-qwen4-queue-du-message-systeme/README.md`](https://github.com/frinyvonnick/Snotra/blob/dev/docs/journal/2026-12-15-cache-qwen4-queue-du-message-systeme/README.md).
+
+### Fonctionnalité : un fichier texte mal typé par le navigateur passe dans un projet
+
+Reprise du commit d'origine `d1d48744`, sans ses prérequis.
+
+#### Scénario : un `.lua` annoncé en `application/octet-stream`
+
+- Étant donné un fichier `plugin.lua` que le navigateur annonce en `application/octet-stream`
+- Quand la personne le joint à un projet
+- Alors il est accepté comme `text/plain`, sans l'erreur « Unsupported file type »
+
+Commit : `81cded98e` — Test : [`client/src/utils/__tests__/validateFiles.spec.ts`](client/src/utils/__tests__/validateFiles.spec.ts) (« accepts %s with browser MIME type "%s" and normalizes it to text/plain ») ; [`packages/data-provider/src/file-config.spec.ts`](packages/data-provider/src/file-config.spec.ts) (« should fall back to extension mapping when browser reports application/octet-stream »)
+
+#### Scénario : un `.reg` ou un `.ps1` sans type fiable, côté serveur
+
+- Étant donné un envoi de `settings.reg` ou `script.ps1` en `application/octet-stream`, en `text/x-ms-regedit` ou sans type
+- Quand le serveur filtre le fichier
+- Alors il l'accepte et le range en `text/plain`
+
+Commit : `81cded98e` — Test : [`api/server/routes/files/multer.spec.js`](api/server/routes/files/multer.spec.js) (« should normalize %s (%s) to text/plain and accept the upload »)
+
+#### Scénario : une extension inconnue reste refusée
+
+- Étant donné un fichier `unknown.xyz` annoncé en `application/octet-stream`
+- Quand la personne le joint
+- Alors le navigateur le refuse (« Unsupported file type: application/octet-stream ») et le serveur répond 415
+
+Commit : `81cded98e` — Test : [`client/src/utils/__tests__/validateFiles.spec.ts`](client/src/utils/__tests__/validateFiles.spec.ts) (« rejects unknown extensions that report application/octet-stream ») ; [`api/server/routes/files/multer.spec.js`](api/server/routes/files/multer.spec.js) (« should reject an unknown extension with application/octet-stream with a 415 »)
+
+### Fonctionnalité : l'image Docker de la branche `snotra`
+
+#### Scénario : un push publie une étiquette neuve
+
+- Étant donné un push sur la branche `snotra`
+- Quand le workflow « Snotra image » tourne
+- Alors l'image `ghcr.io/frinyvonnick/librechat-api:<version>-snotra-<12 caractères du sha>` est publiée
+
+Commit : `6f73421bb` — Test : aucun (seule preuve : l'exécution sur GitHub ; côté Snotra, `librechat/librechat-base-image-published.test.mjs` vérifie que l'étiquette du compose existe)
+
+#### Scénario : une étiquette ne se réécrit jamais
+
+- Étant donné une étiquette déjà publiée pour ce commit
+- Quand le workflow tourne à nouveau
+- Alors il échoue avant de construire, et l'étiquette reste celle d'avant
+
+Commit : `6f73421bb` — Test : aucun
+
+### Fonctionnalité : le serveur donne un lien d'intégration pour une page canvas-drop
+
+Route `POST /api/canvas-drop/embed-link`.
+
+#### Scénario : la page demandée, et rien d'autre
+
+- Étant donné une personne connectée à canvas-drop et une page publiée
+- Quand le panneau demande le lien d'intégration de cette page
+- Alors la réponse porte le lien à usage unique, son expiration et l'hôte vérifié, rien d'autre
+
+Commit : `79e8d374e`, `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« returns the embed link of the page and the host it checked, and nothing else ») ; [`api/server/canvasDropEmbed.mount.spec.js`](api/server/canvasDropEmbed.mount.spec.js)
+
+#### Scénario : une requête valide n'appelle que `create_embed_link`
+
+- Étant donné une requête qui ne porte que l'identifiant de la page
+- Quand le serveur la traite
+- Alors il appelle `create_embed_link` du serveur canvas-drop, au nom de la personne connectée, et aucun autre outil
+
+Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« calls only create_embed_link on the canvas-drop server, as the signed-in person »)
+
+#### Scénario : le corps de la requête ne choisit ni l'outil ni le serveur
+
+- Étant donné une requête dont le corps nomme un autre outil ou un autre serveur MCP
+- Quand le serveur la reçoit
+- Alors il la refuse (400 `INVALID_REQUEST`) sans appeler canvas-drop
+
+Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« cannot be steered to another tool or another server by the body »)
+
+#### Scénario : reconnexion demandée tout de suite
+
+- Étant donné une personne dont la connexion à canvas-drop manque ou a expiré
+- Quand le panneau demande un lien
+- Alors le serveur répond `MCP_REAUTH_REQUIRED` sans attendre une connexion que personne ne fera
+
+Commit : `4524df0a8` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« asks to reconnect canvas-drop at once, without waiting for a sign-in nobody will do » ; « asks to reconnect canvas-drop when the credential is rejected »)
+
+#### Scénario : un lien hors contrat est refusé
+
+- Étant donné une réponse de canvas-drop dont le lien sort du contrat (autre hôte que celui configuré, autre chemin, jeton absent)
+- Quand le serveur la lit
+- Alors il ne la transmet pas, et une autre panne devient `UPSTREAM_ERROR` sans son message
+
+Commit : `79e8d374e`, `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« refuses a link that is not a canvas-drop entry address of the configured host » ; « hides any other failure behind UPSTREAM_ERROR, without its message » ; `readEmbedLink`)
+
+#### Scénario : sans serveur canvas-drop configuré
+
+- Étant donné un `librechat.yaml` sans serveur MCP canvas-drop
+- Quand le panneau demande un lien
+- Alors le serveur répond `EMBED_DISABLED`
+
+Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« reports EMBED_DISABLED when no canvas-drop server is configured »)
+
+#### Scénario : une autre instance de canvas-drop
+
+- Étant donné un serveur canvas-drop qui sert ses pages sur un autre hôte (recette, essai local)
+- Quand le panneau demande un lien
+- Alors le serveur accepte les pages de cet hôte-là, et le renvoie
+
+Commit : `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« serves the pages of another canvas-drop instance, on its own host »)
+
+#### Scénario : le lien n'entre pas dans la télémétrie
+
+- Étant donné la télémétrie RUM active dans le navigateur
+- Quand le panneau appelle la route du lien
+- Alors l'appel est exporté sans les corps de la requête et de la réponse, qui portent le jeton
+
+Commit : `85901187c`, `9b724094d` — Test : [`client/src/lib/rum/canvasDropPrivacy.spec.ts`](client/src/lib/rum/canvasDropPrivacy.spec.ts) (« treats %s as a credential route » ; « exports the embed-link span without its request and response bodies »)
+
+#### Scénario : l'hôte des pages vient de la configuration
+
+- Étant donné un serveur MCP canvas-drop configuré
+- Quand une personne connectée charge la configuration de l'application
+- Alors elle reçoit l'hôte de ses pages ; une personne non connectée ne le reçoit pas
+
+Commit : `b73b4432b`, `7050885ce` — Test : [`api/server/routes/__tests__/config.canvasDrop.spec.js`](api/server/routes/__tests__/config.canvasDrop.spec.js)
+
+### Fonctionnalité : une page canvas-drop s'ouvre dans le panneau des artefacts
+
+#### Scénario : la page s'ouvre dans un cadre verrouillé
+
+- Étant donné une page enregistrée par une carte de la conversation
+- Quand le panneau s'ouvre, ou quand la personne clique sur « Recharger »
+- Alors il demande un lien neuf et ouvre la page dans un cadre restreint (sandbox fixe, sans référent)
+
+Commit : `541f94a07` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« asks the server for a link and opens it in a locked-down frame » ; « asks for a new link at every opening, since a link serves once » ; « asks for a new link on Reload »)
+
+#### Scénario : l'aperçu seul
+
+- Étant donné une page canvas-drop dans le panneau
+- Quand la personne regarde les onglets
+- Alors seul l'aperçu est proposé, jamais l'onglet de code
+
+Commit : `541f94a07` — Test : [`client/src/components/Artifacts/ArtifactTabs.canvasPage.test.tsx`](client/src/components/Artifacts/ArtifactTabs.canvasPage.test.tsx) ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« offers the preview only, never a code tab »)
+
+#### Scénario : un lien vers la page publique
+
+- Étant donné une page dans le panneau
+- Quand la personne cherche à l'ouvrir ailleurs
+- Alors « Ouvrir dans un onglet » mène à l'adresse publique de la page, sur l'hôte des pages
+
+Commit : `541f94a07`, `70e3594b3` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« always links to the public page address in a tab » ; « falls back to the page origin when the tool answer had no address »)
+
+#### Scénario : chaque échec a son message
+
+- Étant donné une page introuvable, non publiée, indisponible, ou une connexion à canvas-drop expirée
+- Quand le panneau s'ouvre
+- Alors il affiche « Page introuvable ou accès retiré. », « Cette page n'est pas encore publiée. », « La page ne peut pas s'afficher ici pour l'instant. » ou « Reconnecter canvas-drop », et garde le lien d'onglet
+
+Commit : `541f94a07` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« shows %s and keeps the tab link » ; « shows a network failure as unavailable » ; « offers to reconnect canvas-drop, and opens its consent page »)
+
+#### Scénario : le cadre reste sur l'hôte des pages
+
+- Étant donné un lien d'un autre site, ou un artefact de type page qu'aucune carte n'a enregistré (un message peut en déclarer un dans son texte)
+- Quand le panneau le reçoit
+- Alors il n'ouvre rien
+
+Commit : `70e3594b3` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« refuses a well-formed entry address on another site » ; « ignores an artifact of this type that no page card registered »)
+
+#### Scénario : la page d'une autre instance
+
+- Étant donné un serveur qui a vérifié le lien contre un autre hôte de pages
+- Quand le panneau reçoit ce lien
+- Alors il l'ouvre ; il refuse une réponse sans hôte ou avec un hôte d'un seul mot
+
+Commit : `b73b4432b` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« opens a page of another canvas-drop host, the one the server checked » ; « refuses an entry address %s »)
+
+### Fonctionnalité : une carte de page sous les appels canvas-drop
+
+#### Scénario : la publication ouvre la page pendant la réponse
+
+- Étant donné le modèle qui publie une page (`deploy_canvas`, `publish_changes`…) pendant la réponse
+- Quand l'appel aboutit
+- Alors une carte de la page apparaît sous l'appel et le panneau s'ouvre seul sur la page
+
+Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« registers the page without any token and opens the panel during the reply ») ; [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx)
+
+#### Scénario : relire une conversation n'ouvre rien seul
+
+- Étant donné une conversation déjà écrite, qui a publié une page
+- Quand la personne la relit
+- Alors la carte attend un clic, et le clic ouvre la page
+
+Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« waits for a click when the conversation is read again ») ; [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx) (« shows the page row in history without opening the panel, and opens it on click »)
+
+#### Scénario : créer une page ne l'ouvre pas
+
+- Étant donné un appel `create_canvas` ou `update_canvas` pendant la réponse
+- Quand il aboutit
+- Alors la carte attend un clic
+
+Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« only draws a card to click for create_canvas, even during the reply ») ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« draws a card to click for %s »)
+
+#### Scénario : un appel raté n'a pas de carte
+
+- Étant donné un appel de publication qui échoue, plié ou non dans un groupe d'outils
+- Quand la réponse s'affiche
+- Alors aucune carte de page n'apparaît
+
+Commit : `498c7a66e`, `48523d421` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« draws nothing for a failed call ») ; [`client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx) (« draws no page card for a failed publication in a collapsed group »)
+
+#### Scénario : une carte par page
+
+- Étant donné deux appels qui publient la même page
+- Quand la réponse s'affiche
+- Alors une seule carte apparaît
+
+Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« draws one card per page when two calls publish the same page »)
+
+#### Scénario : les autres outils gardent leur carte d'origine
+
+- Étant donné un appel d'un outil canvas-drop qui ne publie pas (`get_canvas`), ou un outil du même nom sur un autre serveur
+- Quand la réponse s'affiche
+- Alors il garde la carte d'outil ordinaire, sans carte de page ; l'outil caché du lien d'intégration n'est jamais routé
+
+Commit : `498c7a66e`, `541f94a07` — Test : [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx) ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« never routes the hidden embed-link tool »)
+
+#### Scénario : une adresse hors de l'hôte configuré est écartée
+
+- Étant donné une réponse d'outil dont l'adresse de page sort de l'hôte que le serveur a configuré
+- Quand la carte la lit
+- Alors elle ne garde pas cette adresse
+
+Commit : `b73b4432b` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« keeps the page address of the canvas-drop host the server configured » ; « drops a page address outside the configured host »)
+
+#### Scénario : la carte reste visible quand les outils se replient
+
+- Étant donné des appels canvas-drop dans un groupe d'outils ou une phase d'activité repliés
+- Quand la page est publiée
+- Alors le panneau s'ouvre et la carte reste visible hors du pli ; ouvert, le groupe ne la dessine pas une seconde fois
+
+Commit : `87494949e` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx) ; [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx) (« opens the page in the panel on publication and keeps its row after the tools fold »)
+
+#### Scénario : un panneau fermé reste fermé
+
+- Étant donné une personne qui a fermé le panneau ouvert à la publication
+- Quand une phase d'activité replie ensuite la carte
+- Alors le panneau ne se rouvre pas
+
+Commit : `48523d421` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx) (« never opens the panel again once the reader closed it, when a phase folds the card »)
+
+### Fonctionnalité : un lien vers une page canvas-drop dans une réponse ouvre la page
+
+#### Scénario : une page connue de la conversation
+
+- Étant donné une réponse du modèle qui contient l'adresse d'une page qu'une carte de la conversation a enregistrée
+- Quand la réponse s'affiche
+- Alors l'adresse est un bouton qui ouvre la page dans le panneau, suivi d'une icône qui l'ouvre dans un onglet
+
+Commit : `cc71c9768` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« is a button that opens the page in the panel, with a link to open it in a tab »)
+
+#### Scénario : une page publiée ailleurs
+
+- Étant donné l'adresse d'une page qu'aucune carte de la conversation ne connaît
+- Quand la personne clique sur le bouton
+- Alors le serveur nomme la page (`POST /api/canvas-drop/resolve-page`) et le panneau l'ouvre
+
+Commit : `66eeb3f54` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« opens a page published elsewhere, once the server named it ») ; [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« returns the id and address of the page, and nothing else »)
+
+#### Scénario : le serveur ne nomme que la page demandée
+
+- Étant donné une demande de résolution d'une adresse de page
+- Quand le serveur la traite
+- Alors il appelle seulement `get_canvas` sur l'origine de la page, au nom de la personne, et ne rend ni lien d'intégration ni jeton ; une adresse hors de l'hôte configuré est refusée
+
+Commit : `66eeb3f54` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« asks canvas-drop for the page host only, with get_canvas, as the signed-in person » ; `POST /api/canvas-drop/resolve-page`)
+
+#### Scénario : une page introuvable redevient un lien
+
+- Étant donné une adresse de page que canvas-drop ne connaît pas ou cache
+- Quand la personne clique
+- Alors le bouton redevient un lien simple
+
+Commit : `66eeb3f54` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« turns back into a plain link when the server cannot find the page ») ; [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« names an unknown or hidden page CANVAS_NOT_FOUND »)
+
+#### Scénario : une connexion à renouveler
+
+- Étant donné une connexion à canvas-drop expirée
+- Quand la personne clique sur le bouton
+- Alors il propose de reconnecter canvas-drop, comme le panneau
+
+Commit : `66eeb3f54` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« offers to reconnect canvas-drop when the sign-in is needed »)
+
+#### Scénario : les autres liens ne changent pas
+
+- Étant donné un lien vers un autre hôte, ou un lien dans un message écrit par la personne
+- Quand il s'affiche
+- Alors il reste le lien d'origine
+
+Commit : `cc71c9768` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« keeps a plain link for another host » ; « stays a plain link in a message the person wrote »)
+
+#### Scénario : l'adresse tient au fil de la conversation
+
+- Étant donné une page publiée, puis un appel qui la touche sans nommer son adresse (`update_canvas`)
+- Quand la réponse cite l'adresse, pendant qu'elle s'écrit ou une fois finie, même avec les outils repliés
+- Alors le lien ouvre toujours la page ; si deux pages ont eu le même hôte tour à tour, il ouvre la plus récente
+
+Commit : `fc0e142f4` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« keeps the page address after a later call about the page that names none » ; « is a button as soon as the reply being written holds the whole address » ; « opens the page from history when a phase folds the publishing tools ») ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« opens the newest of two pages that had the same host »)
+
+### Fonctionnalité : le boîtier garde la conversation dans son cache de prompt
+
+Pour un endpoint custom compatible OpenAI (llama.cpp, vLLM), qui réutilise le plus long préfixe
+commun entre deux requêtes. Les endpoints natifs gardent le comportement d'origine.
+
+#### Scénario : ce qui change part après l'historique
+
+- Étant donné un agent sur un endpoint custom, avec des mémoires et des fichiers joints
+- Quand la personne envoie un message
+- Alors le message système ne garde que le texte fixe ; les mémoires, la liste des fichiers et la date partent dans un message juste avant sa question
+
+Commit : `7e8d32a88`, `c85cfd539` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« sends the dynamic tail of a custom OpenAI-compatible endpoint just before the latest user message ») ; [`packages/api/src/agents/tail.spec.ts`](packages/api/src/agents/tail.spec.ts) (« gives the same system instructions on two turns whose dynamic tail differs »)
+
+#### Scénario : chaque tour reprend le précédent à l'octet près
+
+- Étant donné une conversation de plusieurs tours
+- Quand le tour suivant part
+- Alors sa requête commence par la dernière requête du tour précédent, la queue de chaque tour restant à sa place devant sa question
+
+Commit : `a50a9a6f3` — Test : [`packages/api/src/agents/toolRoundReplay.spec.ts`](packages/api/src/agents/toolRoundReplay.spec.ts) (« starts each turn with the last request of the previous one, tails included ») ; [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« starts the second of two turns with the messages of the first, tail included »)
+
+#### Scénario : le texte fixe reste fixe
+
+- Étant donné des consignes de projet, un catalogue de skills, des consignes de mémoire et une variable de date dans les consignes
+- Quand deux tours partent à des jours différents, avec ou sans mémoire enregistrée
+- Alors le message système est le même ; seules les mémoires enregistrées partent dans la queue
+
+Commit : `a50a9a6f3` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« keeps the fixed text of the tail in the system instructions » ; « keeps the memory instructions in the system instructions and moves the saved memories ») ; [`packages/api/src/agents/__tests__/initialize.test.ts`](packages/api/src/agents/__tests__/initialize.test.ts) (« keeps a date variable of the Project guidance literal, so the fixed system text does not change by day »)
+
+#### Scénario : la date et l'heure du tour
+
+- Étant donné un tour sur un endpoint custom, avec ou sans recherche web
+- Quand le modèle reçoit la queue
+- Alors elle commence par la date et l'heure du tour à Paris, données une seule fois
+
+Commit : `a50a9a6f3` — Test : [`packages/api/src/agents/tail.spec.ts`](packages/api/src/agents/tail.spec.ts) (« starts the moved tail with the date and time of the turn in Paris » ; « gives the date once when web search also brings it »)
+
+#### Scénario : reprise, continuation, arrêt, régénération
+
+- Étant donné un tour repris après une pause, continué, arrêté en cours, ou une réponse régénérée
+- Quand la requête suivante part
+- Alors la queue du bon tour est envoyée une seule fois, à sa place
+
+Commit : `5a4dbf940`, `a50a9a6f3` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« does not put the tail back in the system instructions when the checkpoint holds it » ; « puts the turn's tail on the job, so a stopped response can store it ») ; [`packages/api/src/agents/tail.spec.ts`](packages/api/src/agents/tail.spec.ts) (`restoreStoredDynamicContexts`) ; [`packages/api/src/agents/usage.spec.ts`](packages/api/src/agents/usage.spec.ts) (« keeps the turn's moved tail, so the next turn sends it again »)
+
+#### Scénario : là où la queue reste dans le message système
+
+- Étant donné un tour d'acteur d'événement, un run à plusieurs agents, ou l'endpoint OpenAI natif
+- Quand la requête part
+- Alors la queue reste dans le message système, comme à l'origine
+
+Commit : `c85cfd539`, `5a4dbf940` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« keeps the tail in the system instructions of an event-actor turn, whose checkpoint is continued warm » ; « keeps the tail in the system instructions of a run with several agents » ; « keeps the tail in the system instructions of the native OpenAI endpoint »)
+
+#### Scénario : un sous-agent « self » garde le contexte
+
+- Étant donné un agent qui lance un sous-agent de lui-même
+- Quand le sous-agent démarre, sans les messages du parent
+- Alors il reçoit la queue dans ses instructions : mémoires, listes de fichiers, catalogue de skills
+
+Commit : `5a4dbf940` — Test : [`packages/api/src/agents/__tests__/run-dynamicTail.test.ts`](packages/api/src/agents/__tests__/run-dynamicTail.test.ts)
+
+#### Scénario : la queue enregistrée reste côté serveur
+
+- Étant donné la queue d'un tour enregistrée avec la réponse
+- Quand le navigateur reçoit le flux, relit les messages ou exporte la conversation
+- Alors la queue n'y figure pas
+
+Commit : `a50a9a6f3` — Test : [`packages/api/src/stream/__tests__/terminalProjection.spec.ts`](packages/api/src/stream/__tests__/terminalProjection.spec.ts) (« excludes the stored dynamic context, which only serves the next model request ») ; [`packages/api/src/utils/message.spec.ts`](packages/api/src/utils/message.spec.ts) (« keeps the stored dynamic context private without modifying persisted metadata ») ; [`packages/data-schemas/src/methods/message.spec.ts`](packages/data-schemas/src/methods/message.spec.ts) (« strips server-internal fields and dead SERP verticals, keeping rendered data »)
+
+#### Scénario : les tours d'outils rejoués tels que le modèle les a vus
+
+- Étant donné un tour avec trois étapes d'outil et du texte entre deux appels
+- Quand le tour suivant part
+- Alors l'historique rejoue chaque étape comme elle est partie (un message par réponse du modèle, son texte, ses résultats et leurs étiquettes `[ref: …]`), et la requête commence par la dernière du tour précédent
+
+Commit : `20ddb002e` — Test : [`packages/api/src/agents/toolRoundReplay.spec.ts`](packages/api/src/agents/toolRoundReplay.spec.ts) (« starts the next turn with exactly the messages the model was sent during the previous one »)
+
+#### Scénario : le résumé d'un sous-agent après la montée du SDK
+
+- Étant donné `@librechat/agents` 4.2.21
+- Quand l'interface lit le résultat d'un sous-agent
+- Alors elle le reconnaît toujours, et `packages/chat` passe sa vérification de types
+
+Commit : `27b449767` — Test : [`packages/chat/src/react/subagents/__tests__/outcome.spec.ts`](packages/chat/src/react/subagents/__tests__/outcome.spec.ts) (« recognizes the locked SDK aggregate of serialized blocks %j »)
+
+### Fonctionnalité : une image d'outil MCP arrive au modèle du boîtier comme une image
+
+#### Scénario : une capture part comme image
+
+- Étant donné un outil MCP qui rend une capture (`verify_canvas`), appelé par un agent sur un endpoint custom
+- Quand le résultat part au modèle
+- Alors l'image part comme artefact `image_url`, et le texte de l'outil ne porte pas ses données en base64 ; le paquet `@librechat/agents` place ensuite l'image dans un message juste après le résultat, comme à l'origine pour `openai`
+
+Commit : `b37b34771` — Test : [`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« sends the capture of a custom endpoint as an image, not as text » : prouve l'artefact `image_url` et le texte sans base64, pas la place de l'image, qui relève du paquet d'origine) ; [`api/server/services/MCP.spec.js`](api/server/services/MCP.spec.js) (« formats a custom endpoint result as openai, from %s (fork snotra) »)
+
+#### Scénario : le dialecte déclaré par l'endpoint
+
+- Étant donné un endpoint custom qui déclare son fournisseur dans `librechat.yaml`
+- Quand un outil MCP rend son résultat
+- Alors le résultat est mis en forme pour ce fournisseur ; sinon pour `openai`
+
+Commit : `b37b34771` — Test : [`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« keeps the dialect a custom endpoint declares » ; « maps a custom endpoint name to openai, whatever its case »)
+
+#### Scénario : une configuration illisible ne casse pas les outils
+
+- Étant donné un fournisseur connu (OpenAI, Anthropic…) et une lecture de la configuration qui échoue
+- Quand un outil MCP est appelé
+- Alors l'appel aboutit : la configuration n'est lue que pour un fournisseur inconnu, après le contrôle des droits
+
+Commit : `7050885ce` — Test : [`api/server/services/MCP.spec.js`](api/server/services/MCP.spec.js) (« reads no app config for a recognized provider, even when that read fails (fork snotra) ») ; [`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« tells a recognized provider from a custom endpoint name »)
+
+### Fonctionnalité : ce fichier suit les commits ajoutés
+
+#### Scénario : un commit ajouté sans scénario
+
+- Étant donné un commit ajouté qu'aucune ligne « Commit : » ne cite, ou absent de la liste
+- Quand le contrôle tourne
+- Alors il échoue en nommant le commit
+
+Commit : `3b8d2600d` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses an added commit that no scenario names » ; « refuses a list that misses an added commit or names another one »)
+
+#### Scénario : une ligne qui cite un commit qui n'est pas un ajout
+
+- Étant donné une ligne « Commit : » qui cite une fusion, un commit d'origine ou un hash faux
+- Quand le contrôle tourne
+- Alors il échoue en nommant le hash
+
+Commit : `3b8d2600d` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a scenario commit that is not an added commit »)
+
+#### Scénario : le commit qui met ce fichier à jour
+
+- Étant donné un commit qui ne touche que `UPSTREAM.md`
+- Quand le contrôle tourne
+- Alors il ne le réclame pas, puisqu'un commit ne peut pas citer son propre hash
+
+Commit : `3b8d2600d` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« leaves out the commits that only touch UPSTREAM.md, which cannot name themselves »)
+
+#### Scénario : le fichier manque ou est illisible
+
+- Étant donné un commit du fork sans `UPSTREAM.md`, ou dont le fichier n'a pas de « Version d'origine » ou de « Commit de base »
+- Quand le contrôle tourne
+- Alors il échoue en une phrase, sans pile d'appels
+
+Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a fork commit without UPSTREAM.md » ; « refuses an UPSTREAM.md without version or base, in one sentence »)
+
+#### Scénario : la base est le commit du tag d'origine
+
+- Étant donné un « Commit de base » qui n'est pas le commit du tag de « Version d'origine », ou une base déplacée qui ne laisse aucun commit ajouté
+- Quand le contrôle tourne
+- Alors il échoue ; si le tag manque dans le dépôt, il donne la commande pour le récupérer
+
+Commit : `80e64844b` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a base that is not the commit of the upstream tag » ; « refuses a branch that adds no commit, the sign of a base moved over the fork » ; « asks to fetch the upstream tag when it is missing here »)
+
+#### Scénario : le push contrôle ce qu'il envoie
+
+- Étant donné un push de branches (y compris `git push origin HEAD:snotra`), de tags et de suppressions
+- Quand le `pre-push` tourne
+- Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque commit poussé sur une branche du fork (une branche qui contient `3b8d2600d`), lu dans ce commit ; les suppressions, les tags et les branches d'origine passent sans contrôle
+
+Commit : `80e64844b`, `b8827bddd` — Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks a pushed commit against the UPSTREAM.md of that commit » ; « checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` n'a pas de test automatique : preuve à la main, push rouge puis vert, relevée le 15/12/2026.

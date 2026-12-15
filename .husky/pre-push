@@ -5,7 +5,17 @@
 # check that creates a scratch repository would commit into this one instead.
 unset $(git rev-parse --local-env-vars)
 
+# Git gives the pushed refs on stdin, once: keep them for both checks below.
+refs=$(cat)
+
+# Fork snotra: UPSTREAM.md lists every commit the fork adds, each answered by
+# a QA scenario. The check's own tests first, then the check itself on the
+# UPSTREAM.md of each pushed fork branch, read from the pushed commit;
+# deletions, tags and upstream branches are left out (scripts/snotra-upstream.mts).
+node --test --test-reporter=dot scripts/snotra-upstream.test.mts || exit 1
+printf '%s\n' "$refs" | node scripts/snotra-upstream.mts --pushed-refs || exit 1
+
 # The static checks, slow tier included, against the exact commits being
 # pushed. Refuses a push it cannot verify (a commit other than HEAD, or a
 # worktree with uncommitted changes) instead of checking the wrong content.
-node scripts/pre-push.mts "$@" || exit 1
+printf '%s\n' "$refs" | node scripts/pre-push.mts "$@" || exit 1
