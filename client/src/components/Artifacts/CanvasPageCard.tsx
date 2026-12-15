@@ -1,7 +1,12 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ArtifactRowKind } from '~/utils/artifacts';
 import type { Artifact } from '~/common';
-import { readCanvasPage, canvasPageArtifactId, CANVAS_PAGE_ARTIFACT_TYPE } from './canvasDropTools';
+import {
+  readCanvasPage,
+  readPageUrl,
+  canvasPageArtifactId,
+  CANVAS_PAGE_ARTIFACT_TYPE,
+} from './canvasDropTools';
 import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
@@ -19,6 +24,15 @@ interface CanvasPageCardProps {
   args: unknown;
   output?: string | null;
   failed?: boolean;
+}
+
+/** The page address of the panel's entry for the page, if it has one. */
+function readRegisteredUrl(registered: Artifact | undefined, baseHost: string): string | null {
+  try {
+    return readPageUrl(JSON.parse(registered?.content ?? '')?.url, baseHost);
+  } catch {
+    return null;
+  }
 }
 
 /** The page slug, read from its public address, names the row; the generic label otherwise. */
@@ -51,18 +65,25 @@ function CanvasPageCardView({
   const mountedDuringReply = useRef(isSubmitting === true);
   const isMyClaim = claim === claimKey;
   const isSelected = currentArtifactId === artifactId;
-  const title = pageTitle(page.url) ?? localize('com_ui_canvas_page');
+  const baseHost = useCanvasDropPageBaseHost();
+  /* Fork (snotra): a later call about the page may name no address (update_canvas): the card
+   * keeps the last one known, from the panel or from an earlier render, so links to the page
+   * keep finding it. */
+  const lastUrl = useRef<string | null>(page.url);
+  const url = page.url ?? readRegisteredUrl(registered, baseHost) ?? lastUrl.current;
+  lastUrl.current = url;
+  const title = pageTitle(url) ?? localize('com_ui_canvas_page');
 
   const artifact = useMemo<Artifact>(
     () => ({
       id: artifactId,
       type: CANVAS_PAGE_ARTIFACT_TYPE,
       title,
-      content: JSON.stringify({ canvasId: page.canvasId, url: page.url }),
+      content: JSON.stringify({ canvasId: page.canvasId, url }),
       messageId: messageId || undefined,
       lastUpdateTime: Date.now(),
     }),
-    [artifactId, title, page.canvasId, page.url, messageId],
+    [artifactId, title, page.canvasId, url, messageId],
   );
 
   useLayoutEffect(() => {
@@ -86,6 +107,22 @@ function CanvasPageCardView({
     }
     register(artifact);
   }, [artifact, registered, isMyClaim, register]);
+
+  /* Fork (snotra): a card that lost the claim to a later call naming no address hands its own
+   * address to the page entry, which the claiming card then keeps. */
+  useEffect(() => {
+    if (isMyClaim || page.url == null || registered == null) {
+      return;
+    }
+    if (readRegisteredUrl(registered, baseHost) != null) {
+      return;
+    }
+    register({
+      ...registered,
+      title: pageTitle(page.url) ?? registered.title,
+      content: JSON.stringify({ canvasId: page.canvasId, url: page.url }),
+    });
+  }, [isMyClaim, page.url, page.canvasId, registered, baseHost, register]);
 
   useEffect(() => {
     if (page.autoOpen && mountedDuringReply.current) {

@@ -35,6 +35,10 @@ import type { TAttachment, TMessageContentParts } from 'librechat-data-provider'
 import type { RailHover } from '@librechat/chat/components';
 import type { CSSProperties, ReactNode } from 'react';
 import {
+  CanvasPageCards,
+  CanvasPageCardsHoistedContext,
+} from '~/components/Artifacts/canvasDropRenderer'; // fork (snotra)
+import {
   getLiveActivity,
   getSpanIconNames,
   LIVE_ACTIVITY_THROTTLE_MS,
@@ -706,7 +710,9 @@ export default function ActivityPhaseGroup({
               <HeaderActionSlotContext.Provider value={actionSlot}>
                 <FailedRevealContext.Provider value={revealValue}>
                   <GeneratedToolLabelContext.Provider value={toolCount === 1 && label.length > 0}>
-                    {children}
+                    <CanvasPageCardsHoistedContext.Provider value>
+                      {children}
+                    </CanvasPageCardsHoistedContext.Provider>
                   </GeneratedToolLabelContext.Provider>
                 </FailedRevealContext.Provider>
               </HeaderActionSlotContext.Provider>
@@ -719,6 +725,8 @@ export default function ActivityPhaseGroup({
   return (
     <>
       {group}
+      {/* fork (snotra): page cards survive the fold, like the media */}
+      {hasContent && <CanvasPageCards parts={outcomeParts ?? []} />}
       {media}
       {cursor}
     </>

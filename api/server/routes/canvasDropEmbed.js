@@ -1,5 +1,6 @@
 /**
- * Fork (snotra) L1: `POST /api/canvas-drop/embed-link`.
+ * Fork (snotra) L1: `POST /api/canvas-drop/embed-link`, and its neighbour
+ * `POST /api/canvas-drop/resolve-page`.
  *
  * The side panel asks here for a single-use link that opens one canvas-drop page in a frame.
  * The server calls the hidden MCP tool `create_embed_link` through the signed-in person's own
@@ -7,6 +8,11 @@
  * `pageBaseHost`, the host it checked the address against, for the client to check it again.
  * The link never reaches the model nor the stored conversation: the panel asks again on every
  * opening. The tool and server names are constants, so the body cannot steer the call.
+ *
+ * `resolve-page` turns the address of a page, as a reply writes it, into the canvas id the
+ * embed link needs: the slug in the host is not that id. It calls `get_canvas` with the page
+ * host as `ref`, the same way, and returns `{ canvasId, url }` only: never an embed link, which
+ * the panel asks for itself when it opens, nor the publication token of the answer.
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
@@ -23,6 +29,9 @@ const {
 const { getLogStores } = require('~/cache');
 
 const EMBED_LINK_TOOL_NAME = 'create_embed_link';
+const RESOLVE_PAGE_TOOL_NAME = 'get_canvas';
+/** Characters of a page address the resolve route reads at most. */
+const PAGE_URL_MAX_LENGTH = 2048;
 /** Milliseconds the route waits for canvas-drop before answering UPSTREAM_ERROR. */
 const EMBED_LINK_TIMEOUT_MS = 20000;
 const EMBED_ENTRY_PATH = '/.well-known/canvas-drop/embed';
@@ -129,13 +138,11 @@ function classifyRefusal(text) {
 }
 
 /**
- * Calls `create_embed_link` with the person's MCP connection. The call is unattended: nobody
- * follows an OAuth prompt from here, so the first prompt ends the call at once with
- * `OAuthPromptUnattendedError` instead of waiting the whole timeout for a sign-in.
- * @param {{ req: import('express').Request, canvasId: string, signal: AbortSignal }} args
- * @returns {Promise<{ configured: false } | { configured: true, text: string, baseHost: string }>}
+ * The canvas-drop server of the signed-in person and the host its pages live on, or `null`
+ * when none is configured.
+ * @param {import('express').Request} req
  */
-async function callEmbedTool({ req, canvasId, signal }) {
+async function loadCanvasDrop(req) {
   const user = createSafeUser(req.user);
   const configServers = await resolveConfigServers(req);
   const serverConfig = await getMCPServersRegistry().getServerConfig(
@@ -146,21 +153,51 @@ async function callEmbedTool({ req, canvasId, signal }) {
   );
   const baseHost = readCanvasDropPageBaseHost(serverConfig?.url);
   if (!serverConfig || !baseHost) {
-    return { configured: false };
+    return null;
   }
+  return { user, serverConfig, baseHost };
+}
+
+/**
+ * Calls one canvas-drop tool with the person's MCP connection. The call is unattended: nobody
+ * follows an OAuth prompt from here, so the first prompt ends the call at once with
+ * `OAuthPromptUnattendedError` instead of waiting the whole timeout for a sign-in.
+ * @param {{ user: object, serverConfig: object }} canvasDrop
+ * @param {{ toolName: string, toolArguments: object, signal: AbortSignal }} call
+ * @returns {Promise<string>} `content[0].text` of the tool result
+ */
+async function callCanvasDropTool({ user, serverConfig }, { toolName, toolArguments, signal }) {
   const [text] = await getMCPManager(user.id).callTool({
     user,
     serverName: CANVAS_DROP_SERVER_NAME,
     serverConfig,
-    toolName: EMBED_LINK_TOOL_NAME,
+    toolName,
     provider: 'openai',
-    toolArguments: { id: canvasId },
+    toolArguments,
     options: { signal },
     flowManager: getFlowStateManager(getLogStores(CacheKeys.FLOWS)),
     tokenMethods: { findToken, createToken, updateToken, deleteTokens },
     unattended: true,
   });
-  return { configured: true, text: typeof text === 'string' ? text : '', baseHost };
+  return typeof text === 'string' ? text : '';
+}
+
+/**
+ * Calls `create_embed_link` for one canvas id.
+ * @param {{ req: import('express').Request, canvasId: string, signal: AbortSignal }} args
+ * @returns {Promise<{ configured: false } | { configured: true, text: string, baseHost: string }>}
+ */
+async function callEmbedTool({ req, canvasId, signal }) {
+  const canvasDrop = await loadCanvasDrop(req);
+  if (canvasDrop == null) {
+    return { configured: false };
+  }
+  const text = await callCanvasDropTool(canvasDrop, {
+    toolName: EMBED_LINK_TOOL_NAME,
+    toolArguments: { id: canvasId },
+    signal,
+  });
+  return { configured: true, text, baseHost: canvasDrop.baseHost };
 }
 
 /** @type {import('express').RequestHandler} */
@@ -188,12 +225,128 @@ async function createEmbedLink(req, res) {
     }
     return send(failure);
   } catch (error) {
-    if (REAUTH_ERROR_NAMES.has(error?.name)) {
-      return send(failures.reauthRequired);
+    return send(classifyCallError(error, EMBED_LINK_TOOL_NAME));
+  }
+}
+
+/**
+ * @param {unknown} error - thrown by the MCP call
+ * @param {string} toolName
+ * @returns {{ status: number, code: string }}
+ */
+function classifyCallError(error, toolName) {
+  if (REAUTH_ERROR_NAMES.has(error?.name)) {
+    return failures.reauthRequired;
+  }
+  // Only the error class: its message may echo the connection or the tool answer.
+  logger.warn(`[canvasDropEmbed] ${toolName} failed (${error?.name ?? 'unknown'})`);
+  return failures.upstream;
+}
+
+/**
+ * The body is exactly `{ pageUrl }`, a string short enough to read.
+ * @param {unknown} body
+ * @returns {string | null}
+ */
+function readPageUrlBody(body) {
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) {
+    return null;
+  }
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'pageUrl') {
+    return null;
+  }
+  const { pageUrl } = body;
+  return typeof pageUrl === 'string' && pageUrl.length <= PAGE_URL_MAX_LENGTH ? pageUrl : null;
+}
+
+/**
+ * The page origin of an address: `https://<one slug label>.<base host>/`, without credentials
+ * or port, or `null`. Path, query and fragment are dropped: only the host names the page.
+ * @param {unknown} value
+ * @param {string} baseHost
+ * @returns {string | null}
+ */
+function readPageOrigin(value, baseHost) {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const suffix = `.${baseHost}`;
+  const label = url.hostname.endsWith(suffix) ? url.hostname.slice(0, -suffix.length) : '';
+  const isPageAddress =
+    url.protocol === 'https:' &&
+    url.username === '' &&
+    url.password === '' &&
+    url.port === '' &&
+    PAGE_LABEL_PATTERN.test(label);
+  return isPageAddress ? `${url.origin}/` : null;
+}
+
+/**
+ * Checks a `get_canvas` answer: a canvas id, and a page address on the host that was asked.
+ * @param {string} text
+ * @param {string} pageOrigin - `https://<slug>.<base host>/`
+ * @param {string} baseHost
+ * @returns {{ canvasId: string, url: string } | null}
+ */
+function readResolvedPage(text, pageOrigin, baseHost) {
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (payload == null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+  const { id, url } = payload;
+  if (typeof id !== 'string' || !CANVAS_ID_PATTERN.test(id)) {
+    return null;
+  }
+  return readPageOrigin(url, baseHost) === pageOrigin ? { canvasId: id, url: pageOrigin } : null;
+}
+
+/** @type {import('express').RequestHandler} */
+async function resolvePage(req, res) {
+  const send = ({ status, code }) => res.status(status).json({ code });
+  res.set('Cache-Control', 'no-store');
+  const pageUrl = readPageUrlBody(req.body);
+  if (pageUrl == null) {
+    return send(failures.invalidRequest);
+  }
+
+  const signal = AbortSignal.timeout(EMBED_LINK_TIMEOUT_MS);
+  try {
+    const canvasDrop = await loadCanvasDrop(req);
+    if (canvasDrop == null) {
+      return send(failures.embedDisabled);
     }
-    // Only the error class: its message may echo the connection or the tool answer.
-    logger.warn(`[canvasDropEmbed] create_embed_link failed (${error?.name ?? 'unknown'})`);
-    return send(failures.upstream);
+    const pageOrigin = readPageOrigin(pageUrl, canvasDrop.baseHost);
+    if (pageOrigin == null) {
+      return send(failures.invalidRequest);
+    }
+    const text = await callCanvasDropTool(canvasDrop, {
+      toolName: RESOLVE_PAGE_TOOL_NAME,
+      toolArguments: { ref: pageOrigin, view: 'brief' },
+      signal,
+    });
+    const page = readResolvedPage(text, pageOrigin, canvasDrop.baseHost);
+    if (page != null) {
+      return res.status(200).json(page);
+    }
+    const failure = classifyRefusal(text);
+    if (failure === failures.upstream) {
+      logger.warn('[canvasDropEmbed] get_canvas answered outside its contract');
+    }
+    return send(failure);
+  } catch (error) {
+    return send(classifyCallError(error, RESOLVE_PAGE_TOOL_NAME));
   }
 }
 
@@ -205,6 +358,7 @@ const checkMCPUse = generateCheckAccess({
 
 const router = express.Router();
 router.post('/embed-link', requireJwtAuth, checkMCPUse, createEmbedLink);
+router.post('/resolve-page', requireJwtAuth, checkMCPUse, resolvePage);
 
 module.exports = router;
 module.exports.readEmbedLink = readEmbedLink;

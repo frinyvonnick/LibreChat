@@ -12,6 +12,7 @@ import {
   readCanvasId,
   readPageUrl,
   readPageBaseHost,
+  readCanvasDropErrorCode,
 } from './canvasDropTools';
 import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
 import { useLocalize } from '~/hooks';
@@ -61,11 +62,6 @@ function readPage(
   }
 }
 
-function readErrorCode(error: unknown): string {
-  const code = (error as { response?: { data?: { code?: unknown } } })?.response?.data?.code;
-  return typeof code === 'string' ? code : 'UPSTREAM_ERROR';
-}
-
 export default function CanvasPageFrame({ artifact }: { artifact: Artifact }) {
   const localize = useLocalize();
   const baseHost = useCanvasDropPageBaseHost();
@@ -97,7 +93,7 @@ export default function CanvasPageFrame({ artifact }: { artifact: Artifact }) {
       })
       .catch((error: unknown) => {
         if (current) {
-          setState({ status: 'error', code: readErrorCode(error) });
+          setState({ status: 'error', code: readCanvasDropErrorCode(error) });
         }
       });
     return () => {

@@ -182,3 +182,75 @@ export function isCanvasEmbedUrl(
     LINK_TOKEN_PATTERN.test(url.searchParams.get('t') ?? '')
   );
 }
+
+/** The artifact store as the panel keeps it, reduced to what a page lookup reads. */
+type RegisteredArtifacts = Record<
+  string,
+  { id: string; type?: string; content?: string; lastUpdateTime?: number } | undefined
+> | null;
+
+/**
+ * Fork (snotra): the panel artifact of the page a link in a reply points to, or `null` to keep
+ * a plain link. The page is the one a page card of the conversation registered with the same
+ * page host: the slug in the host is not the canvas id the embed route needs, so only a page
+ * the conversation published or created can open in the panel. The path is not compared: the
+ * panel always shows the page from its entry. Two pages that had the same host (a slug moved,
+ * a page made again): the newest registration wins.
+ */
+export function findCanvasPageArtifactId(
+  href: string,
+  artifacts: RegisteredArtifacts,
+  baseHost: string = CANVAS_DROP_PAGE_BASE_HOST,
+): string | null {
+  const linkUrl = readPageUrl(href, baseHost);
+  if (linkUrl == null || artifacts == null) {
+    return null;
+  }
+  const linkOrigin = new URL(linkUrl).origin;
+  let found: { id: string; lastUpdateTime: number } | null = null;
+  for (const artifact of Object.values(artifacts)) {
+    if (artifact?.type !== CANVAS_PAGE_ARTIFACT_TYPE) {
+      continue;
+    }
+    const page = readObject(artifact.content ?? '');
+    const canvasId = readCanvasId(page?.canvasId);
+    const pageUrl = readPageUrl(page?.url, baseHost);
+    if (
+      canvasId != null &&
+      artifact.id === canvasPageArtifactId(canvasId) &&
+      pageUrl != null &&
+      new URL(pageUrl).origin === linkOrigin
+    ) {
+      const lastUpdateTime = artifact.lastUpdateTime ?? 0;
+      if (found == null || lastUpdateTime >= found.lastUpdateTime) {
+        found = { id: artifact.id, lastUpdateTime };
+      }
+    }
+  }
+  return found?.id ?? null;
+}
+
+/**
+ * Fork (snotra): the page `POST /api/canvas-drop/resolve-page` named for a link, checked again:
+ * a valid canvas id, and the address of the very page the link points to, on the page host.
+ */
+export function readResolvedCanvasPage(
+  answer: unknown,
+  href: string,
+  baseHost: string = CANVAS_DROP_PAGE_BASE_HOST,
+): CanvasPage | null {
+  const page = readObject(answer);
+  const canvasId = readCanvasId(page?.canvasId);
+  const pageUrl = readPageUrl(page?.url, baseHost);
+  const linkUrl = readPageUrl(href, baseHost);
+  if (canvasId == null || pageUrl == null || linkUrl == null) {
+    return null;
+  }
+  return new URL(pageUrl).origin === new URL(linkUrl).origin ? { canvasId, url: pageUrl } : null;
+}
+
+/** Fork (snotra): the `code` of a canvas-drop route refusal, `UPSTREAM_ERROR` otherwise. */
+export function readCanvasDropErrorCode(error: unknown): string {
+  const code = (error as { response?: { data?: { code?: unknown } } })?.response?.data?.code;
+  return typeof code === 'string' ? code : 'UPSTREAM_ERROR';
+}
