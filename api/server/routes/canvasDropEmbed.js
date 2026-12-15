@@ -3,7 +3,8 @@
  *
  * The side panel asks here for a single-use link that opens one canvas-drop page in a frame.
  * The server calls the hidden MCP tool `create_embed_link` through the signed-in person's own
- * MCP connection to canvas-drop, checks the answer, and returns `{ embedUrl, expiresAt }`.
+ * MCP connection to canvas-drop, checks the answer, and returns `{ embedUrl, expiresAt }` with
+ * `pageBaseHost`, the host it checked the address against, for the client to check it again.
  * The link never reaches the model nor the stored conversation: the panel asks again on every
  * opening. The tool and server names are constants, so the body cannot steer the call.
  */
@@ -15,9 +16,12 @@ const { getMCPManager, getMCPServersRegistry, getFlowStateManager } = require('~
 const { findToken, createToken, updateToken, deleteTokens, getRoleByName } = require('~/models');
 const { resolveConfigServers } = require('~/server/services/MCP');
 const { requireJwtAuth } = require('~/server/middleware');
+const {
+  CANVAS_DROP_SERVER_NAME,
+  readCanvasDropPageBaseHost,
+} = require('~/server/utils/canvasDropPageHost');
 const { getLogStores } = require('~/cache');
 
-const CANVAS_DROP_SERVER_NAME = 'canvas-drop';
 const EMBED_LINK_TOOL_NAME = 'create_embed_link';
 /** Milliseconds the route waits for canvas-drop before answering UPSTREAM_ERROR. */
 const EMBED_LINK_TIMEOUT_MS = 20000;
@@ -67,21 +71,6 @@ function readCanvasId(body) {
   }
   const { canvasId } = body;
   return typeof canvasId === 'string' && CANVAS_ID_PATTERN.test(canvasId) ? canvasId : null;
-}
-
-/**
- * @param {unknown} serverUrl
- * @returns {string | null}
- */
-function readBaseHost(serverUrl) {
-  if (typeof serverUrl !== 'string') {
-    return null;
-  }
-  try {
-    return new URL(serverUrl).hostname || null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -155,7 +144,7 @@ async function callEmbedTool({ req, canvasId, signal }) {
     configServers,
     user.role,
   );
-  const baseHost = readBaseHost(serverConfig?.url);
+  const baseHost = readCanvasDropPageBaseHost(serverConfig?.url);
   if (!serverConfig || !baseHost) {
     return { configured: false };
   }
@@ -191,7 +180,7 @@ async function createEmbedLink(req, res) {
     }
     const link = readEmbedLink(result.text, result.baseHost);
     if (link != null) {
-      return res.status(200).json(link);
+      return res.status(200).json({ ...link, pageBaseHost: result.baseHost });
     }
     const failure = classifyRefusal(result.text);
     if (failure === failures.upstream) {

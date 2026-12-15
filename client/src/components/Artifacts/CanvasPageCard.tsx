@@ -4,6 +4,7 @@ import type { Artifact } from '~/common';
 import { readCanvasPage, canvasPageArtifactId, CANVAS_PAGE_ARTIFACT_TYPE } from './canvasDropTools';
 import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
 import { useLocalize } from '~/hooks';
 
 const CANVAS_PAGE_ROW_KIND: ArtifactRowKind = {
@@ -108,7 +109,8 @@ function CanvasPageCardView({
 }
 
 const CanvasPageCard = memo(({ name, args, output, failed }: CanvasPageCardProps) => {
-  const page = readCanvasPage({ name, args, output, failed });
+  const baseHost = useCanvasDropPageBaseHost();
+  const page = readCanvasPage({ name, args, output, failed, baseHost });
   if (page == null) {
     return null;
   }

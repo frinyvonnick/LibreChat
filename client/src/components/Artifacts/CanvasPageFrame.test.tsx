@@ -6,6 +6,7 @@ import CanvasPageFrame from './CanvasPageFrame';
 
 const mockPost = jest.fn();
 const mockReinitialize = jest.fn();
+const mockStartupConfig = jest.fn();
 
 jest.mock('librechat-data-provider', () => ({
   ...jest.requireActual('librechat-data-provider'),
@@ -14,6 +15,10 @@ jest.mock('librechat-data-provider', () => ({
 
 jest.mock('librechat-data-provider/react-query', () => ({
   useReinitializeMCPServerMutation: () => ({ mutateAsync: mockReinitialize, isLoading: false }),
+}));
+
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: mockStartupConfig() }),
 }));
 
 jest.mock('~/hooks', () => ({
@@ -45,7 +50,13 @@ function failWith(code: string) {
 beforeEach(() => {
   mockPost.mockReset();
   mockReinitialize.mockReset();
-  mockPost.mockResolvedValue({ embedUrl: embedUrl(), expiresAt: '2026-12-15T08:02:00.000Z' });
+  mockStartupConfig.mockReset();
+  mockStartupConfig.mockReturnValue({});
+  mockPost.mockResolvedValue({
+    embedUrl: embedUrl(),
+    expiresAt: '2026-12-15T08:02:00.000Z',
+    pageBaseHost: 'yvonnickfrin.page',
+  });
 });
 
 describe('CanvasPageFrame', () => {
@@ -84,6 +95,7 @@ describe('CanvasPageFrame', () => {
     mockPost.mockResolvedValue({
       embedUrl: embedUrl('cdl1.bmV3.c2ln'),
       expiresAt: '2026-12-15T08:04:00.000Z',
+      pageBaseHost: 'yvonnickfrin.page',
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_canvas_page_reload' }));
@@ -143,10 +155,45 @@ describe('CanvasPageFrame', () => {
     );
   });
 
+  /** Fork (snotra): another canvas-drop instance serves its pages on its own host. */
+  it('opens a page of another canvas-drop host, the one the server checked', async () => {
+    const otherEntry = `https://ma-page.cd.localhost/.well-known/canvas-drop/embed?t=${TOKEN}`;
+    mockStartupConfig.mockReturnValue({ canvasDropPageBaseHost: 'cd.localhost' });
+    mockPost.mockResolvedValue({
+      embedUrl: otherEntry,
+      expiresAt: '2026-12-15T08:02:00.000Z',
+      pageBaseHost: 'cd.localhost',
+    });
+    render(<CanvasPageFrame artifact={artifact('https://ma-page.cd.localhost/')} />);
+
+    expect(await screen.findByTitle('ma-page')).toHaveAttribute('src', otherEntry);
+    expect(screen.getByRole('link', { name: 'com_ui_canvas_page_open_tab' })).toHaveAttribute(
+      'href',
+      'https://ma-page.cd.localhost/',
+    );
+  });
+
+  it.each([
+    ['outside the host the server checked', 'cd.localhost', 'https://ma-page.evil.example'],
+    ['with no host from the server', undefined, 'https://ma-page.yvonnickfrin.page'],
+    ['with a host that takes a whole top-level domain', 'page', 'https://ma-page.page'],
+  ])('refuses an entry address %s', async (_label, pageBaseHost, origin) => {
+    mockPost.mockResolvedValue({
+      embedUrl: `${origin}/.well-known/canvas-drop/embed?t=${TOKEN}`,
+      expiresAt: '2026-12-15T08:02:00.000Z',
+      pageBaseHost,
+    });
+    render(<CanvasPageFrame artifact={artifact()} />);
+
+    expect(await screen.findByText('com_ui_canvas_page_unavailable')).toBeInTheDocument();
+    expect(screen.queryByTitle('ma-page')).not.toBeInTheDocument();
+  });
+
   it('refuses a well-formed entry address on another site', async () => {
     mockPost.mockResolvedValue({
       embedUrl: `https://ma-page.evil.example/.well-known/canvas-drop/embed?t=${TOKEN}`,
       expiresAt: '2026-12-15T08:02:00.000Z',
+      pageBaseHost: 'yvonnickfrin.page',
     });
     render(<CanvasPageFrame artifact={artifact()} />);
 

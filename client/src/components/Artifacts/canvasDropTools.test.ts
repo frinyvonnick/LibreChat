@@ -1,6 +1,7 @@
 import {
   isCanvasEmbedUrl,
   matchCanvasDropTool,
+  readPageBaseHost,
   readCanvasPage,
   canvasPageArtifactId,
   CANVAS_DROP_AUTO_OPEN_TOOLS,
@@ -254,6 +255,60 @@ describe('isCanvasEmbedUrl', () => {
     ],
   ])('refuses %s', (_label, url) => {
     expect(isCanvasEmbedUrl(url)).toBe(false);
+  });
+});
+
+/** Fork (snotra): another canvas-drop instance (an acceptance run, a local test) has its own host. */
+describe('another canvas-drop host', () => {
+  const token = 'cdl1.eyJjIjoiYWJjIn0.c2lnbmF0dXJl';
+  const entry = `https://ma-page.cd.localhost/.well-known/canvas-drop/embed?t=${token}`;
+
+  it('accepts the entry address of a page on the host it is given', () => {
+    expect(isCanvasEmbedUrl(entry, 'cd.localhost')).toBe(true);
+  });
+
+  it('keeps every other check on that host', () => {
+    expect(isCanvasEmbedUrl(entry, 'yvonnickfrin.page')).toBe(false);
+    expect(isCanvasEmbedUrl(entry)).toBe(false);
+    expect(isCanvasEmbedUrl(`${entry}#x`, 'cd.localhost')).toBe(false);
+    expect(isCanvasEmbedUrl(entry.replace('ma-page.', 'a.ma-page.'), 'cd.localhost')).toBe(false);
+    expect(
+      isCanvasEmbedUrl(
+        `https://cd.localhost/.well-known/canvas-drop/embed?t=${token}`,
+        'cd.localhost',
+      ),
+    ).toBe(false);
+  });
+
+  it('reads the page address of a tool answer on that host', () => {
+    expect(
+      readCanvasPage({
+        name: 'deploy_canvas_mcp_canvas-drop',
+        args: { id: 'cnv_1' },
+        output: JSON.stringify({ url: 'https://ma-page.cd.localhost/' }),
+        baseHost: 'cd.localhost',
+      }),
+    ).toEqual({ canvasId: 'cnv_1', url: 'https://ma-page.cd.localhost/', autoOpen: true });
+  });
+
+  it.each(['yvonnickfrin.page', 'cd.localhost', 'a-b.example.com'])(
+    'takes %s as a host',
+    (host) => {
+      expect(readPageBaseHost(host)).toBe(host);
+    },
+  );
+
+  it.each([
+    ['a single label, which would take every site under it', 'page'],
+    ['localhost', 'localhost'],
+    ['an empty label', 'a..page'],
+    ['a port', 'cd.localhost:8443'],
+    ['a path', 'cd.localhost/x'],
+    ['upper case', 'Cd.Localhost'],
+    ['a number', 42],
+    ['nothing', undefined],
+  ])('refuses %s as a host', (_label, host) => {
+    expect(readPageBaseHost(host)).toBeNull();
   });
 });
 

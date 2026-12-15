@@ -63,14 +63,35 @@ beforeEach(() => {
 });
 
 describe('POST /api/canvas-drop/embed-link', () => {
-  it('returns the embed link of the page, and nothing else', async () => {
+  it('returns the embed link of the page and the host it checked, and nothing else', async () => {
     const response = await request(createApp())
       .post('/api/canvas-drop/embed-link')
       .send({ canvasId: 'cnv_123' });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ embedUrl: EMBED_URL, expiresAt: EXPIRES_AT });
+    expect(response.body).toEqual({
+      embedUrl: EMBED_URL,
+      expiresAt: EXPIRES_AT,
+      pageBaseHost: BASE_HOST,
+    });
     expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('serves the pages of another canvas-drop instance, on its own host', async () => {
+    const otherEmbedUrl = `https://ma-page.cd.localhost/.well-known/canvas-drop/embed?t=${TOKEN}`;
+    mockGetServerConfig.mockResolvedValue({ url: 'https://cd.localhost/mcp' });
+    mockCallTool.mockResolvedValue(toolText({ embedUrl: otherEmbedUrl, expiresAt: EXPIRES_AT }));
+
+    const response = await request(createApp())
+      .post('/api/canvas-drop/embed-link')
+      .send({ canvasId: 'cnv_123' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      embedUrl: otherEmbedUrl,
+      expiresAt: EXPIRES_AT,
+      pageBaseHost: 'cd.localhost',
+    });
   });
 
   it('calls only create_embed_link on the canvas-drop server, as the signed-in person', async () => {

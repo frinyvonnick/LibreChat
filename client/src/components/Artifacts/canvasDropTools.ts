@@ -22,7 +22,11 @@ export const CANVAS_DROP_AUTO_OPEN_TOOLS = [
 export const CANVAS_DROP_CARD_ONLY_TOOLS = ['create_canvas', 'update_canvas'] as const;
 
 export const CANVAS_DROP_SERVER_NAME = 'canvas-drop';
-/** Pages live on `<slug>.<base host>`; the frame and the tab link never leave it. */
+/**
+ * Pages live on `<slug>.<base host>`; the frame and the tab link never leave it. The base host
+ * is the host of the canvas-drop MCP server: the startup config and the embed route serve it,
+ * and this one stands in when they do not.
+ */
 export const CANVAS_DROP_PAGE_BASE_HOST = 'yvonnickfrin.page';
 export const CANVAS_PAGE_ARTIFACT_TYPE = 'application/vnd.snotra.canvas-page';
 
@@ -31,6 +35,8 @@ const ID_FROM_OUTPUT_TOOL = 'create_canvas';
 const EMBED_ENTRY_PATH = '/.well-known/canvas-drop/embed';
 const CANVAS_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const PAGE_LABEL_PATTERN = /^[a-z0-9-]{1,63}$/;
+/** Two labels at least: a bare `page` or `localhost` would put every site under it. */
+const BASE_HOST_PATTERN = /^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/;
 const LINK_TOKEN_PATTERN = /^cdl1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 const TOOL_SUFFIX = `${Constants.mcp_delimiter}${CANVAS_DROP_SERVER_NAME}`;
@@ -76,9 +82,14 @@ export function readCanvasId(value: unknown): string | null {
   return typeof value === 'string' && CANVAS_ID_PATTERN.test(value) ? value : null;
 }
 
+/** A base host the server served, or `null` when it is not a plain host name. */
+export function readPageBaseHost(value: unknown): string | null {
+  return typeof value === 'string' && BASE_HOST_PATTERN.test(value) ? value : null;
+}
+
 /** `https://<one label>.<base host>`, without credentials or port. */
-function isPageOrigin(url: URL): boolean {
-  const suffix = `.${CANVAS_DROP_PAGE_BASE_HOST}`;
+function isPageOrigin(url: URL, baseHost: string): boolean {
+  const suffix = `.${baseHost}`;
   const { hostname } = url;
   return (
     url.protocol === 'https:' &&
@@ -91,13 +102,16 @@ function isPageOrigin(url: URL): boolean {
 }
 
 /** The public page address, for « Ouvrir dans un onglet »: a page host of canvas-drop only. */
-export function readPageUrl(value: unknown): string | null {
+export function readPageUrl(
+  value: unknown,
+  baseHost: string = CANVAS_DROP_PAGE_BASE_HOST,
+): string | null {
   if (typeof value !== 'string') {
     return null;
   }
   try {
     const url = new URL(value);
-    return isPageOrigin(url) ? url.href : null;
+    return isPageOrigin(url, baseHost) ? url.href : null;
   } catch {
     return null;
   }
@@ -112,11 +126,13 @@ export function readCanvasPage({
   args,
   output,
   failed = false,
+  baseHost = CANVAS_DROP_PAGE_BASE_HOST,
 }: {
   name: string | null | undefined;
   args: unknown;
   output?: string | null;
   failed?: boolean;
+  baseHost?: string;
 }): (CanvasPage & { autoOpen: boolean }) | null {
   const match = matchCanvasDropTool(name);
   if (match == null || failed || !output) {
@@ -133,7 +149,7 @@ export function readCanvasPage({
   if (canvasId == null) {
     return null;
   }
-  return { canvasId, url: readPageUrl(answer.url), autoOpen: match.autoOpen };
+  return { canvasId, url: readPageUrl(answer.url, baseHost), autoOpen: match.autoOpen };
 }
 
 export function canvasPageArtifactId(canvasId: string): string {
@@ -142,10 +158,14 @@ export function canvasPageArtifactId(canvasId: string): string {
 
 /**
  * Check of an entry address before it goes into the frame. The server already checked the
- * host against the canvas-drop MCP host; the client checks again, and refuses anything that
- * is not `https://<slug>.<base host>/.well-known/canvas-drop/embed?t=cdl1.…`.
+ * host against the canvas-drop MCP host, which it serves as `baseHost`; the client checks
+ * again, and refuses anything that is not
+ * `https://<slug>.<base host>/.well-known/canvas-drop/embed?t=cdl1.…`.
  */
-export function isCanvasEmbedUrl(value: string): boolean {
+export function isCanvasEmbedUrl(
+  value: string,
+  baseHost: string = CANVAS_DROP_PAGE_BASE_HOST,
+): boolean {
   let url: URL;
   try {
     url = new URL(value);
@@ -154,7 +174,7 @@ export function isCanvasEmbedUrl(value: string): boolean {
   }
   const params = [...url.searchParams.keys()];
   return (
-    isPageOrigin(url) &&
+    isPageOrigin(url, baseHost) &&
     url.hash === '' &&
     url.pathname === EMBED_ENTRY_PATH &&
     params.length === 1 &&

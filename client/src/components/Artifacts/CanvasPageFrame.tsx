@@ -11,7 +11,9 @@ import {
   isCanvasEmbedUrl,
   readCanvasId,
   readPageUrl,
+  readPageBaseHost,
 } from './canvasDropTools';
+import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -19,7 +21,7 @@ import { useLocalize } from '~/hooks';
  *
  * Every mount and every « Recharger » asks `POST /api/canvas-drop/embed-link` for a fresh
  * single-use link: a link serves once, and none is stored. The answer is checked again here
- * before it reaches the frame. The frame cannot navigate the top window, and sends no referrer.
+ * before it reaches the frame, against the host the server checked it against (`pageBaseHost`). The frame cannot navigate the top window, and sends no referrer.
  */
 
 const FRAME_SANDBOX =
@@ -37,20 +39,23 @@ type FrameState =
   | { status: 'ready'; embedUrl: string }
   | { status: 'error'; code: string };
 
-type EmbedLink = { embedUrl?: unknown; expiresAt?: unknown };
+type EmbedLink = { embedUrl?: unknown; expiresAt?: unknown; pageBaseHost?: unknown };
 
 /**
  * The page of an artifact a page card registered. A message can declare an artifact of this
  * type in its text, so the id must be the card's, and the content is checked again.
  */
-function readPage(artifact: Artifact): { canvasId: string; url: string | null } | null {
+function readPage(
+  artifact: Artifact,
+  baseHost: string,
+): { canvasId: string; url: string | null } | null {
   try {
     const page = JSON.parse(artifact.content ?? '') as { canvasId?: unknown; url?: unknown };
     const canvasId = readCanvasId(page.canvasId);
     if (canvasId == null || artifact.id !== canvasPageArtifactId(canvasId)) {
       return null;
     }
-    return { canvasId, url: readPageUrl(page.url) };
+    return { canvasId, url: readPageUrl(page.url, baseHost) };
   } catch {
     return null;
   }
@@ -63,7 +68,8 @@ function readErrorCode(error: unknown): string {
 
 export default function CanvasPageFrame({ artifact }: { artifact: Artifact }) {
   const localize = useLocalize();
-  const page = useMemo(() => readPage(artifact), [artifact]);
+  const baseHost = useCanvasDropPageBaseHost();
+  const page = useMemo(() => readPage(artifact, baseHost), [artifact, baseHost]);
   const [state, setState] = useState<FrameState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const { mutateAsync: reinitialize } = useReinitializeMCPServerMutation();
@@ -82,8 +88,9 @@ export default function CanvasPageFrame({ artifact }: { artifact: Artifact }) {
           return;
         }
         const embedUrl = typeof link?.embedUrl === 'string' ? link.embedUrl : '';
+        const pageBaseHost = readPageBaseHost(link?.pageBaseHost);
         setState(
-          isCanvasEmbedUrl(embedUrl)
+          pageBaseHost != null && isCanvasEmbedUrl(embedUrl, pageBaseHost)
             ? { status: 'ready', embedUrl }
             : { status: 'error', code: 'UPSTREAM_ERROR' },
         );

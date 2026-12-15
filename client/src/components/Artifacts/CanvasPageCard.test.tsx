@@ -10,6 +10,12 @@ import CanvasPageCard from './CanvasPageCard';
 import '~/Providers/MessagePartsHostContext';
 import store from '~/store';
 
+const mockStartupConfig = jest.fn(() => ({}));
+
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: mockStartupConfig() }),
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize:
     () =>
@@ -77,6 +83,33 @@ describe('CanvasPageCard', () => {
     expect(JSON.parse(artifact?.content ?? '')).toEqual({ canvasId: 'cnv_1', url: PAGE_URL });
     expect(getSnapshot().currentArtifactId).toBe(artifactId);
     expect(getSnapshot().visibility).toBe(true);
+  });
+
+  /** Fork (snotra): the page host comes from the startup config, `yvonnickfrin.page` by default. */
+  it('keeps the page address of the canvas-drop host the server configured', () => {
+    mockStartupConfig.mockReturnValueOnce({ canvasDropPageBaseHost: 'cd.localhost' });
+    const url = 'https://ma-page.cd.localhost/';
+    const getSnapshot = renderCard(
+      <CanvasPageCard {...deployCall} output={JSON.stringify({ versionId: 'v2', url })} />,
+      { streaming: true },
+    );
+
+    const artifact = getSnapshot().artifacts[canvasPageArtifactId('cnv_1')];
+    expect(JSON.parse(artifact?.content ?? '')).toEqual({ canvasId: 'cnv_1', url });
+    expect(artifact?.title).toBe('ma-page');
+  });
+
+  it('drops a page address outside the configured host', () => {
+    const getSnapshot = renderCard(
+      <CanvasPageCard
+        {...deployCall}
+        output={JSON.stringify({ versionId: 'v2', url: 'https://ma-page.cd.localhost/' })}
+      />,
+      { streaming: true },
+    );
+
+    const artifact = getSnapshot().artifacts[canvasPageArtifactId('cnv_1')];
+    expect(JSON.parse(artifact?.content ?? '')).toEqual({ canvasId: 'cnv_1', url: null });
   });
 
   it('waits for a click when the conversation is read again', () => {

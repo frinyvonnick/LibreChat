@@ -40,6 +40,10 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const {
+  CANVAS_DROP_SERVER_NAME,
+  readCanvasDropPageBaseHost,
+} = require('~/server/utils/canvasDropPageHost'); // fork (snotra)
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -191,6 +195,15 @@ function buildBuildInfoPayload(interfaceConfig) {
     branch: info.branch,
     buildDate: info.buildDate,
   };
+}
+
+/**
+ * Fork (snotra): the host canvas-drop pages live under, read from the canvas-drop MCP server
+ * of `librechat.yaml`. Absent when that server is not configured: the client keeps its default.
+ */
+function buildCanvasDropPayload(appConfig) {
+  const host = readCanvasDropPageBaseHost(appConfig?.mcpConfig?.[CANVAS_DROP_SERVER_NAME]?.url);
+  return host ? { canvasDropPageBaseHost: host } : {};
 }
 
 function buildWebSearchConfig(appConfig) {
@@ -346,6 +359,7 @@ router.get('/', async function (req, res) {
       ...resolvePullRequestCapabilities(appConfig, process.env),
       compactionEnabled: appConfig?.summarization?.enabled !== false,
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
+      ...buildCanvasDropPayload(appConfig), // fork (snotra)
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,
