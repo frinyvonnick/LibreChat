@@ -5,6 +5,10 @@
 # check that creates a scratch repository would commit into this one instead.
 unset $(git rev-parse --local-env-vars)
 
+# Fork snotra: UPSTREAM.md lists every commit the fork adds, each answered by
+# a QA scenario (scripts/snotra-upstream.mts). Reads HEAD only, not stdin.
+node scripts/snotra-upstream.mts || exit 1
+
 # The static checks, slow tier included, against the exact commits being
 # pushed. Refuses a push it cannot verify (a commit other than HEAD, or a
 # worktree with uncommitted changes) instead of checking the wrong content.
