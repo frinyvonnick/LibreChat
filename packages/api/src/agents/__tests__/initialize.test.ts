@@ -635,7 +635,29 @@ describe('initializeAgent: ChatProject context', () => {
       1,
     );
     expect(agent.additional_instructions).toBe(originalAdditionalInstructions);
+    /** Fixed within a conversation: stays in the system message when the tail moves. */
+    expect(result.fixedInstructions).toHaveLength(1);
+    expect(result.fixedInstructions?.[0]).toContain(projectContext.instructions);
   });
+  it('keeps a date variable of the Project guidance literal, so the fixed system text does not change by day', async () => {
+    const { agent, loadTools, db } = createMocks();
+    const datedContext = { ...projectContext, instructions: 'Today is {{current_date}}.' };
+
+    const result = await initializeAgent(
+      {
+        runtime: { ...projectRuntime(), chatProjectContext: datedContext },
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        useChatProjectContext: true,
+      },
+      db,
+    );
+
+    expect(result.fixedInstructions?.[0]).toContain('Today is {{current_date}}.');
+  });
+
   it('propagates Project guidance and files to a discovered child through real initialization', async () => {
     const { agent, req, res, loadTools, db } = createMocks();
     agent.id = 'child-agent';
@@ -2295,6 +2317,7 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
     );
 
     expect(result.additional_instructions).toBe('Existing dynamic\n\nArtifact guidance');
+    expect(result.fixedInstructions).toEqual(['Artifact guidance']);
   });
 });
 

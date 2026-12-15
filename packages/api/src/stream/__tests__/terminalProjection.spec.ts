@@ -99,6 +99,14 @@ describe('projectTerminalEvent', () => {
     expect(projectTerminalEvent(projected)).toBe(projected);
   });
 
+  it('excludes the stored dynamic context, which only serves the next model request', () => {
+    const metadata = Object.freeze({ dynamicContext: '<system_context>…', remaining: 'visible' });
+    const message = Object.freeze({ messageId: 'answer', metadata });
+    const projected = projectTerminalEvent({ final: true, responseMessage: message } as FinalEvent);
+    expect(projected.responseMessage?.metadata).toEqual({ remaining: 'visible' });
+    expect(message.metadata).toHaveProperty('dynamicContext');
+  });
+
   describe('exclusion of transient prompt data', () => {
     it('excludes fileContext, image_urls and embedded file bodies', () => {
       const projected = projectTerminalEvent(buildAttachmentHeavyFinal(64));

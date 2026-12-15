@@ -154,6 +154,7 @@ import { applyDeferredToolLoading } from './deferral';
 import { applyTurnDelivery } from './files/delivery';
 import { generateArtifactsPrompt } from '~/prompts';
 import { getAgentInferencePolicy } from './input';
+import { appendFixedInstructions } from './tail';
 import { getProviderConfig } from '~/endpoints';
 import { primeResources } from './resources';
 import { pinAgentModel } from './pin';
@@ -314,7 +315,7 @@ function appendProjectContextInstructions(
   if (instruction === '' || agent.additional_instructions?.includes(instruction)) {
     return;
   }
-  appendAdditionalInstructions(agent, instruction);
+  appendFixedInstructions(agent, instruction);
 }
 function addProjectFilesToFileSearch(
   resources: AgentToolResources | undefined,
@@ -767,6 +768,8 @@ function resolveProviderToolConflicts({
  * Extended agent type with additional fields needed after initialization
  */
 export type InitializedAgent = Agent & {
+  /** Texts of the dynamic tail that stay in the system message (`appendFixedInstructions`). */
+  fixedInstructions?: string[];
   /** Request-resolved Azure identity for self-summarization; never persisted on the agent. */
   azureOptions?: InitializeResultBase['azureOptions'];
   tools: GenericTool[];
@@ -2469,7 +2472,7 @@ export async function initializeAgent(
     });
     toolDefinitions = memoryResult.toolDefinitions;
     recordCapabilityToolNames(AgentCapabilities.memory, memoryResult.toolNames);
-    appendAdditionalInstructions(agent, memoryToolUsageGuard);
+    appendFixedInstructions(agent, memoryToolUsageGuard);
   } else if (agentRequestsMemory) {
     logger.debug(
       `[initializeAgent] Agent "${agent.id}" requests memory but memoryAvailable=${String(params.memoryAvailable)}; skipping set_memory + delete_memory registration.`,
@@ -2681,7 +2684,9 @@ export async function initializeAgent(
       endpoint: agent.provider,
       artifacts: agent.artifacts as never,
     });
-    appendAdditionalInstructions(agent, artifactsPromptResult);
+    if (artifactsPromptResult) {
+      appendFixedInstructions(agent, artifactsPromptResult);
+    }
   }
 
   let skillCount = 0;

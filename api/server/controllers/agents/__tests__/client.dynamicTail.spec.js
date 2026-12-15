@@ -140,10 +140,12 @@ function makeClient(endpoint) {
   return client;
 }
 
-async function runTurn(client) {
-  getMessages.mockResolvedValue(rows());
-  const history = await client.loadHistory('convo-123', 'u2');
-  const built = await client.buildMessages(history, 'u2', {});
+async function runTurn(client, storedRows = rows(), latestMessageId = 'u2') {
+  getMessages.mockResolvedValue(storedRows);
+  const history = await client.loadHistory('convo-123', latestMessageId);
+  /** `sendMessage` keeps the loaded chain for the model-bound projections. */
+  client.setModelBoundStoredMessages(history);
+  const built = await client.buildMessages(history, latestMessageId, {});
   mockFormatAgentMessages.mockImplementationOnce(formatAgentMessages);
   mockCreateRun.mockResolvedValueOnce({
     Graph: null,
@@ -177,6 +179,152 @@ describe('AgentClient dynamic system tail', () => {
     expect(texts.at(-2).startsWith('<system_context>')).toBe(true);
     expect(input.indexTokenCountMap[input.messages.length - 2]).toBeGreaterThan(0);
     expect(input.agents[0].additional_instructions ?? '').not.toContain(MEMORY_TAIL);
+  });
+
+  it('keeps the fixed text of the tail in the system instructions', async () => {
+    const client = makeClient('Qwen4-35B-A3B');
+    client.options.agent.additional_instructions = `Fixed guard.\n\n${MEMORY_TAIL}`;
+    client.options.agent.fixedInstructions = ['Fixed guard.'];
+
+    const input = await runTurn(client);
+
+    const texts = input.messages.map(contentText);
+    expect(texts.at(-2)).toContain(MEMORY_TAIL);
+    expect(texts.at(-2)).not.toContain('Fixed guard.');
+    expect(input.agents[0].additional_instructions).toBe('Fixed guard.');
+  });
+
+  it('keeps the memory instructions in the system instructions and moves the saved memories', async () => {
+    const { memoryInstructions } = jest.requireActual('@librechat/api');
+    const client = makeClient('Qwen4-35B-A3B');
+    client.options.agent.additional_instructions = undefined;
+    client.options.agent.memoryToolsRegistered = true;
+    client.memoryContextPromise = Promise.resolve({
+      withKeys: '1. Lives in Nantes.',
+      withoutKeys: '1. Lives in Nantes.',
+    });
+
+    const input = await runTurn(client);
+
+    const texts = input.messages.map(contentText);
+    expect(texts.at(-2)).toContain('# Existing memory about the user:\n1. Lives in Nantes.');
+    expect(texts.at(-2)).not.toContain(memoryInstructions);
+    expect(input.agents[0].additional_instructions).toBe(memoryInstructions);
+  });
+
+  it("stores the turn's tail, dated, in the response metadata", async () => {
+    const client = makeClient('Qwen4-35B-A3B');
+    client.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 8, 0);
+
+    const input = await runTurn(client);
+
+    const tail = input.messages.map(contentText).at(-2);
+    expect(tail).toContain(
+      'Current date and time (Europe/Paris): Tuesday, 15 December 2026 at 09:00',
+    );
+    expect(client.buildResponseMetadata()?.dynamicContext).toBe(tail);
+  });
+
+  it('puts the stored tail of an earlier turn back before its user message', async () => {
+    const client = makeClient('Qwen4-35B-A3B');
+    const storedTail = '<system_context>\nEarlier turn tail.\n</system_context>';
+    const stored = rows();
+    stored[1].metadata = { dynamicContext: storedTail };
+
+    const input = await runTurn(client, stored);
+
+    const texts = input.messages.map(contentText);
+    expect(texts.slice(0, 3)).toEqual([storedTail, 'first question', 'first answer']);
+    expect(texts.at(-1)).toBe('latest question');
+    expect(input.messages[0].additional_kwargs).toMatchObject({ isMeta: true });
+  });
+
+  it('does not store a tail for the native OpenAI endpoint', async () => {
+    const client = makeClient(EModelEndpoint.openAI);
+
+    await runTurn(client);
+
+    expect(client.buildResponseMetadata()?.dynamicContext).toBeUndefined();
+  });
+
+  it('keeps the memory instructions in the system message while no memory is saved yet', async () => {
+    const { memoryInstructions } = jest.requireActual('@librechat/api');
+    const client = makeClient('Qwen4-35B-A3B');
+    client.options.agent.additional_instructions = undefined;
+    client.options.agent.memoryToolsRegistered = true;
+    client.memoryContextPromise = Promise.resolve({ withKeys: '', withoutKeys: '' });
+
+    const input = await runTurn(client);
+
+    expect(input.agents[0].additional_instructions).toBe(memoryInstructions);
+  });
+
+  it('moves the memory instructions with the memories of an agent that cannot use memory', async () => {
+    const { memoryInstructions } = jest.requireActual('@librechat/api');
+    /** Without memory tools, an empty store is not announced (upstream choice): kept in the
+     *  system message, the memory instructions would appear there with the first memory. */
+    const client = makeClient('Qwen4-35B-A3B');
+    client.options.agent.additional_instructions = undefined;
+    client.memoryContextPromise = Promise.resolve({
+      withKeys: '1. Lives in Nantes.',
+      withoutKeys: '1. Lives in Nantes.',
+    });
+
+    const input = await runTurn(client);
+
+    expect(input.agents[0].additional_instructions).toBeUndefined();
+    expect(input.messages.map(contentText).at(-2)).toContain(memoryInstructions);
+  });
+
+  it("puts the turn's tail on the job, so a stopped response can store it", async () => {
+    const client = makeClient('Qwen4-35B-A3B');
+    const job = await GenerationJobManager.createJob('stream-stop', 'user-123', 'convo-123');
+    client.options.req._resumableStreamId = 'stream-stop';
+    client.jobCreatedAt = job.createdAt;
+
+    const input = await runTurn(client);
+
+    const jobData = await GenerationJobManager.getJobStore().getJob('stream-stop');
+    expect(jobData?.dynamicContext).toBe(input.messages.map(contentText).at(-2));
+  });
+
+  it('starts the second of two turns with the messages of the first, tail included', async () => {
+    const first = makeClient('Qwen4-35B-A3B');
+    first.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 8, 0);
+    const firstInput = await runTurn(first);
+    const firstMessages = firstInput.messages.map(contentText);
+    const metadata = first.buildResponseMetadata();
+    mockCreateRun.mockClear();
+
+    const second = makeClient('Qwen4-35B-A3B');
+    second.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 9, 0);
+    const storedRows = [
+      ...rows(),
+      {
+        messageId: 'a2',
+        parentMessageId: 'u2',
+        sender: 'Agent',
+        isCreatedByUser: false,
+        content: [{ type: ContentTypes.TEXT, text: 'second answer' }],
+        metadata,
+      },
+      {
+        messageId: 'u3',
+        parentMessageId: 'a2',
+        sender: 'User',
+        text: 'third question',
+        isCreatedByUser: true,
+      },
+    ];
+    const secondInput = await runTurn(second, storedRows, 'u3');
+
+    const secondMessages = secondInput.messages.map(contentText);
+    expect(secondMessages.slice(0, firstMessages.length + 1)).toEqual([
+      ...firstMessages,
+      'second answer',
+    ]);
+    expect(secondMessages.at(-2)).toContain('at 10:00');
+    expect(secondMessages.at(-1)).toBe('third question');
   });
 
   it('keeps the tail in the system instructions of the native OpenAI endpoint', async () => {
@@ -240,8 +388,11 @@ describe('AgentClient dynamic system tail', () => {
       });
       await client.resumeCompletion({ resumeValue: { answer: 'staging' } });
       getAgentCheckpointer.mockReset();
+      resumed = client;
       return mockCreateRun.mock.calls[0][0];
     }
+    /** @type {AgentClient | undefined} */
+    let resumed;
 
     it('does not put the tail back in the system instructions when the checkpoint holds it', async () => {
       const input = await resume([
@@ -253,6 +404,10 @@ describe('AgentClient dynamic system tail', () => {
       ]);
 
       expect(input.agents[0].additional_instructions ?? '').not.toContain(MEMORY_TAIL);
+      /** The resumed response stores the tail its turn was sent with. */
+      expect(resumed.buildResponseMetadata()?.dynamicContext).toBe(
+        `<system_context>\n${MEMORY_TAIL}\n</system_context>`,
+      );
     });
 
     it('keeps the tail in the system instructions when the checkpoint does not hold it', async () => {

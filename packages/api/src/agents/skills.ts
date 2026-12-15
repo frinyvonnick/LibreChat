@@ -15,6 +15,7 @@ import { getSkillToolDefinition, isSkillToolAvailable, registerCodeExecutionTool
 import { createSkillContentDigest } from './compatibility';
 import { getLookupConcurrency } from '~/utils/concurrency';
 import { mapWithConcurrency } from '~/utils/promise';
+import { appendFixedInstructions } from './tail';
 import { logAxiosError } from '~/utils';
 
 /**
@@ -815,9 +816,7 @@ export async function injectSkillCatalog(
             : `[injectSkillCatalog] skill "${s.name}" description reached the model truncated to ${reached} of ${s.description.length} chars`,
         );
       }
-      agent.additional_instructions = agent.additional_instructions
-        ? `${agent.additional_instructions}\n\n${catalog}`
-        : catalog;
+      appendFixedInstructions(agent, catalog);
     }
   }
 

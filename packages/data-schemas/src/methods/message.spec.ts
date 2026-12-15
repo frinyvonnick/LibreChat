@@ -3082,6 +3082,7 @@ describe('Message Operations', () => {
         metadata: {
           usage: { input: 10, output: 20 },
           thoughtSignatures: { tool_1: 'opaque' },
+          dynamicContext: '<system_context>\nMemories and file paths.\n</system_context>',
         },
         subagentTask: {
           attemptKey: 'private-attempt',
@@ -3135,6 +3136,8 @@ describe('Message Operations', () => {
       const metadata = message.metadata as Record<string, unknown>;
       expect(metadata.usage).toBeDefined();
       expect(metadata.thoughtSignatures).toBeUndefined();
+      /** The moved tail (memories, file paths) only serves the next model request. */
+      expect(metadata.dynamicContext).toBeUndefined();
 
       const hidden = message as unknown as Record<string, unknown>;
       for (const field of [

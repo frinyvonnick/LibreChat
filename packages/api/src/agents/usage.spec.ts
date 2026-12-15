@@ -2517,6 +2517,11 @@ describe('buildAbortedResponseMetadata', () => {
     expect(buildAbortedResponseMetadata({ tokenUsage: 'not json' })).toBeUndefined();
   });
 
+  it("keeps the turn's moved tail, so the next turn sends it again", () => {
+    const dynamicContext = '<system_context>\nTail of the stopped turn.\n</system_context>';
+    expect(buildAbortedResponseMetadata({ dynamicContext })).toEqual({ dynamicContext });
+  });
+
   it('rebuilds the usage/cost rollup from the job’s persisted emitted usage', () => {
     const events: TTokenUsageEvent[] = [
       { input_tokens: 100, output_tokens: 20, total_tokens: 120, provider: 'openAI', cost: 0.001 },
