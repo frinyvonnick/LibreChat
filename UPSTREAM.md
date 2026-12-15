@@ -324,7 +324,7 @@ Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard
 
 #### Scénario : lire une page avec `get_canvas` l'ouvre
 
-- Étant donné le modèle qui lit avec `get_canvas` une page publiée, par exemple par un sous-agent, en la désignant par son adresse
+- Étant donné le modèle qui lit avec `get_canvas` une page publiée, en la désignant par sa référence (son slug)
 - Quand l'appel aboutit pendant la réponse
 - Alors une carte de la page apparaît et le panneau s'ouvre sur cette page ; après un rechargement, la carte reste, fermée
 
