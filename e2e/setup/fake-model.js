@@ -62,6 +62,9 @@ const MCP_LINK_APP_MARKER = 'E2E_MCP_LINK_APP:';
 const MCP_LEGACY_MARKER = 'E2E_MCP_LEGACY:';
 const MCP_LEGACY_MIMELESS_MARKER = 'E2E_MCP_LEGACY_MIMELESS:';
 const MCP_LEGACY_ACTION_MARKER = 'E2E_LEGACY_ACTION';
+/** Fork (snotra): `E2E_CANVAS_GET:<ref>` calls canvas-drop's `get_canvas` with that `ref`. */
+const CANVAS_GET_MARKER = 'E2E_CANVAS_GET:';
+const CANVAS_GET_TOOL_NAME = 'get_canvas_mcp_canvas-drop';
 /** `E2E_CACHE_USAGE: 1h` or `5m`: the final usage reports Anthropic-style cache
  *  writes (3000, of which 2000 are 1-hour for `1h`) and 500 cache reads, with
  *  the TTL split on `response_metadata.usage` where the agents SDK leaves it. */
@@ -1601,6 +1604,26 @@ function mcpLinkAppResponses(label, toolNames) {
         id: `call_e2e_mcp_link_app_${label}`,
         name: toolName,
         args: { label },
+        type: 'tool_call',
+      },
+    ],
+  };
+}
+
+/** Fork (snotra): one `get_canvas` call by reference, then a short reply. */
+function canvasGetResponses(reference, toolNames) {
+  if (!toolNames.has(CANVAS_GET_TOOL_NAME)) {
+    return {
+      responses: [`E2E canvas get unavailable: ${CANVAS_GET_TOOL_NAME} was not advertised.`],
+    };
+  }
+  return {
+    responses: ['', `E2E canvas get complete: ${reference}`],
+    toolCalls: [
+      {
+        id: `call_e2e_canvas_get_${reference}`,
+        name: CANVAS_GET_TOOL_NAME,
+        args: { ref: reference },
         type: 'tool_call',
       },
     ],
@@ -3874,6 +3897,11 @@ function resolveResponses({ graph, messages, text, toolNames }) {
 
   if (text.includes(MCP_LEGACY_ACTION_MARKER)) {
     return mcpLegacyActionResponses(toolNames);
+  }
+
+  const canvasGetReference = getMarkerValue(text, CANVAS_GET_MARKER);
+  if (canvasGetReference) {
+    return canvasGetResponses(canvasGetReference, toolNames);
   }
 
   const provisioningTool = provisioningToolResponses({ text, toolNames });

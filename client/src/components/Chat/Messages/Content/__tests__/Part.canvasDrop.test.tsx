@@ -99,7 +99,7 @@ describe('Part with canvas-drop tool calls', () => {
     expect(getByTestId('canvas-page-card')).toHaveAttribute('data-failed', 'true');
   });
 
-  it.each(['get_canvas_mcp_canvas-drop', 'deploy_canvas_mcp_other'])(
+  it.each(['get_canvas_file_mcp_canvas-drop', 'deploy_canvas_mcp_other'])(
     'leaves %s to the generic card',
     (name) => {
       const { getByTestId, queryByTestId } = renderPart(agentCall({ name, output: '{}' }));
