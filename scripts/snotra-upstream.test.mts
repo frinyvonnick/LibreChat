@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import {
   addedCommits,
   commitFaults,
+  FORK_CHECK_COMMIT,
   forkBranchCommits,
   readUpstream,
   upstreamFaults,
@@ -187,15 +188,21 @@ test('asks to fetch the upstream tag when it is missing here', () => {
 
 test('checks the pushed fork branches only: no deletion, no tag, no upstream branch', () => {
   const fork = 'aaaaaaaaa0000000000000000000000000000000';
+  const forkWithoutScript = 'ccccccccc0000000000000000000000000000000';
   const upstreamBranch = 'bbbbbbbbb0000000000000000000000000000000';
   const zero = '0000000000000000000000000000000000000000';
   const input = [
     `refs/heads/snotra ${fork} refs/heads/snotra ${zero}`,
+    `HEAD ${forkWithoutScript} refs/heads/snotra ${zero}`,
+    `${fork} ${fork} refs/heads/other ${zero}`,
     `(delete) ${zero} refs/heads/old ${fork}`,
     `refs/tags/v0.9.0 ${upstreamBranch} refs/tags/v0.9.0 ${zero}`,
     `refs/heads/main ${upstreamBranch} refs/heads/main ${zero}`,
     '',
   ].join('\n');
-  const git = fakeGit({ [`cat-file -e ${fork}:scripts/snotra-upstream.mts`]: '' });
-  assert.deepEqual(forkBranchCommits(input, git), [fork]);
+  const git = fakeGit({
+    [`merge-base --is-ancestor ${FORK_CHECK_COMMIT} ${fork}`]: '',
+    [`merge-base --is-ancestor ${FORK_CHECK_COMMIT} ${forkWithoutScript}`]: '',
+  });
+  assert.deepEqual(forkBranchCommits(input, git), [fork, forkWithoutScript]);
 });

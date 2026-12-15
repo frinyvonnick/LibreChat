@@ -17,9 +17,9 @@
  *   node scripts/snotra-upstream.mts --pushed-refs   checks the refs on stdin
  *
  * .husky/pre-push uses the second form with the lines git gives the hook,
- * `<local ref> <local sha> <remote ref> <remote sha>`. It checks the pushed
- * branches of the fork, those whose commit holds this script; deletions, tags
- * and upstream branches have nothing to check.
+ * `<local ref> <local sha> <remote ref> <remote sha>`. It checks every commit
+ * pushed to a branch of the fork, one that holds FORK_CHECK_COMMIT; deletions,
+ * tags and upstream branches have nothing to check.
  */
 
 import { readFileSync } from 'node:fs';
@@ -45,7 +45,8 @@ export interface GitResult {
 export type Git = (args: string[]) => GitResult;
 
 const UPSTREAM_FILE = 'UPSTREAM.md';
-const SCRIPT_FILE = 'scripts/snotra-upstream.mts';
+/** The fork commit that brought this check: a branch that holds it is a fork branch. */
+export const FORK_CHECK_COMMIT = '3b8d2600dc85b48d0ff687038fb76a2863ca1540';
 const UPSTREAM_REPOSITORY = 'https://github.com/danny-avila/LibreChat.git';
 const VERSION_LINE = /^(?:- )?Version d['’]origine\s*:\s*`(v\d+\.\d+\.\d+)`/m;
 const BASE_LINE = /^(?:- )?Commit de base\s*:\s*`([0-9a-f]{40})`/m;
@@ -180,15 +181,24 @@ export function commitFaults(sha: string, git: Git): string[] {
   return upstreamFaults(upstream, addedCommits(log.out));
 }
 
-/** The commits of the pushed fork branches: no deletion, no tag, no branch without this script. */
+/**
+ * The commits of the pushed fork branches. A line is kept when its remote ref
+ * is a branch and its local sha a commit: git writes the local ref as given
+ * (`HEAD`, a sha), so only the remote ref says where the push lands. Deletions
+ * and tags are left out, and so are the branches that do not hold
+ * FORK_CHECK_COMMIT (upstream's own branches).
+ */
 export function forkBranchCommits(input: string, git: Git): string[] {
   const commits: string[] = [];
   for (const line of input.split(/\r?\n/)) {
-    const [localRef, localSha] = line.trim().split(/\s+/);
-    if (!localRef?.startsWith('refs/heads/') || !localSha || !FULL_SHA.test(localSha)) {
+    const [, localSha, remoteRef] = line.trim().split(/\s+/);
+    if (!remoteRef?.startsWith('refs/heads/') || !localSha || !FULL_SHA.test(localSha)) {
       continue;
     }
-    if (ZERO_SHA.test(localSha) || !git(['cat-file', '-e', `${localSha}:${SCRIPT_FILE}`]).ok) {
+    if (ZERO_SHA.test(localSha)) {
+      continue;
+    }
+    if (!git(['merge-base', '--is-ancestor', FORK_CHECK_COMMIT, localSha]).ok) {
       continue;
     }
     commits.push(localSha);
