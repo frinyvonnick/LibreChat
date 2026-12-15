@@ -1,7 +1,10 @@
 import { Providers } from '@librechat/agents';
 import { AIMessage, HumanMessage } from '@librechat/agents/langchain/messages';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
-import { moveDynamicInstructionsToMessages } from './tail';
+import {
+  moveDynamicInstructionsToMessages,
+  releaseDynamicInstructionsHeldInMessages,
+} from './tail';
 
 const tokenCounter = (message: BaseMessage) => String(message.content).length;
 
@@ -11,14 +14,17 @@ const history = (): BaseMessage[] => [
   new HumanMessage('latest question'),
 ];
 
-const customAgent = () => ({
+const customAgent = (): {
+  provider: string;
+  endpoint: string;
+  additional_instructions?: string;
+  dynamicToolContextMap: Record<string, unknown>;
+  relocatedDynamicInstructions?: string;
+} => ({
   provider: Providers.OPENAI,
   endpoint: 'Qwen4-35B-A3B',
   additional_instructions: '# Existing memory about the user:\n1. [2026-12-14]. Lives in Nantes.',
-  dynamicToolContextMap: { execute_code: '- Note: files: /mnt/data/notes.docx' } as Record<
-    string,
-    unknown
-  >,
+  dynamicToolContextMap: { execute_code: '- Note: files: /mnt/data/notes.docx' },
 });
 
 describe('moveDynamicInstructionsToMessages', () => {
@@ -46,6 +52,9 @@ describe('moveDynamicInstructionsToMessages', () => {
     expect(result.indexTokenCountMap).toEqual({ 0: 14, 1: 12, 2: moved.length, 3: 15 });
     expect(agent.additional_instructions).toBeUndefined();
     expect(agent.dynamicToolContextMap).toEqual({});
+    expect(agent.relocatedDynamicInstructions).toBe(
+      '- Note: files: /mnt/data/notes.docx\n# Existing memory about the user:\n1. [2026-12-14]. Lives in Nantes.',
+    );
     expect(messages).toHaveLength(3);
   });
 
@@ -94,5 +103,31 @@ describe('moveDynamicInstructionsToMessages', () => {
     const result = moveDynamicInstructionsToMessages({ agent, messages: onlyAnswer, tokenCounter });
     expect(result.moved).toBe(false);
     expect(agent.additional_instructions).toBe(customAgent().additional_instructions);
+  });
+});
+
+describe('releaseDynamicInstructionsHeldInMessages', () => {
+  it('empties the tail of an agent resumed from a checkpoint that already holds it', () => {
+    const moved = moveDynamicInstructionsToMessages({
+      agent: customAgent(),
+      messages: history(),
+      tokenCounter,
+    }).messages;
+    const agent = customAgent();
+
+    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: moved })).toBe(true);
+
+    expect(agent.additional_instructions).toBeUndefined();
+    expect(agent.dynamicToolContextMap).toEqual({});
+    expect(agent.relocatedDynamicInstructions).toContain('Lives in Nantes.');
+  });
+
+  it('keeps the tail when the checkpoint messages do not hold it', () => {
+    const agent = customAgent();
+
+    expect(releaseDynamicInstructionsHeldInMessages({ agent, messages: history() })).toBe(false);
+
+    expect(agent.additional_instructions).toBe(customAgent().additional_instructions);
+    expect(agent.dynamicToolContextMap).toEqual(customAgent().dynamicToolContextMap);
   });
 });

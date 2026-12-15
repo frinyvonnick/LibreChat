@@ -63,9 +63,11 @@ jest.mock('~/config', () => ({
 
 const { Constants, ContentTypes, EModelEndpoint } = require('librechat-data-provider');
 const { getMessages } = require('~/models');
+const { getAgentCheckpointer } = require('@librechat/api');
 const AgentClient = require('../client');
 const { GenerationJobManager } = jest.requireActual('@librechat/api');
 const { formatAgentMessages } = jest.requireActual('@librechat/agents');
+const { HumanMessage } = jest.requireActual('@librechat/agents/langchain/messages');
 
 const MEMORY_TAIL = '# Existing memory about the user:\n1. [2026-12-14]. Lives in Nantes.';
 
@@ -184,5 +186,79 @@ describe('AgentClient dynamic system tail', () => {
 
     expect(input.messages.map(contentText).join('\n')).not.toContain(MEMORY_TAIL);
     expect(input.agents[0].additional_instructions).toContain(MEMORY_TAIL);
+  });
+
+  it('keeps the tail in the system instructions of an event-actor turn, whose checkpoint is continued warm', async () => {
+    const client = makeClient('Qwen4-35B-A3B');
+    client.eventActorInvocationId = 'invocation-123';
+    client.eventActorContinuation = 'cold';
+
+    const input = await runTurn(client);
+
+    expect(input.messages.map(contentText).join('\n')).not.toContain(MEMORY_TAIL);
+    expect(input.agents[0].additional_instructions).toContain(MEMORY_TAIL);
+  });
+
+  it('keeps the tail in the system instructions of a run with several agents', async () => {
+    const client = makeClient('Qwen4-35B-A3B');
+    client.agentConfigs = new Map([
+      [
+        'agent-456',
+        {
+          id: 'agent-456',
+          endpoint: 'Qwen4-35B-A3B',
+          provider: EModelEndpoint.openAI,
+          instructions: 'Second agent instructions',
+          model_parameters: { model: 'Qwen4-35B-A3B' },
+          tools: [],
+        },
+      ],
+    ]);
+
+    const input = await runTurn(client);
+
+    expect(input.messages.map(contentText).join('\n')).not.toContain(MEMORY_TAIL);
+    expect(input.agents[0].additional_instructions).toContain(MEMORY_TAIL);
+  });
+
+  describe('resuming a paused run', () => {
+    async function resume(checkpointMessages) {
+      const client = makeClient('Qwen4-35B-A3B');
+      const job = await GenerationJobManager.createJob('convo-123', 'user-123', 'convo-123');
+      client.jobCreatedAt = job.createdAt;
+      getAgentCheckpointer.mockResolvedValue({
+        getTuple: jest.fn().mockResolvedValue({
+          checkpoint: { channel_values: { messages: checkpointMessages } },
+        }),
+      });
+      mockCreateRun.mockResolvedValueOnce({
+        Graph: null,
+        resume: jest.fn().mockResolvedValue(),
+        processStream: jest.fn().mockResolvedValue(),
+        getCalibrationRatio: jest.fn(() => 0),
+        getInterrupt: jest.fn(() => undefined),
+      });
+      await client.resumeCompletion({ resumeValue: { answer: 'staging' } });
+      getAgentCheckpointer.mockReset();
+      return mockCreateRun.mock.calls[0][0];
+    }
+
+    it('does not put the tail back in the system instructions when the checkpoint holds it', async () => {
+      const input = await resume([
+        new HumanMessage({
+          content: `<system_context>\n${MEMORY_TAIL}\n</system_context>`,
+          additional_kwargs: { isMeta: true, source: 'dynamic_context' },
+        }),
+        new HumanMessage('latest question'),
+      ]);
+
+      expect(input.agents[0].additional_instructions ?? '').not.toContain(MEMORY_TAIL);
+    });
+
+    it('keeps the tail in the system instructions when the checkpoint does not hold it', async () => {
+      const input = await resume([new HumanMessage('latest question')]);
+
+      expect(input.agents[0].additional_instructions).toContain(MEMORY_TAIL);
+    });
   });
 });

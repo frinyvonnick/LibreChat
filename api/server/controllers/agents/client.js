@@ -148,6 +148,7 @@ const {
   hydrateMissingIndexTokenCounts,
   injectSkillPrimes,
   moveDynamicInstructionsToMessages,
+  releaseDynamicInstructionsHeldInMessages,
   buildAgentEventActorSkillMessages,
   collectFreshSkillPrimeNames,
   isSkillPrimeMessage,
@@ -191,6 +192,7 @@ const {
   createInitialModelBoundAdmissionCallback,
   hasModelBoundContentProtection,
   assertResumeRuntimeContentAllowed,
+  getResumeCheckpointMessages,
   collectReachableAgents,
   isStatefulCodeEnvironmentToolName,
   stampMcpServerIdentities,
@@ -4963,8 +4965,12 @@ class AgentClient extends BaseClient {
 
       /** A custom OpenAI-compatible server caches by prefix: a single agent's dynamic system
        *  tail moves before the latest user message, so a changed memory or file list does not
-       *  make the server re-read the whole history. */
-      if (!this.agentConfigs || this.agentConfigs.size === 0) {
+       *  make the server re-read the whole history. An event-actor turn keeps it in the system
+       *  message: a warm continuation sends only its new event, so a moved tail would be lost. */
+      if (
+        (!this.agentConfigs || this.agentConfigs.size === 0) &&
+        this.eventActorInvocationId == null
+      ) {
         ({ messages: initialMessages, indexTokenCountMap } = moveDynamicInstructionsToMessages({
           agent: this.options.agent,
           messages: initialMessages,
@@ -5724,6 +5730,19 @@ class AgentClient extends BaseClient {
             });
           }),
       );
+      /** The paused run may have moved the dynamic tail into its messages, which the
+       *  checkpoint replays: it must not come back in the system message. */
+      if (!this.agentConfigs || this.agentConfigs.size === 0) {
+        releaseDynamicInstructionsHeldInMessages({
+          agent: this.options.agent,
+          messages: await getResumeCheckpointMessages(
+            appConfig,
+            this.conversationId,
+            this.checkpointNamespace ?? '',
+            { getAgentCheckpointer },
+          ),
+        });
+      }
       const wrappedResumeLazyDescriptors = new WeakSet();
       const validatedResumeAgents = new WeakSet(agents.filter((agent) => agent != null));
       const wrapResumeLazyAttachmentValidation = (configs) => {

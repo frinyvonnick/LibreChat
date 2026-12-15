@@ -365,7 +365,7 @@ function getResumeCheckpointContent(messages: readonly ResumeCheckpointMessage[]
   return { submittedMessages, skills };
 }
 
-async function getResumeCheckpointMessages(
+export async function getResumeCheckpointMessages(
   appConfig: ResumeProtectionConfig | undefined,
   conversationId: string,
   checkpointNamespace: string,

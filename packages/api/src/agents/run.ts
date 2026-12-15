@@ -485,6 +485,8 @@ type RunAgent = Omit<Agent, 'tools'> & {
   imageDetail?: ImageDetail;
   toolContextMap?: Record<string, unknown>;
   dynamicToolContextMap?: Record<string, unknown>;
+  /** Dynamic tail moved into the messages by `moveDynamicInstructionsToMessages` (tail.ts). */
+  relocatedDynamicInstructions?: string;
   toolRegistry?: LCToolRegistry;
   /** Serializable tool definitions for event-driven execution */
   toolDefinitions?: LCTool[];
@@ -2094,6 +2096,10 @@ function buildSubagentConfigs(
       stripBackgroundFromToolRegistry(agentInput.toolRegistry, agent.backgroundToolNames),
       agent.intentToolNames,
     );
+    /** A dynamic tail moved into the parent's messages (tail.ts) would not reach the child,
+     *  which does not inherit those messages: it goes back to the child's instructions. */
+    const relocatedTail = agent.relocatedDynamicInstructions;
+    const selfInstructions = relocatedTail ? { additional_instructions: relocatedTail } : {};
     configs.push({
       self: true,
       type: SELF_SUBAGENT_TYPE,
@@ -2101,10 +2107,14 @@ function buildSubagentConfigs(
       description: `Spawn ${selfName} in an isolated context to handle a focused subtask. Verbose tool output stays in the child's context; only a summary returns.`,
       /** Self-spawn reuses the parent's config, so mirror the parent's recursion limit. */
       maxTurns: resolveSubagentMaxTurns(agentsEConfig, agent),
+      ...(relocatedTail && !hasBackground && !hasInjectedIntent
+        ? { agentInputs: { ...agentInput, ...selfInstructions } }
+        : {}),
       ...(hasBackground || hasInjectedIntent
         ? {
             agentInputs: {
               ...agentInput,
+              ...selfInstructions,
               toolDefinitions: shareDeferredDefinitions(
                 stripIntentFromToolDefinitions(
                   stripBackgroundFromToolDefinitions(

@@ -30,11 +30,17 @@ export function frameDynamicInstructions({
   return wrapSystemContext(instructions);
 }
 
+/** `additional_kwargs.source` of the message that carries a moved dynamic tail. */
+export const DYNAMIC_CONTEXT_SOURCE = 'dynamic_context';
+
 type DynamicTailAgent = {
   provider?: string | null;
   endpoint?: string | null;
   additional_instructions?: string | null;
   dynamicToolContextMap?: Record<string, unknown>;
+  /** The tail once moved into the messages: a self subagent, which does not inherit the
+   *  parent's messages, gets it back from here. */
+  relocatedDynamicInstructions?: string;
 };
 
 /** Same join as `createRun` uses to build the dynamic system tail. */
@@ -44,6 +50,12 @@ function joinDynamicTail(agent: DynamicTailAgent): string {
     .join('\n')
     .trim();
   return [dynamicToolInstructions, agent.additional_instructions ?? ''].join('\n').trim();
+}
+
+function relocateDynamicTail(agent: DynamicTailAgent, tail: string): void {
+  agent.additional_instructions = undefined;
+  agent.dynamicToolContextMap = {};
+  agent.relocatedDynamicInstructions = tail;
 }
 
 function isOrdinaryHumanMessage(message: BaseMessage): boolean {
@@ -66,7 +78,8 @@ function isOrdinaryHumanMessage(message: BaseMessage): boolean {
  * message, as the SDK does for Anthropic and OpenRouter prompt caches, only the last turn is
  * re-read.
  *
- * Mutates `agent`: its dynamic tail fields are emptied once moved. Returns new arrays.
+ * Mutates `agent`: its dynamic tail fields are emptied once moved, and the tail is kept in
+ * `relocatedDynamicInstructions`. Returns new arrays.
  */
 export function moveDynamicInstructionsToMessages({
   agent,
@@ -99,7 +112,7 @@ export function moveDynamicInstructionsToMessages({
 
   const contextMessage = new HumanMessage({
     content: wrapSystemContext(tail),
-    additional_kwargs: { isMeta: true, source: 'dynamic_context' },
+    additional_kwargs: { isMeta: true, source: DYNAMIC_CONTEXT_SOURCE },
   });
   let shifted: Record<number, number> | undefined;
   if (indexTokenCountMap) {
@@ -110,11 +123,37 @@ export function moveDynamicInstructionsToMessages({
     }
     shifted[insertion] = tokenCounter(contextMessage);
   }
-  agent.additional_instructions = undefined;
-  agent.dynamicToolContextMap = {};
+  relocateDynamicTail(agent, tail);
   return {
     messages: [...messages.slice(0, insertion), contextMessage, ...messages.slice(insertion)],
     indexTokenCountMap: shifted,
     moved: true,
   };
+}
+
+/**
+ * A run resumed from a checkpoint replays the messages of the paused run, moved tail included.
+ * Rebuilt in the system message too, the tail would be sent twice and the system message would
+ * differ from the requests before the pause, so the server would re-read the whole history.
+ *
+ * Mutates `agent` as `moveDynamicInstructionsToMessages` does when the messages hold the tail.
+ */
+export function releaseDynamicInstructionsHeldInMessages({
+  agent,
+  messages,
+}: {
+  agent: DynamicTailAgent;
+  /** Checkpoint messages: message instances or their stored form. */
+  messages: readonly unknown[];
+}): boolean {
+  const held = messages.some(
+    (message) =>
+      (message as { additional_kwargs?: { source?: unknown } } | null)?.additional_kwargs
+        ?.source === DYNAMIC_CONTEXT_SOURCE,
+  );
+  if (!held) {
+    return false;
+  }
+  relocateDynamicTail(agent, joinDynamicTail(agent));
+  return true;
 }
