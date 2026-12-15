@@ -24,6 +24,7 @@ const MCP_SERVER_NAME = 'canvas-drop';
 const GET_CANVAS_TOOL_ID = `get_canvas_mcp_${MCP_SERVER_NAME}`;
 const MCP_SERVER_TOOL_ID = `sys__server__sys_mcp_${MCP_SERVER_NAME}`;
 const PAGE_ID = 'suivi-essai';
+const PAGE_URL = 'https://suivi-essai.yvonnickfrin.page/';
 const CARD_SELECTOR = `[data-artifact-trigger="canvas-page-${PAGE_ID}"]`;
 
 type MCPToolsResponse = {
@@ -77,6 +78,11 @@ test.describe('canvas-drop page card under get_canvas', () => {
       await waitForGetCanvasTool(page, token);
       agentId = await selectCanvasAgent(page, token);
 
+      // The open panel asks the server for the embed link of the page it shows.
+      const embedLink = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' && request.url().endsWith('/api/canvas-drop/embed-link'),
+      );
       const response = await sendMessage(page, `E2E_CANVAS_GET:${PAGE_ID}`);
       expect(response.ok()).toBeTruthy();
       const messages = messagesView(page);
@@ -88,6 +94,12 @@ test.describe('canvas-drop page card under get_canvas', () => {
       await expect(card).toHaveCount(1);
       await expect(card).toContainText(PAGE_ID);
       await expect(card).toHaveAttribute('aria-expanded', 'true');
+      // The panel shows suivi-essai: it loads that page and its tab link points at that page.
+      expect((await embedLink).postDataJSON()).toEqual({ canvasId: PAGE_ID });
+      const panelTabLink = page
+        .getByRole('link', { name: 'Open in a tab', exact: true })
+        .and(page.locator(`[href="${PAGE_URL}"]`));
+      await expect(panelTabLink).toBeVisible();
 
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
       await page.reload();
