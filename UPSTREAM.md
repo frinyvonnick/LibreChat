@@ -96,6 +96,9 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `329a828c3` test(snotra): unit-test skill writing for a saved agent
 - `75eff4c4c` test(snotra): check that the panel shows the page of get_canvas
 - `cc63601fd` fix(snotra): refuse a rebased snotra push and a base off the pushed branch
+- `aee363090` fix(snotra): keep a sharing subagent's stateful route on non-code tools
+- `699fc9c56` feat(snotra): let a self copy read what its sister copy published
+- `8a5bf3641` fix(snotra): give a self copy the run-file tools of a shared run
 
 ## 3. QA
 
@@ -604,6 +607,42 @@ Commit : `eef2fe3af`, `8b8eb44dc` — Test : [`packages/api/src/files/documents/
 - Alors le fichier enregistré reste identique, octet pour octet
 
 Commit : `eef2fe3af` — Test : [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads a formula and a typed number, refuses unknown and foreign files, writes nothing »)
+
+### Fonctionnalité : la boucle d'un agent passe un fichier d'une copie à l'autre
+
+#### Scénario : la copie de production publie son fichier
+
+- Étant donné un agent qui partage ses fichiers et se lance lui-même (`allowSelf`, `shareFiles`)
+- Quand sa copie écrit un classeur, appelle `list_run_files` puis `publish_artifact`
+- Alors le fichier est publié dans le run ; la copie ne reçoit pas « Tool list_run_files not found »
+
+Commit : `8a5bf3641` — Test : [`packages/api/src/agents/files/runtime.spec.ts`](packages/api/src/agents/files/runtime.spec.ts) (« gives a self copy the run-file tools, and only them, once the SDK builds its inputs ») ; [`e2e/specs/mock/run-file-copies.spec.ts`](e2e/specs/mock/run-file-copies.spec.ts) (« a production copy publishes, its sister reads the file, a named sibling cannot »)
+
+#### Scénario : la copie ne reçoit que les outils du partage
+
+- Étant donné le même agent, avec `ask_user_question` parmi ses outils
+- Quand il lance une copie
+- Alors la copie reçoit `list_run_files`, `publish_artifact` et `read_run_file`, sans `ask_user_question`, et ne peut pas lancer de copie
+
+Commit : `8a5bf3641` — Test : [`packages/api/src/agents/files/runtime.spec.ts`](packages/api/src/agents/files/runtime.spec.ts) (« gives a self copy the run-file tools, and only them, once the SDK builds its inputs »)
+
+#### Scénario : la copie de relecture lit le fichier de sa sœur
+
+- Étant donné un classeur publié par la copie de production
+- Quand une autre copie du même agent, lancée par le même parent, le lit par `read_run_file`
+- Alors elle reçoit ses cases (`B14` : `=SUM(B2:B13)`, 780) ; un autre agent nommé lancé par le même parent reçoit « File not found. »
+
+Commit : `699fc9c56`, `8a5bf3641` — Test : [`packages/api/src/agents/files/manifest.spec.ts`](packages/api/src/agents/files/manifest.spec.ts) (« lets a self copy read what its sister copy published, and nobody else ») ; [`e2e/specs/mock/run-file-copies.spec.ts`](e2e/specs/mock/run-file-copies.spec.ts) (« a production copy publishes, its sister reads the file, a named sibling cannot »)
+
+### Fonctionnalité : un sous-agent avec état garde sa route d'exécution
+
+#### Scénario : un outil sans code chez un sous-agent avec état
+
+- Étant donné un sous-agent avec état (`stateful_code_sessions`) d'un run qui partage ses fichiers
+- Quand il appelle `file_search` ou un outil MCP
+- Alors l'appel passe, sans « The shared-file execution environment changed during this run. »
+
+Commit : `aee363090` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« keeps the shared stateful route of a file-sharing subagent when it calls %s »)
 
 ### Fonctionnalité : une image d'outil MCP arrive au modèle du boîtier comme une image
 
