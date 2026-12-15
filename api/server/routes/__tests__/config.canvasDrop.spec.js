@@ -57,6 +57,19 @@ describe('GET /api/config canvas-drop page host', () => {
     expect(response.body.canvasDropPageBaseHost).toBe('cd.localhost');
   });
 
+  it('serves no host to a person who is not signed in', async () => {
+    mockGetAppConfig.mockResolvedValue({
+      mcpConfig: { 'canvas-drop': { type: 'streamable-http', url: 'https://cd.localhost/mcp' } },
+    });
+    const app = express();
+    app.use('/api/config', configRoute);
+
+    const response = await request(app).get('/api/config');
+
+    expect(response.status).toBe(200);
+    expect(response.body).not.toHaveProperty('canvasDropPageBaseHost');
+  });
+
   it.each([
     ['no canvas-drop server', { mcpConfig: { other: { url: 'https://other.example/mcp' } } }],
     ['no MCP config', {}],

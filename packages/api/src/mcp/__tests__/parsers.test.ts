@@ -5,6 +5,7 @@ import {
   formatToolContent,
   isRenderableUiResource,
   resolveToolContentProvider,
+  isRecognizedToolContentProvider,
   selectResolvedAppResource,
   DEFAULT_MCP_IMAGE_DATA_MAX_BYTES,
 } from '../parsers';
@@ -2133,6 +2134,11 @@ describe('resolveToolContentProvider', () => {
     expect(resolveToolContentProvider('anthropic', custom)).toBe('anthropic');
     expect(resolveToolContentProvider('assistants', custom)).toBe('assistants');
     expect(resolveToolContentProvider('essai', undefined)).toBe('essai');
+  });
+
+  it('tells a recognized provider from a custom endpoint name', () => {
+    expect(isRecognizedToolContentProvider('openai')).toBe(true);
+    expect(isRecognizedToolContentProvider('qwen4-35b-a3b')).toBe(false);
   });
 
   it('sends the capture of a custom endpoint as an image, not as text', () => {

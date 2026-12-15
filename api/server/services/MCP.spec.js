@@ -1732,6 +1732,48 @@ describe('User parameter passing tests', () => {
       },
     );
 
+    it('reads no app config for a recognized provider, even when that read fails (fork snotra)', async () => {
+      const mockUser = { id: 'recognized-provider-user', role: 'USER' };
+      const mockRes = { write: jest.fn(), flush: jest.fn() };
+      const callTool = jest.fn().mockResolvedValue(['ordinary output', undefined]);
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      mockGetMCPManager.mockReturnValue({ callTool });
+
+      const mcpTool = await createMCPTool({
+        res: mockRes,
+        user: mockUser,
+        config: { url: 'https://custom.example.com/mcp' },
+        toolKey: `test-tool${D}test-server`,
+        provider: 'openAI',
+        userMCPAuthMap: {},
+        availableTools: {
+          [`test-tool${D}test-server`]: {
+            function: {
+              description: 'Cached tool',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        },
+      });
+      mockGetAppConfig.mockClear();
+      mockGetAppConfig.mockRejectedValue(new Error('config store down'));
+
+      await mcpTool.invoke(
+        {},
+        {
+          configurable: { user: mockUser },
+          metadata: { thread_id: 'thread-1', run_id: 'run-1' },
+          toolCall: {},
+        },
+      );
+
+      expect(mockGetAppConfig).not.toHaveBeenCalled();
+      expect(callTool).toHaveBeenCalledWith(expect.objectContaining({ provider: 'openai' }));
+    });
+
     it('preserves a completed tool result when optional App enrichment observes cancellation', async () => {
       const mockUser = { id: 'completed-result-user', role: 'USER' };
       const mockRes = { write: jest.fn(), flush: jest.fn() };

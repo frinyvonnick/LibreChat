@@ -60,6 +60,7 @@ const {
   bindScheduledMCPInvocation,
   ScheduledMCPPolicyError,
   resolveToolContentProvider,
+  isRecognizedToolContentProvider,
 } = require('@librechat/api');
 const {
   Time,
@@ -1307,15 +1308,6 @@ function createToolInstance({
         serverConfig: capturedServerConfig,
       });
       const requestedProvider = (config?.metadata?.provider || capturedProvider)?.toLowerCase();
-      /** Fork (snotra): a custom endpoint takes the path of the provider that serves it, so
-       *  an MCP image reaches the model as an image and never as base64 in the tool text. */
-      const provider =
-        requestedProvider == null
-          ? requestedProvider
-          : resolveToolContentProvider(
-              requestedProvider,
-              (await getAppConfigForUser(userId, effectiveUser))?.endpoints?.custom,
-            );
       const canUseMCP = mcpPermissionContext
         ? await mcpPermissionContext.canUseServers(permissionUser)
         : await userCanUseMCPServers(permissionUser);
@@ -1326,6 +1318,16 @@ function createToolInstance({
           capturedServerConfig,
         );
       }
+      /** Fork (snotra): a custom endpoint takes the path of the provider that serves it, so
+       *  an MCP image reaches the model as an image and never as base64 in the tool text. The
+       *  config is read only for a name no provider list knows. */
+      const provider =
+        requestedProvider == null || isRecognizedToolContentProvider(requestedProvider)
+          ? requestedProvider
+          : resolveToolContentProvider(
+              requestedProvider,
+              (await getAppConfigForUser(userId, effectiveUser))?.endpoints?.custom,
+            );
       const flowsCache = getLogStores(CacheKeys.FLOWS);
       const flowManager = getFlowStateManager(flowsCache);
       const derivedSignal = config?.signal ? AbortSignal.any([config.signal]) : undefined;

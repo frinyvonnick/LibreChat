@@ -111,6 +111,11 @@ const RECOGNIZED_PROVIDERS = new Set([
   'bedrock',
 ]);
 
+/** Fork (snotra): whether `formatToolContent` knows this provider, so no config is needed. */
+export function isRecognizedToolContentProvider(provider: string): boolean {
+  return RECOGNIZED_PROVIDERS.has(provider);
+}
+
 /**
  * Fork (snotra): the provider whose path a tool result takes. A custom endpoint reaches this
  * function under its own name, which no provider list knows, so its images were copied into the
@@ -122,7 +127,7 @@ export function resolveToolContentProvider(
   provider: string,
   customEndpoints: Array<{ name?: string; provider?: string }> | undefined,
 ): string {
-  if (RECOGNIZED_PROVIDERS.has(provider)) {
+  if (isRecognizedToolContentProvider(provider)) {
     return provider;
   }
   const name = provider.toLowerCase();
