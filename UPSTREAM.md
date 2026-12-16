@@ -102,6 +102,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `8382e84d0` test(snotra): hold every condition of the sister-copy read
 - `2baa7856d` docs(snotra): state the cost of the stateful-route fix in its comment
 - `e6043aef5` fix(snotra): stop the image workflow when the registry cannot be read
+- `34c32c16b` fix(snotra): read only a clear absence from the registry and test the tag refusal
 
 ## 3. QA
 
@@ -158,15 +159,15 @@ Commit : `6f73421bb` — Test : aucun (seule preuve : l'exécution sur GitHub ; 
 - Quand le workflow tourne à nouveau
 - Alors il échoue avant de construire, et l'étiquette reste celle d'avant
 
-Commit : `6f73421bb` — Test : aucun
+Commit : `6f73421bb` — Test : [`.github/workflows/tests/refuse-existing-tag.sh`](.github/workflows/tests/refuse-existing-tag.sh) (« the tag exists »)
 
 #### Scénario : une erreur de lecture du registre arrête le workflow
 
-- Étant donné un registre qui ne répond pas clairement « étiquette absente » (erreur réseau, erreur 5xx, ou accès refusé alors que l'API GitHub ne répond pas 404 pour le paquet)
+- Étant donné un registre qui ne répond pas clairement « étiquette absente » (erreur réseau, erreur 5xx, accès refusé alors que l'API GitHub ne répond pas 404 pour le paquet, ou `docker` ou `gh` absent)
 - Quand le workflow tourne
 - Alors il échoue avant de construire, et aucune étiquette n'est écrite
 
-Commit : `e6043aef5` — Test : aucun (seule preuve : la simulation de l'étape avec de faux `docker` et `gh`, du 16/12/2026, hors du dépôt)
+Commit : `e6043aef5`, `34c32c16b` — Test : [`.github/workflows/tests/refuse-existing-tag.sh`](.github/workflows/tests/refuse-existing-tag.sh) (« docker is absent » ; « another thing is not found » ; « 403 then API 200 » ; « 403 and gh is absent » ; « 403 only inside the tag, on a 500 » ; « a second output line reads as a workflow command » ; « network error »), qui joue l'étape lue dans le workflow avec de faux `docker` et `gh`
 
 ### Fonctionnalité : le serveur donne un lien d'intégration pour une page canvas-drop
 
