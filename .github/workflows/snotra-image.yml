@@ -71,13 +71,35 @@ jobs:
           printf 'BUILD_DATE=%s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
 
       # A tag is never rewritten: a second run on the same commit stops here.
+      # Only a clear "absent" answer lets the build go on: a network error, a 5xx or a
+      # refused access stop the run, so an unreadable registry never rewrites a tag.
+      # A 403 or denied answer is what GHCR gives for a package that does not exist yet;
+      # the GitHub API then tells it apart from a real refusal by answering 404.
       - name: Refuse an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if docker buildx imagetools inspect "${GHCR_IMAGE}:${IMAGE_TAG}" > /dev/null 2>&1; then
+          if inspect_output=$(docker buildx imagetools inspect "${GHCR_IMAGE}:${IMAGE_TAG}" 2>&1); then
             echo "::error::${GHCR_IMAGE}:${IMAGE_TAG} already exists; tags are never rewritten."
             exit 1
           fi
+          if grep -qiE 'not found|manifest unknown|name unknown' <<< "$inspect_output"; then
+            echo "${GHCR_IMAGE}:${IMAGE_TAG} does not exist yet."
+            exit 0
+          fi
+          if ! grep -qiE '403|denied' <<< "$inspect_output"; then
+            echo "::error::Could not tell whether ${GHCR_IMAGE}:${IMAGE_TAG} exists: ${inspect_output}"
+            exit 1
+          fi
+          package_path="/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${GHCR_IMAGE##*/}"
+          api_output=$(gh api --include "$package_path" 2>&1 || true)
+          api_status=$(sed -n '1s|^HTTP/[0-9.]* \([0-9][0-9]*\).*|\1|p' <<< "$api_output")
+          if [[ "$api_status" != "404" ]]; then
+            echo "::error::The registry refused access and the GitHub API answered ${api_status:-no status} for ${package_path}: ${inspect_output}"
+            exit 1
+          fi
+          echo "${GHCR_IMAGE} has no package yet (GitHub API: 404); its first tag is ${IMAGE_TAG}."
 
       - name: Build and push
         id: build
