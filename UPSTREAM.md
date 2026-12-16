@@ -101,6 +101,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `8a5bf3641` fix(snotra): give a self copy the run-file tools of a shared run
 - `8382e84d0` test(snotra): hold every condition of the sister-copy read
 - `2baa7856d` docs(snotra): state the cost of the stateful-route fix in its comment
+- `e6043aef5` fix(snotra): stop the image workflow when the registry cannot be read
 
 ## 3. QA
 
@@ -158,6 +159,14 @@ Commit : `6f73421bb` — Test : aucun (seule preuve : l'exécution sur GitHub ; 
 - Alors il échoue avant de construire, et l'étiquette reste celle d'avant
 
 Commit : `6f73421bb` — Test : aucun
+
+#### Scénario : une erreur de lecture du registre arrête le workflow
+
+- Étant donné un registre qui ne répond pas clairement « étiquette absente » (erreur réseau, erreur 5xx, ou accès refusé alors que l'API GitHub ne répond pas 404 pour le paquet)
+- Quand le workflow tourne
+- Alors il échoue avant de construire, et aucune étiquette n'est écrite
+
+Commit : `e6043aef5` — Test : aucun (seule preuve : la simulation de l'étape avec de faux `docker` et `gh`, du 16/12/2026, hors du dépôt)
 
 ### Fonctionnalité : le serveur donne un lien d'intégration pour une page canvas-drop
 
