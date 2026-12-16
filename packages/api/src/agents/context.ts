@@ -5,6 +5,7 @@ import type { LCTool } from '@librechat/agents';
 import type { Logger } from 'winston';
 import type { MCPLookupUser, ParsedServerConfig } from '~/mcp/types';
 import type { MCPManager } from '~/mcp/MCPManager';
+import { getMCPSignInRunner } from '~/mcp/signin';
 
 /**
  * Agent type with optional tools array that can contain DynamicStructuredTool or string.
@@ -42,7 +43,8 @@ export function extractMCPServers(agent: AgentWithTools): string[] {
   /** Check tool definitions (event-driven mode) */
   if (agent?.toolDefinitions?.length) {
     for (const toolDef of agent.toolDefinitions) {
-      if (toolDef.name?.includes(Constants.mcp_delimiter)) {
+      /** A sign-in tool stands for a server none of whose tools are here to give guidance on. */
+      if (toolDef.name?.includes(Constants.mcp_delimiter) && !getMCPSignInRunner(toolDef)) {
         const serverName = toolDef.serverName ?? toolDef.name.split(Constants.mcp_delimiter).pop();
         if (serverName) {
           mcpServers.add(serverName);

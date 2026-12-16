@@ -30,6 +30,7 @@ export { resolveToolContentProvider, isRecognizedToolContentProvider } from './m
 export * from './mcp/connection';
 export * from './mcp/toolsChanged';
 export * from './mcp/defer';
+export * from './mcp/signin';
 export * from './mcp/oauth';
 export * from './mcp/auth';
 export * from './mcp/zod';

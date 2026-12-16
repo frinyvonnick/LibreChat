@@ -160,6 +160,7 @@ import { explainWorkspacePathRejection } from '~/code/paths';
 import { createSkillContentDigest } from './compatibility';
 import { isMissingSandboxPathError } from '~/files/code';
 import { observeToolExecution } from '~/telemetry/tools';
+import type { MCPSignInRunner } from '~/mcp/signin';
 import { applyHostTextEdits } from './files/processing';
 import { deleteSkillWithRetry } from '~/skills/cleanup';
 import { resolveDownloadPath } from '~/storage/path';
@@ -319,6 +320,8 @@ export interface ToolExecuteOptions {
     loadedTools: StructuredToolInterface[];
     /** Additional configurable properties to merge (e.g., userMCPAuthMap) */
     configurable?: Record<string, unknown>;
+    /** The batch's MCP sign-in tools, which the host runs itself instead of loading. */
+    mcpSignIns?: ReadonlyMap<string, MCPSignInRunner>;
   }>;
   /** Trusted detached-subagent task scope for polling and parent controls. */
   subagentTasks?: SubagentTaskConfig;
@@ -5815,7 +5818,11 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
               ? await provisionFiles(toolNames, agentId, runSignal, executionContext)
               : undefined;
 
-            const { loadedTools, configurable: toolConfigurable } = await loadTools(
+            const {
+              loadedTools,
+              mcpSignIns,
+              configurable: toolConfigurable,
+            } = await loadTools(
               toolNames,
               agentId,
               sourceConfigurable,
@@ -7379,6 +7386,27 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                     !(tc.args as { path: string }).path.startsWith(SKILL_FILE_PREFIX);
                   if (runSignal?.reason instanceof SteerToolInterrupt) {
                     return interruptedToolResult(tc.id);
+                  }
+                  const signIn = mcpSignIns?.get(tc.name);
+                  if (signIn) {
+                    try {
+                      const { content } = await observeToolExecution(
+                        toolTelemetryIdentity(tc, 'foreground'),
+                        () =>
+                          signIn.run({
+                            toolCallId: tc.id,
+                            stepId: tc.stepId,
+                            runId: eventRunId,
+                            signal: runSignal,
+                          }),
+                      );
+                      return { toolCallId: tc.id, status: 'success', content };
+                    } catch {
+                      /** It only rejects when the run was stopped while the user was asked. */
+                      return runSignal?.reason instanceof SteerToolInterrupt
+                        ? interruptedToolResult(tc.id)
+                        : errorResult(tc, 'The sign-in was stopped.');
+                    }
                   }
                   let sandboxReadSucceeded = false;
                   if (

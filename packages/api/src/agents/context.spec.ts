@@ -11,6 +11,7 @@ import {
   buildAgentAdditionalInstructions,
   applyContextToAgent,
 } from './context';
+import { registerMCPSignInTools, unattendedMCPSignIns } from '~/mcp/signin';
 
 // Test schema for DynamicStructuredTool
 const testSchema = z.object({});
@@ -25,6 +26,15 @@ describe('Agent Context Utilities', () => {
     it('should return empty array when agent tools array is empty', () => {
       const agent = { id: 'test-agent', tools: [] };
       expect(extractMCPServers(agent)).toEqual([]);
+    });
+
+    it('gives no guidance for a server that only has a sign-in tool', () => {
+      const { toolDefinitions } = registerMCPSignInTools({
+        signIns: unattendedMCPSignIns(['server1']),
+        toolDefinitions: [{ name: `read${Constants.mcp_delimiter}server2` }],
+        toolRegistry: undefined,
+      });
+      expect(extractMCPServers({ id: 'test-agent', toolDefinitions })).toEqual(['server2']);
     });
 
     it('should extract unique MCP server names from tools', () => {
