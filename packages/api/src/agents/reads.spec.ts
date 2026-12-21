@@ -244,6 +244,22 @@ describe('Agent Management read handlers', () => {
     );
   });
 
+  it('lists and retrieves only in the tenantless partition for a user without tenant', async () => {
+    const deps = makeDeps();
+    const tenantless = { ...user, tenantId: undefined } as IUser;
+    const handlers = createAgentManagementReadHandlers(deps);
+
+    await handlers.list(makeRequest({ user: tenantless, query: { limit: '10' } }), makeResponse());
+    const response = makeResponse();
+    await handlers.get(makeRequest({ user: tenantless, params: { id: 'agent-one' } }), response);
+
+    expect(deps.getAgentManagementListByAccess).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: null }),
+    );
+    expect(deps.getAgentWithVersionCount).toHaveBeenCalledWith({ id: 'agent-one', tenantId: null });
+    expect(response.status).toHaveBeenCalledWith(200);
+  });
+
   it('rejects malformed cursors before ACL or persistence work', async () => {
     const deps = makeDeps();
     const response = makeResponse();

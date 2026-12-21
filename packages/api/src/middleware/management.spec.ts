@@ -365,6 +365,63 @@ describe('createAgentManagementAuth', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('refuses a tenant-bound client whose User has no tenant', async () => {
+    const deps = createDeps({
+      findUser: jest.fn().mockResolvedValue(createUser({ tenantId: undefined })),
+    });
+    const res = createResponse();
+    const next = jest.fn();
+
+    await runMiddleware(deps, createRequest(), res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  describe('a client bound without tenant', () => {
+    function createTenantlessConfig(): AppConfig {
+      const config = createConfig();
+      const binding = config.endpoints?.agents?.managementApi?.auth?.clients[0];
+      if (binding) delete binding.tenantId;
+      return config;
+    }
+
+    it('resolves a User without tenant and runs without tenant context', async () => {
+      let downstreamTenant: string | undefined = 'unset';
+      const deps = createDeps({
+        getAppConfig: jest.fn().mockResolvedValue(createTenantlessConfig()),
+        findUser: jest.fn().mockResolvedValue(createUser({ tenantId: undefined })),
+      });
+      const req = createRequest();
+      const res = createResponse();
+      const next = jest.fn(() => {
+        downstreamTenant = getTenantId();
+      });
+
+      await runMiddleware(deps, req, res, next);
+
+      expect(deps.findUser).toHaveBeenCalledWith({ _id: USER_ID, tenantId: null });
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(downstreamTenant).toBeUndefined();
+      expect(req.user).toMatchObject({ id: USER_ID, role: 'USER' });
+      expect((req as Request & { user?: IUser }).user?.tenantId).toBeUndefined();
+    });
+
+    it('never reaches a User who has a tenant', async () => {
+      const deps = createDeps({
+        getAppConfig: jest.fn().mockResolvedValue(createTenantlessConfig()),
+        findUser: jest.fn().mockResolvedValue(createUser()),
+      });
+      const res = createResponse();
+      const next = jest.fn();
+
+      await runMiddleware(deps, createRequest(), res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
   it('returns the established deletion-fence response for an inactive User', async () => {
     const deps = createDeps({ isPrincipalActive: jest.fn().mockResolvedValue(false) });
     const res = createResponse();

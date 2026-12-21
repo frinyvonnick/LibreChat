@@ -1174,7 +1174,10 @@ const managementClientBindingSchema = z
       .min(1)
       .max(128)
       .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, 'must be a valid tenant id')
-      .refine((tenantId) => tenantId !== '__SYSTEM__', 'system tenant is not allowed'),
+      .refine((tenantId) => tenantId !== '__SYSTEM__', 'system tenant is not allowed')
+      /** Snotra: omitted on a single-organization deployment, whose users have no tenant. The
+       * client then binds only a tenantless user and works only in the tenantless partition. */
+      .optional(),
     enabled: z.boolean().default(true),
   })
   .strict();

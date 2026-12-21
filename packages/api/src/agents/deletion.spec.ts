@@ -111,12 +111,29 @@ describe('Agent Management delete handler', () => {
     expect(deps.deleteAgent).not.toHaveBeenCalled();
   });
 
-  it('fails closed without a tenant-bound authenticated user', async () => {
+  it('looks up and deletes only in the tenantless partition for a user without tenant', async () => {
     const deps = makeDeps();
     const response = makeResponse();
 
     await createAgentManagementDeleteHandler(deps)(
       makeRequest({ user: { ...user, tenantId: undefined } as IUser }),
+      response,
+    );
+
+    expect(deps.getAgentWithVersionCount).toHaveBeenCalledWith({
+      id: existingAgent.id,
+      tenantId: null,
+    });
+    expect(deps.deleteAgent).toHaveBeenCalledWith({ id: existingAgent.id, tenantId: null });
+    expect(response.status).toHaveBeenCalledWith(200);
+  });
+
+  it('fails closed without an authenticated user', async () => {
+    const deps = makeDeps();
+    const response = makeResponse();
+
+    await createAgentManagementDeleteHandler(deps)(
+      makeRequest({ user: undefined as unknown as IUser }),
       response,
     );
 
