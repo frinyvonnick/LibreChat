@@ -105,6 +105,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `34c32c16b` fix(snotra): read only a clear absence from the registry and test the tag refusal
 - `1e6455168` fix(snotra): keep the memory introduction in the system message when the read fails
 - `0e16c5591` fix(snotra): name the invalid request field in the workspace refusal
+- `45eec1dd3` feat(snotra): copy chat attachments under .snotra/attachments/<conversation>
 
 ## 3. QA
 
@@ -722,6 +723,28 @@ Commit : `0e16c5591` — Test : [`packages/api/src/code/workspace.spec.ts`](pack
 - Alors le message reste « Workspace tool request invalid », sans détail
 
 Commit : `0e16c5591` — Test : [`packages/api/src/code/workspace.spec.ts`](packages/api/src/code/workspace.spec.ts) (« keeps the generic message for an invalid host setting outside the request fields »)
+
+### Fonctionnalité : une pièce jointe arrive sur le PC dans le dossier de sa conversation
+
+Le chemin suit la spec du dépôt Snotra,
+[`docs/reference/spec-pieces-jointes-code-machine.md`](https://github.com/frinyvonnick/Snotra/blob/dev/docs/reference/spec-pieces-jointes-code-machine.md) ;
+la machine refuse tout import hors de `.snotra/attachments/`.
+
+#### Scénario : un fichier joint à une conversation de l'agent Coder
+
+- Étant donné une conversation sur un environnement de code attaché (le PC) et un fichier joint
+- Quand le tour démarre
+- Alors le fichier est copié sous `.snotra/attachments/<conversation>/<nom>`, le dossier porte un `.gitignore` `*`, et le modèle reçoit ce chemin
+
+Commit : `45eec1dd3` — Test : [`packages/api/src/code/attachments.spec.ts`](packages/api/src/code/attachments.spec.ts) (« copies chat files into .snotra/attachments/<conversation> and lists their workspace paths »)
+
+#### Scénario : une conversation sans identifiant utilisable
+
+- Étant donné une conversation nouvelle, ou un identifiant qui n'est pas un seul segment portable (`../elsewhere`, `nul`)
+- Quand le tour copie la pièce jointe
+- Alors elle va à la racine de `.snotra/attachments/`, jamais ailleurs
+
+Commit : `45eec1dd3` — Test : [`packages/api/src/code/attachments.spec.ts`](packages/api/src/code/attachments.spec.ts) (« copies at the folder root when the conversation is new or its id is not a safe segment » ; « copies at the folder root when the conversation id is a reserved Windows device name »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
