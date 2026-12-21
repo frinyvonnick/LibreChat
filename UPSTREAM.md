@@ -103,6 +103,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `2baa7856d` docs(snotra): state the cost of the stateful-route fix in its comment
 - `e6043aef5` fix(snotra): stop the image workflow when the registry cannot be read
 - `34c32c16b` fix(snotra): read only a clear absence from the registry and test the tag refusal
+- `1e6455168` fix(snotra): keep the memory introduction in the system message when the read fails
 
 ## 3. QA
 
@@ -511,6 +512,15 @@ Commit : `5a4dbf940` — Test : [`packages/api/src/agents/__tests__/run-dynamicT
 - Alors la queue n'y figure pas
 
 Commit : `a50a9a6f3` — Test : [`packages/api/src/stream/__tests__/terminalProjection.spec.ts`](packages/api/src/stream/__tests__/terminalProjection.spec.ts) (« excludes the stored dynamic context, which only serves the next model request ») ; [`packages/api/src/utils/message.spec.ts`](packages/api/src/utils/message.spec.ts) (« keeps the stored dynamic context private without modifying persisted metadata ») ; [`packages/data-schemas/src/methods/message.spec.ts`](packages/data-schemas/src/methods/message.spec.ts) (« strips server-internal fields and dead SERP verticals, keeping rendered data »)
+
+#### Scénario : l'échec de lecture ne fait pas sauter l'introduction mémoire
+
+- Étant donné un agent avec mémoire, sur un endpoint custom
+- Quand la lecture des souvenirs échoue sur une requête
+- Alors le message système porte la même introduction mémoire que sur une requête réussie ;
+  l'échec reste journalisé et l'extraction mémoire reste sautée
+
+Commit : `1e6455168` — Test : [`packages/api/src/agents/memory.spec.ts`](packages/api/src/agents/memory.spec.ts) (« falls back to the memory introduction when the store read rejects » ; « announces persistent memory when a real database read is marked as failed »)
 
 #### Scénario : les tours d'outils rejoués tels que le modèle les a vus
 
