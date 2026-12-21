@@ -106,6 +106,8 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `1e6455168` fix(snotra): keep the memory introduction in the system message when the read fails
 - `0e16c5591` fix(snotra): name the invalid request field in the workspace refusal
 - `45eec1dd3` feat(snotra): copy chat attachments under .snotra/attachments/<conversation>
+- `76708e36d` feat(snotra): govern listed MCP tools like bash under the code approval mode
+- `3e08b147c` feat(snotra): let a machine client manage agents without a tenant
 
 ## 3. QA
 
@@ -745,6 +747,73 @@ Commit : `45eec1dd3` — Test : [`packages/api/src/code/attachments.spec.ts`](pa
 - Alors elle va à la racine de `.snotra/attachments/`, jamais ailleurs
 
 Commit : `45eec1dd3` — Test : [`packages/api/src/code/attachments.spec.ts`](packages/api/src/code/attachments.spec.ts) (« copies at the folder root when the conversation is new or its id is not a safe segment » ; « copies at the folder root when the conversation id is a reserved Windows device name »)
+
+### Fonctionnalité : une tâche de fond sur le PC suit le mode d'accès comme une commande
+
+Un environnement attaché liste, sous `configSchema.permissions.commandExecution.tools`, d'autres
+outils (motifs de `toolApproval`, par exemple `mcp:code-machine:background_start`) que le mode
+d'accès et le réglage `commandExecution` de la machine gouvernent comme `bash`.
+
+#### Scénario : le mode d'accès demande l'accord
+
+- Étant donné `mcp:code-machine:background_start` listé dans `commandExecution.tools` de la machine
+- Quand l'agent lance `background_start` en mode `ask` ou `acceptEdits`
+- Alors une carte demande l'accord, comme pour `bash`
+
+Commit : `76708e36d` — Test : [`packages/api/src/agents/hitl/byom.spec.ts`](packages/api/src/agents/hitl/byom.spec.ts) (« asks before a listed MCP tool in ask mode » ; « asks before a listed MCP tool in acceptEdits mode » ; « makes a listed MCP tool pause-capable at admission only while commands ask »)
+
+#### Scénario : l'accès complet laisse passer
+
+- Étant donné le même outil listé
+- Quand l'agent le lance en mode `fullAccess`
+- Alors aucune carte : l'appel passe, comme `bash`
+
+Commit : `76708e36d` — Test : [`packages/api/src/agents/hitl/byom.spec.ts`](packages/api/src/agents/hitl/byom.spec.ts) (« allows a listed MCP tool in fullAccess mode, like bash »)
+
+#### Scénario : le réglage de la machine s'applique comme à `bash`
+
+- Étant donné `commandExecution` réglé à `deny` ou à `allow` sur la machine
+- Quand l'agent lance l'outil listé
+- Alors la décision est celle que reçoit `bash` ; un appel qu'aucun agent ne revendique est refusé
+
+Commit : `76708e36d` — Test : [`packages/api/src/agents/hitl/byom.spec.ts`](packages/api/src/agents/hitl/byom.spec.ts) (« applies a commandExecution setting of deny to a listed MCP tool as to bash » ; « applies a commandExecution setting of allow to a listed MCP tool as to bash » ; « denies a listed MCP tool that cannot be attributed to an agent »)
+
+#### Scénario : un outil non listé ne change pas
+
+- Étant donné un outil MCP absent de la liste (`background_status`, ou le même nom sur un autre serveur)
+- Quand l'agent le lance, dans tout mode
+- Alors le crochet de la machine n'en dit rien : seule la politique `toolApproval` décide
+
+Commit : `76708e36d` — Test : [`packages/api/src/agents/hitl/byom.spec.ts`](packages/api/src/agents/hitl/byom.spec.ts) (« leaves an MCP tool that is not listed to the run-wide policy ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« lets the command permission list other tools governed like bash, and only it »)
+
+### Fonctionnalité : un compte machine gère les agents sans organisation (tenant)
+
+Une liaison de `endpoints.agents.managementApi.auth.clients` peut omettre `tenantId` : c'est le
+cas d'un LibreChat à une seule organisation, dont les comptes n'ont pas de tenant.
+
+#### Scénario : un client sans tenant gère les agents de son compte
+
+- Étant donné une liaison sans `tenantId` vers un compte sans tenant
+- Quand le client appelle l'API de gestion avec un jeton vérifié (liste, lecture, création, modification, suppression, fichiers)
+- Alors l'appel aboutit, et chaque recherche d'agent ou de fichier porte `tenantId: null` : la partition sans tenant
+
+Commit : `3e08b147c` — Test : [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« accepts a binding without tenant, for a single-organization deployment ») ; [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« resolves a User without tenant and runs without tenant context ») ; [`packages/api/src/agents/reads.spec.ts`](packages/api/src/agents/reads.spec.ts) (« lists and retrieves only in the tenantless partition for a user without tenant ») ; [`packages/api/src/agents/creates.spec.ts`](packages/api/src/agents/creates.spec.ts) (« creates for a user without tenant, in the tenantless partition ») ; [`packages/api/src/agents/updates.spec.ts`](packages/api/src/agents/updates.spec.ts) (« looks up only the tenantless partition for a user without tenant ») ; [`packages/api/src/agents/deletion.spec.ts`](packages/api/src/agents/deletion.spec.ts) (« looks up and deletes only in the tenantless partition for a user without tenant ») ; [`packages/api/src/agents/files.spec.ts`](packages/api/src/agents/files.spec.ts) (« lists files only in the tenantless partition for a user without tenant »)
+
+#### Scénario : un client sans tenant n'atteint jamais un tenant
+
+- Étant donné une liaison sans `tenantId` dont l'utilisateur trouvé a un tenant
+- Quand le client appelle l'API
+- Alors 401, sans passer au handler
+
+Commit : `3e08b147c` — Test : [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« never reaches a User who has a tenant »)
+
+#### Scénario : un client avec tenant n'atteint jamais la partition sans tenant
+
+- Étant donné une liaison avec `tenantId`
+- Quand son utilisateur n'a pas de tenant, ou quand le client lit un agent
+- Alors 401 pour l'utilisateur sans tenant ; aucune recherche ne porte `tenantId: null`
+
+Commit : `3e08b147c` — Test : [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« refuses a tenant-bound client whose User has no tenant ») ; [`packages/api/src/agents/updates.spec.ts`](packages/api/src/agents/updates.spec.ts) (« never looks up the tenantless partition for a user with a tenant »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
