@@ -104,6 +104,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `e6043aef5` fix(snotra): stop the image workflow when the registry cannot be read
 - `34c32c16b` fix(snotra): read only a clear absence from the registry and test the tag refusal
 - `1e6455168` fix(snotra): keep the memory introduction in the system message when the read fails
+- `0e16c5591` fix(snotra): name the invalid request field in the workspace refusal
 
 ## 3. QA
 
@@ -701,6 +702,26 @@ Commit : `b37b34771` — Test : [`packages/api/src/mcp/__tests__/parsers.test.ts
 - Alors l'appel aboutit : la configuration n'est lue que pour un fournisseur inconnu, après le contrôle des droits
 
 Commit : `7050885ce` — Test : [`api/server/services/MCP.spec.js`](api/server/services/MCP.spec.js) (« reads no app config for a recognized provider, even when that read fails (fork snotra) ») ; [`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« tells a recognized provider from a custom endpoint name »)
+
+### Fonctionnalité : le refus workspace nomme le champ fautif
+
+#### Scénario : un champ fautif est nommé, la valeur n'est jamais recopiée
+
+- Étant donné une requête workspace dont un champ est invalide (cwd absolu, path absolu,
+  commande vide)
+- Quand le serveur refuse la requête
+- Alors le message reçu par le modèle nomme le champ et la règle, par une phrase fixe, et
+  ne contient aucune valeur de la requête
+
+Commit : `0e16c5591` — Test : [`packages/api/src/code/workspace.spec.ts`](packages/api/src/code/workspace.spec.ts) (« names the path field for an absolute read path without echoing the value » ; « names the cwd field for an absolute command cwd without echoing the value » ; « names the command field for an empty command »)
+
+#### Scénario : un refus hors champs de requête garde le message seul
+
+- Étant donné un réglage d'hôte invalide, hors des champs de la requête
+- Quand le serveur refuse
+- Alors le message reste « Workspace tool request invalid », sans détail
+
+Commit : `0e16c5591` — Test : [`packages/api/src/code/workspace.spec.ts`](packages/api/src/code/workspace.spec.ts) (« keeps the generic message for an invalid host setting outside the request fields »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
