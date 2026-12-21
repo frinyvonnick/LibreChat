@@ -151,6 +151,20 @@ export {
   AUDIT_ACTION_CATEGORY,
 } from './types/admin';
 export { GENESIS_HASH, PLATFORM_CHAIN_KEY } from './schema/auditLog';
+export {
+  CONVERSATION_GOAL_STATUSES,
+  CONVERSATION_GOAL_VERDICTS,
+  type ConversationGoalStatus,
+  type ConversationGoalVerdict,
+  type IConversationGoal,
+  type IConversationGoalBudget,
+  type IConversationGoalVerdict,
+} from './schema/conversationGoal';
+export type {
+  StartConversationGoalInput,
+  ConversationGoalPatch,
+  ConversationGoalExpectation,
+} from './methods/conversationGoal';
 export type { AgentChannelRecord } from './models/channel';
 export { default as logger, baseLogFormat } from './config/winston';
 export { default as meiliLogger } from './config/meiliLogger';

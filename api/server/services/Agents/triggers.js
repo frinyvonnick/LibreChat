@@ -11,9 +11,11 @@ const {
   createAgentQueuedTurnLifecycle,
   completePromotedSteerHandoff,
   AGENT_QUEUED_TURN_SOURCE,
+  GOAL_CONTINUE_SOURCE,
   GenerationJobManager,
 } = require('@librechat/api');
 const methods = require('~/models');
+const { getGoalService, setGoalRelaunchQueue } = require('./goals');
 
 const getGenerationAdmissionEvidence = (userId, clientRequestId, streamId, conversationId) =>
   GenerationJobManager.getGenerationAdmissionEvidence(
@@ -84,9 +86,15 @@ service = createAgentTriggerService({
       [SUBAGENT_COMPLETION_SOURCE, subagentCompletionAdapter],
       [BACKGROUND_TOOL_COMPLETION_SOURCE, backgroundToolCompletionAdapter],
       [AGENT_QUEUED_TURN_SOURCE, queuedTurnLifecycle.prepareContinue],
+      [
+        GOAL_CONTINUE_SOURCE,
+        (envelope, context) => getGoalService().prepareContinue(envelope, context),
+      ],
     ]),
   }),
 });
+
+setGoalRelaunchQueue((...args) => service.enqueue(...args));
 
 const initializeAgentTriggerService = async (options) => {
   await service.initialize(options);

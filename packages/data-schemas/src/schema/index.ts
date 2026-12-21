@@ -10,6 +10,7 @@ export { default as categoriesSchema } from './categories';
 export { default as chatProjectSchema } from './chatProject';
 export { default as codeEnvironmentSchema } from './codeEnvironment';
 export { default as conversationTagSchema } from './conversationTag';
+export { default as conversationGoalSchema } from './conversationGoal';
 export { default as convoSchema } from './convo';
 export { default as fileSchema } from './file';
 export { default as keySchema } from './key';

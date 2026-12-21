@@ -118,6 +118,7 @@ const {
   negotiateExistingGenerationProtocol,
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
+const { notifyGoalTurnEnd, goalTurnOutcome } = require('~/server/services/Agents/goals');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -3315,6 +3316,20 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
           await finishOwnedTerminalClaim();
         }
         await finishResumableRequest(req, userId);
+        notifyGoalTurnEnd({
+          appConfig: req.config,
+          userId,
+          tenantId: req.user?.tenantId,
+          conversationId: savedResponseMessage.conversationId ?? conversationId,
+          agentId: req.body?.agent_id,
+          userText: userMessage?.text,
+          responseMessageId: savedResponseMessage.messageId,
+          responseContent: response.content,
+          outcome: goalTurnOutcome({
+            aborted: terminalWasAborted || preemptIncomplete,
+            stepLimitReached,
+          }),
+        });
 
         if (titleTiming === 'immediate') {
           // Title was fired in parallel above (if eligible); a stopped turn already
@@ -3483,6 +3498,16 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         } finally {
           disposeBackgroundClient();
         }
+        notifyGoalTurnEnd({
+          appConfig: req.config,
+          userId,
+          tenantId: req.user?.tenantId,
+          conversationId,
+          agentId: req.body?.agent_id,
+          userText: userMessage?.text,
+          responseMessageId: liveResponseMessageId,
+          outcome: job.abortController.signal.aborted ? 'aborted' : 'error',
+        });
 
         // Don't continue to title generation after error/abort
         return;

@@ -162,6 +162,15 @@ export const DERIVED_CONFIG_PATHS = ['endpoints.anthropic.vertexConfig'] as cons
  * `endpoints.catalogModelsTtlMs` sets it: the two minutes a provider's model list is cached for. */
 export const DEFAULT_CATALOG_MODELS_TTL_MS = 120_000;
 
+/** `/goal` defaults: the evaluator answers in a short JSON object, so a few hundred
+ * tokens are enough; the budget bounds a loop that never meets its condition. */
+export const DEFAULT_GOAL_EVALUATOR_MAX_OUTPUT_TOKENS = 400;
+export const DEFAULT_GOAL_EVALUATOR_TIMEOUT_MS = 120_000;
+export const DEFAULT_GOAL_TRANSCRIPT_MAX_CHARS = 12_000;
+export const DEFAULT_GOAL_MAX_RELAUNCHES = 50;
+export const DEFAULT_GOAL_MAX_DURATION_MS = 8 * 60 * 60 * 1000;
+export const DEFAULT_GOAL_MAX_TURNS_WITHOUT_TOOL = 3;
+
 /**
  * Why a deployment-only path is set in librechat.yaml only:
  * - `startup`: read once when the server starts, so a stored value would never apply.
@@ -2334,6 +2343,62 @@ export const agentsEndpointSchema = baseEndpointSchema
               path: ['environments'],
             });
           }
+        })
+        .optional(),
+      /** `/goal <condition>` keeps an agent working across turns: after each turn, the
+       *  evaluator model reads the end of the conversation and the agent is relaunched
+       *  until the condition is met or the budget runs out. */
+      goal: z
+        .object({
+          enabled: z.boolean().optional().default(true),
+          evaluator: z.object({
+            /** A custom endpoint of `endpoints.custom` whose key and address the server holds. */
+            endpoint: z.string().min(1),
+            model: z.string().min(1),
+            maxOutputTokens: z
+              .number()
+              .int()
+              .min(16)
+              .max(4_096)
+              .optional()
+              .default(DEFAULT_GOAL_EVALUATOR_MAX_OUTPUT_TOKENS),
+            timeoutMs: z
+              .number()
+              .int()
+              .min(1_000)
+              .max(600_000)
+              .optional()
+              .default(DEFAULT_GOAL_EVALUATOR_TIMEOUT_MS),
+            /** The evaluator reads this many characters from the end of the conversation. */
+            transcriptMaxChars: z
+              .number()
+              .int()
+              .min(1_000)
+              .max(200_000)
+              .optional()
+              .default(DEFAULT_GOAL_TRANSCRIPT_MAX_CHARS),
+          }),
+          maxRelaunches: z
+            .number()
+            .int()
+            .min(1)
+            .max(10_000)
+            .optional()
+            .default(DEFAULT_GOAL_MAX_RELAUNCHES),
+          maxDurationMs: z
+            .number()
+            .int()
+            .min(60_000)
+            .optional()
+            .default(DEFAULT_GOAL_MAX_DURATION_MS),
+          /** Turns in a row that call no tool before the goal pauses. */
+          maxTurnsWithoutTool: z
+            .number()
+            .int()
+            .min(1)
+            .max(100)
+            .optional()
+            .default(DEFAULT_GOAL_MAX_TURNS_WITHOUT_TOOL),
         })
         .optional(),
       /** Optional trusted origin for in-process agent event delivery. */

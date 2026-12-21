@@ -1,0 +1,160 @@
+import {
+  parseGoalEvaluation,
+  buildGoalTranscript,
+  evaluateGoal,
+  createCustomEndpointGoalCompletion,
+} from './evaluator';
+
+describe('parseGoalEvaluation', () => {
+  it('reads each verdict with its reason', () => {
+    for (const verdict of ['met', 'not_yet', 'impossible', 'waiting_for_human'] as const) {
+      expect(parseGoalEvaluation(JSON.stringify({ verdict, reason: 'because' }))).toEqual({
+        verdict,
+        reason: 'because',
+      });
+    }
+  });
+
+  it('finds the object behind reasoning or a code fence', () => {
+    expect(
+      parseGoalEvaluation(
+        '<think>the tests {maybe}</think>\n```json\n{"verdict":"met","reason":"green"}\n```',
+      ),
+    ).toEqual({ verdict: 'met', reason: 'green' });
+  });
+
+  it('pauses on an answer it cannot read, never continues', () => {
+    for (const text of [
+      '',
+      'yes it is done',
+      '{"verdict":"maybe","reason":"x"}',
+      '{"verdict":"met"}',
+      '{"verdict":"met","reason":""}',
+      '{not json}',
+    ]) {
+      expect(parseGoalEvaluation(text)).toMatchObject({ verdict: 'paused' });
+    }
+  });
+});
+
+describe('buildGoalTranscript', () => {
+  it('keeps the end of the conversation within the cap, tools included', () => {
+    const messages = [
+      { isCreatedByUser: true, text: '/goal make it green', createdAt: new Date(1) },
+      {
+        isCreatedByUser: false,
+        text: '',
+        createdAt: new Date(2),
+        content: [
+          { type: 'think', think: 'secret reasoning' },
+          { type: 'text', text: 'Running the tests.' },
+          {
+            type: 'tool_call',
+            tool_call: { name: 'bash', args: '{"cmd":"npm test"}', output: '3 passed' },
+          },
+        ],
+      },
+    ];
+    const transcript = buildGoalTranscript(messages, 10_000);
+    expect(transcript).toContain('[user] /goal make it green');
+    expect(transcript).toContain('Running the tests.');
+    expect(transcript).toContain('bash');
+    expect(transcript).toContain('3 passed');
+    expect(transcript).not.toContain('secret reasoning');
+
+    const short = buildGoalTranscript(messages, 20);
+    expect(short.length).toBeLessThanOrEqual(20);
+    expect(transcript.endsWith(short)).toBe(true);
+  });
+});
+
+describe('evaluateGoal', () => {
+  it('gives the model the condition and the transcript in a fresh context', async () => {
+    const complete = jest.fn(async () => '{"verdict":"not_yet","reason":"2 tests fail"}');
+    const result = await evaluateGoal({
+      condition: 'all tests pass',
+      transcript: '[assistant] 2 tests fail',
+      complete,
+    });
+    expect(result).toEqual({ verdict: 'not_yet', reason: '2 tests fail' });
+    const [request] = complete.mock.calls[0] as unknown as [{ system: string; user: string }];
+    expect(request.system).toContain('JSON');
+    expect(request.user).toContain('all tests pass');
+    expect(request.user).toContain('[assistant] 2 tests fail');
+  });
+
+  it('pauses when the model cannot be reached', async () => {
+    const result = await evaluateGoal({
+      condition: 'c',
+      transcript: 't',
+      complete: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+    });
+    expect(result.verdict).toBe('paused');
+    expect(result.reason).toContain('ECONNREFUSED');
+  });
+});
+
+describe('createCustomEndpointGoalCompletion', () => {
+  const appConfig = {
+    endpoints: {
+      custom: [
+        {
+          name: 'Box',
+          apiKey: 'box-key',
+          baseURL: 'http://box.test/v1',
+          headers: { 'X-Extra': 'yes' },
+          addParams: { dry_multiplier: 0.8 },
+        },
+      ],
+    },
+  };
+
+  it('posts one chat completion to the configured endpoint and returns its text', async () => {
+    const fetch = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"met"}' } }] }), {
+          status: 200,
+        }),
+    );
+    const complete = createCustomEndpointGoalCompletion({
+      appConfig: appConfig as never,
+      evaluator: { endpoint: 'Box', model: 'qwen', maxOutputTokens: 300, timeoutMs: 5_000 },
+      fetch,
+    });
+
+    await expect(complete({ system: 's', user: 'u' })).resolves.toBe('{"verdict":"met"}');
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://box.test/v1/chat/completions');
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer box-key');
+    expect(headers['X-Extra']).toBe('yes');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      model: 'qwen',
+      max_tokens: 300,
+      temperature: 0,
+      dry_multiplier: 0.8,
+      messages: [
+        { role: 'system', content: 's' },
+        { role: 'user', content: 'u' },
+      ],
+    });
+  });
+
+  it('fails on an unknown endpoint and on an error status', async () => {
+    const unknown = createCustomEndpointGoalCompletion({
+      appConfig: appConfig as never,
+      evaluator: { endpoint: 'Nope', model: 'm', maxOutputTokens: 300, timeoutMs: 5_000 },
+      fetch: jest.fn(),
+    });
+    await expect(unknown({ system: 's', user: 'u' })).rejects.toThrow('Nope');
+
+    const failing = createCustomEndpointGoalCompletion({
+      appConfig: appConfig as never,
+      evaluator: { endpoint: 'Box', model: 'm', maxOutputTokens: 300, timeoutMs: 5_000 },
+      fetch: jest.fn(async () => new Response('busy', { status: 503 })),
+    });
+    await expect(failing({ system: 's', user: 'u' })).rejects.toThrow('503');
+  });
+});

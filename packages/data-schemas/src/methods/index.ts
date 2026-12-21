@@ -132,6 +132,7 @@ import { createCategoriesMethods, type CategoriesMethods } from './categories';
 import { createPresetMethods, type PresetMethods } from './preset';
 /* Tier 2 — Moderate (service deps injected) */
 import { createConversationTagMethods, type ConversationTagMethods } from './conversationTag';
+import { createConversationGoalMethods, type ConversationGoalMethods } from './conversationGoal';
 import { createConversationImportMethods, type ConversationImportMethods } from './import';
 import {
   createMessageMethods,
@@ -345,6 +346,7 @@ export type AllMethods = PermissionPrincipalStorage &
   CategoriesMethods &
   PresetMethods &
   ConversationTagMethods &
+  ConversationGoalMethods &
   ConversationImportMethods &
   MessageMethods &
   ConversationMethods &
@@ -601,6 +603,7 @@ export function createMethods(
     ...createPresetMethods(mongoose),
     /* Tier 2 */
     ...createConversationTagMethods(mongoose),
+    ...createConversationGoalMethods(mongoose),
     ...createConversationImportMethods(mongoose),
     ...messageMethods,
     ...conversationMethods,
@@ -677,6 +680,7 @@ export type {
   CategoriesMethods,
   PresetMethods,
   ConversationTagMethods,
+  ConversationGoalMethods,
   ConversationImportMethods,
   MessageMethods,
   ParentSubagentTaskRecord,

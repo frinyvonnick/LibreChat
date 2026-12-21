@@ -12,6 +12,12 @@ import {
   DEFAULT_MAX_RETAINED_TOOL_COUNT_CHARS,
   bedrockModels,
   configSchema,
+  DEFAULT_GOAL_EVALUATOR_MAX_OUTPUT_TOKENS,
+  DEFAULT_GOAL_EVALUATOR_TIMEOUT_MS,
+  DEFAULT_GOAL_TRANSCRIPT_MAX_CHARS,
+  DEFAULT_GOAL_MAX_RELAUNCHES,
+  DEFAULT_GOAL_MAX_DURATION_MS,
+  DEFAULT_GOAL_MAX_TURNS_WITHOUT_TOOL,
   telemetrySchema,
   chatProjectsConfigSchema,
   DEFAULT_STEER_ARM_CONFIRMATION_TIMEOUT_MS,
@@ -1541,6 +1547,44 @@ describe('agent background completion batch config', () => {
           version: '1.0',
           endpoints: { agents: { backgroundTasks: { completionResultBatchSize } } },
         }).success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe('agent goal config', () => {
+  it('reads the evaluator and fills the budget with its defaults', () => {
+    const parsed = configSchema.parse({
+      version: '1.0',
+      endpoints: {
+        agents: { goal: { evaluator: { endpoint: 'Qwen4-35B-A3B', model: 'Qwen4-35B-A3B' } } },
+      },
+    });
+    expect(parsed.endpoints?.agents?.goal).toEqual({
+      enabled: true,
+      evaluator: {
+        endpoint: 'Qwen4-35B-A3B',
+        model: 'Qwen4-35B-A3B',
+        maxOutputTokens: DEFAULT_GOAL_EVALUATOR_MAX_OUTPUT_TOKENS,
+        timeoutMs: DEFAULT_GOAL_EVALUATOR_TIMEOUT_MS,
+        transcriptMaxChars: DEFAULT_GOAL_TRANSCRIPT_MAX_CHARS,
+      },
+      maxRelaunches: DEFAULT_GOAL_MAX_RELAUNCHES,
+      maxDurationMs: DEFAULT_GOAL_MAX_DURATION_MS,
+      maxTurnsWithoutTool: DEFAULT_GOAL_MAX_TURNS_WITHOUT_TOOL,
+    });
+  });
+
+  it('refuses a goal without an evaluator model or with a budget out of bounds', () => {
+    for (const goal of [
+      {},
+      { evaluator: { endpoint: 'Qwen4-35B-A3B' } },
+      { evaluator: { endpoint: 'e', model: 'm' }, maxRelaunches: 0 },
+      { evaluator: { endpoint: 'e', model: 'm' }, maxTurnsWithoutTool: 0 },
+      { evaluator: { endpoint: 'e', model: 'm' }, maxDurationMs: 59_999 },
+    ]) {
+      expect(
+        configSchema.safeParse({ version: '1.0', endpoints: { agents: { goal } } }).success,
       ).toBe(false);
     }
   });
