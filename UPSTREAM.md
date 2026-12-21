@@ -113,6 +113,9 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `398b6192c` fix(snotra): keep the memory introduction when a paused run resumes
 - `f5430c204` fix(snotra): leave an image sent earlier on its own message
 - `7084fbeef` fix(snotra): send the retained answers in the stored tail of the turn
+- `d848b57fd` feat(snotra): keep an agent working toward a /goal across turns
+- `3f08bdad5` feat(snotra): show the active /goal above the composer, with its relaunches
+- `c1cab4efd` test(snotra): bench /goal against real Mongo and the trigger host
 
 ## 3. QA
 
@@ -946,6 +949,104 @@ Commit : `b49e46198` — Test : [`client/src/components/Artifacts/Artifacts.mcpA
 - Alors le panneau ne monte rien ; sans hôte, le fil n'offre pas le bouton
 
 Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« mounts nothing for an app artifact that no thread card handed over » ; « offers no pane button where no pane host is mounted »)
+
+### Fonctionnalité : `/goal` relance un agent jusqu'à ce que l'objectif soit atteint
+
+`/goal <condition>` pose un objectif sur la conversation, comme le `/goal` de Claude Code. À
+chaque fin de tour, des règles puis un modèle évaluateur jugent l'objectif ; tant qu'il n'est pas
+atteint, le serveur ouvre seul un tour neuf (source interne `goal-continue` de la file durable des
+déclencheurs). Réglage : `endpoints.agents.goal` du yaml ; sans ce bloc, rien ne change.
+
+Test de comportement extérieur, à jouer par un agent en navigateur, avec un évaluateur joignable :
+dans une conversation avec un agent enregistré qui a un outil (Coder), taper
+`/goal le fichier goal-test.txt contient « fini »` et envoyer. Constater que le message part comme
+un message ordinaire, puis qu'au-dessus du champ de saisie une pastille « Objectif actif » montre la
+condition, « relance 1/N » et une raison ; qu'un message « ↻ Objectif — relance 1/N : … » apparaît
+dans le fil sans intervention, suivi d'un tour de l'agent. Quand le fichier est écrit, la pastille
+dit « Objectif atteint » avec sa raison, et aucune relance ne suit. Recommencer avec une condition
+inatteignable et cliquer « Arrêter » sur la pastille : plus aucune relance n'arrive. Taper `/goal`
+seul : rien ne part au modèle, la pastille se relit. Avec une carte d'accord ouverte pendant
+l'objectif, aucune relance n'arrive tant qu'elle n'est pas acceptée ; l'agent reprend ensuite.
+
+#### Scénario : l'agent est relancé jusqu'à l'objectif atteint
+
+- Étant donné un objectif posé par `/goal <condition>` et un évaluateur qui répond « pas encore », puis « atteint »
+- Quand chaque tour finit
+- Alors un tour neuf s'ouvre sur « ↻ Goal — relaunch n/max: raison », puis l'objectif passe à « atteint » et plus rien ne part
+
+Commit : `d848b57fd`, `c1cab4efd` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« relaunches the agent until the evaluator finds the goal met ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« sets the goal from a /goal message and queues a relaunch while it is not met » ; « opens the relaunch turn on the reply it follows ») ; [`packages/data-schemas/src/methods/conversationGoal.spec.ts`](packages/data-schemas/src/methods/conversationGoal.spec.ts) (« starts a goal and reads it back for its owner only »)
+
+#### Scénario : une carte d'accord en attente arrête les relances
+
+- Étant donné un objectif actif et un tour de l'agent arrêté sur une carte d'accord
+- Quand la carte reste sans réponse
+- Alors aucune relance ne part ; après l'accord, le tour finit, l'objectif est jugé et l'agent reprend
+
+Commit : `d848b57fd`, `c1cab4efd` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« does not relaunch while an approval card is open, and goes on once it is accepted » ; « holds a queued relaunch while the conversation waits on a card ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« waits while the turn runs or an approval card is open, without spending an attempt »)
+
+#### Scénario : le budget borne l'objectif
+
+- Étant donné un objectif dont les relances (ou la durée) atteignent le maximum du yaml
+- Quand le tour suivant finit
+- Alors l'objectif passe à « budget épuisé », sans appel à l'évaluateur ni relance
+
+Commit : `d848b57fd`, `c1cab4efd` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« stops when the relaunch budget is used up ») ; [`packages/api/src/agents/goal/rules.spec.ts`](packages/api/src/agents/goal/rules.spec.ts) (« ends the goal when the relaunches or the time run out ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« reads the evaluator and fills the budget with its defaults » ; « refuses a goal without an evaluator model or with a budget out of bounds »)
+
+#### Scénario : des tours sans outil mettent l'objectif en pause
+
+- Étant donné un agent qui répond sans appeler d'outil autant de tours de suite que `maxTurnsWithoutTool`
+- Quand le dernier de ces tours finit
+- Alors l'objectif passe en pause ; le prochain message de la personne le reprend
+
+Commit : `d848b57fd`, `c1cab4efd` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« pauses after turns that call no tool ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« pauses after turns that call no tool » ; « resumes a goal waiting for the person on their next message »)
+
+#### Scénario : les règles et un évaluateur illisible ne relancent jamais
+
+- Étant donné un tour arrêté, en erreur, qui pose une question par `ask_user_question`, ou un évaluateur injoignable ou qui répond hors du JSON attendu
+- Quand le tour finit
+- Alors l'objectif passe en pause, ou en attente de la personne pour la question ; aucune relance ne part
+
+Commit : `d848b57fd` — Test : [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« applies the rules before asking the model » ; « pauses on an unreadable evaluation and an unreachable evaluator ») ; [`packages/api/src/agents/goal/rules.spec.ts`](packages/api/src/agents/goal/rules.spec.ts) (« pauses a turn the person stopped, then one that failed » ; « waits for the person when the turn asked a question ») ; [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« pauses on an answer it cannot read, never continues » ; « pauses when the model cannot be reached »)
+
+#### Scénario : l'évaluateur lit la fin de la conversation sur l'endpoint configuré
+
+- Étant donné `endpoints.agents.goal.evaluator` qui nomme un endpoint custom et son modèle
+- Quand un tour finit
+- Alors un seul appel `chat/completions` part vers cet endpoint, avec ses en-têtes et `addParams`, la condition et la fin de la transcription (raisonnement exclu, outils tronqués)
+
+Commit : `d848b57fd` — Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« posts one chat completion to the configured endpoint and returns its text » ; « keeps the end of the conversation within the cap, tools included » ; « gives the model the condition and the transcript in a fresh context »)
+
+#### Scénario : `/goal clear` et le bouton Arrêter
+
+- Étant donné un objectif actif avec une relance en file
+- Quand la personne tape `/goal clear` ou clique « Arrêter » sur la pastille
+- Alors l'objectif passe à « arrêté », la relance en file tombe sans ouvrir de tour, et `/goal clear` ne part pas au modèle
+
+Commit : `d848b57fd`, `3f08bdad5`, `c1cab4efd` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« drops the queued relaunch once the person clears the goal ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« clears the goal on /goal clear ») ; [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows the active goal, its relaunches and its last verdict, with a Stop button » ; « handles /goal and /goal clear without sending them, and lets a condition through »)
+
+#### Scénario : `/goal` seul lit l'objectif sans ouvrir de tour
+
+- Étant donné une conversation, avec ou sans objectif
+- Quand la personne tape `/goal`
+- Alors rien ne part au modèle : le serveur répond l'objectif, et la pastille se relit
+
+Commit : `d848b57fd`, `3f08bdad5` — Test : [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« answers /goal with the goal of the conversation and starts no turn » ; « lets /goal <condition>, other text and a deployment without goals through ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« reads /goal alone as a status request and /goal clear as a stop » ; « leaves any other text alone »)
+
+#### Scénario : l'état de l'objectif se voit au-dessus du champ
+
+- Étant donné un objectif actif, puis fini (atteint, en attente de vous, budget épuisé, impossible, en pause)
+- Quand la conversation est ouverte
+- Alors la pastille montre la condition, la relance n/max et la dernière raison ; un objectif fini laisse sa ligne d'état et un bouton Fermer ; un objectif arrêté ne montre rien
+
+Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows how a finished goal ended, with its reason » ; « shows nothing without a goal, for a cleared goal or a new conversation » ; « reads the goal again when a turn ends »)
+
+#### Scénario : une relance s'affiche dans la langue de la personne
+
+- Étant donné un message de relance « ↻ Goal — relaunch 3/50: raison », suivi de la consigne à l'agent
+- Quand le fil l'affiche
+- Alors il montre « ↻ Objectif — relance 3/50 : raison » en français, sans la consigne
+
+Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Messages/Content/__tests__/GoalRelaunchText.spec.tsx`](client/src/components/Chat/Messages/Content/__tests__/GoalRelaunchText.spec.tsx) (« shows a relaunch message in the person’s language, without the instruction to the agent » ; « tells a relaunch from an ordinary message ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« names the relaunch, its budget and the reason, then restates the condition »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
