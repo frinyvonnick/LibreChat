@@ -108,6 +108,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `45eec1dd3` feat(snotra): copy chat attachments under .snotra/attachments/<conversation>
 - `76708e36d` feat(snotra): govern listed MCP tools like bash under the code approval mode
 - `3e08b147c` feat(snotra): let a machine client manage agents without a tenant
+- `b49e46198` feat(snotra): move an MCP App from the thread to the artifacts pane
 
 ## 3. QA
 
@@ -814,6 +815,77 @@ Commit : `3e08b147c` — Test : [`packages/api/src/middleware/management.spec.ts
 - Alors 401 pour l'utilisateur sans tenant ; aucune recherche ne porte `tenantId: null`
 
 Commit : `3e08b147c` — Test : [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« refuses a tenant-bound client whose User has no tenant ») ; [`packages/api/src/agents/updates.spec.ts`](packages/api/src/agents/updates.spec.ts) (« never looks up the tenantless partition for a user with a tenant »)
+
+### Fonctionnalité : une MCP App passe du fil au panneau des artefacts
+
+Comme une page canvas-drop, une MCP App affichée dans le fil peut passer dans le panneau latéral
+des artefacts, sous le type d'artefact `application/vnd.snotra.mcp-app`. Le panneau en montre une
+à la fois.
+
+Test de comportement extérieur, à jouer par un agent en navigateur : ouvrir une conversation où un
+outil MCP a rendu une MCP App, cliquer « Ouvrir dans le panneau » sur sa vue. Constater que le
+panneau s'ouvre sur l'app, qu'elle répond (un bouton de la page qui appelle un outil demande
+l'accord, puis affiche le résultat), que le fil ne montre plus qu'une carte « Affichée dans le
+panneau » et que la page ne compte qu'un cadre de l'app. Cliquer « Ramener dans la conversation » :
+le panneau se ferme et l'app se rouvre dans le fil. Recommencer, puis fermer le panneau par sa
+croix : la carte d'origine revient, fermée. Le panneau ne propose pas de se détacher tant qu'il
+montre l'app.
+
+#### Scénario : l'app passe au panneau, le fil garde une carte
+
+- Étant donné une MCP App dans le fil, fermée ou ouverte
+- Quand la personne clique « Ouvrir dans le panneau »
+- Alors le panneau s'ouvre sur l'app et le fil ne montre plus qu'une carte « Affichée dans le panneau » : un seul cadre vivant
+
+Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« moves the app to the pane and leaves a card in the thread, with one live frame » ; « moves an app that is already open in the thread without keeping its thread frame »)
+
+#### Scénario : l'app du panneau garde son pont
+
+- Étant donné une app passée au panneau
+- Quand elle démarre
+- Alors elle reçoit la même ressource, le même résultat d'outil et le même utilisateur que dans le fil, par le même pont (appels d'outils de la page, accords, thème)
+
+Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« keeps the bridge of the app in the pane: its resource, result and user ») ; [`client/src/components/Artifacts/ArtifactTabs.mcpApp.test.tsx`](client/src/components/Artifacts/ArtifactTabs.mcpApp.test.tsx) (« renders the app frame on the %s tab » ; « offers the preview only, never a code tab »)
+
+#### Scénario : une app à la fois
+
+- Étant donné une app dans le panneau
+- Quand la personne passe une autre app au panneau
+- Alors la nouvelle la remplace, et la première retrouve sa carte d'origine dans le fil
+
+Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« shows one app at a time: a second one takes the pane and the first card comes back »)
+
+#### Scénario : fermer le panneau rend l'app au fil
+
+- Étant donné une app dans le panneau
+- Quand la personne ferme le panneau, ou clique « Ramener dans la conversation » sur la carte
+- Alors la fermeture rend la carte d'origine, fermée ; « Ramener » ferme le panneau et rouvre l'app dans le fil
+
+Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« gives the app back to the thread, closed, when the pane closes » ; « brings the app back into the thread, open, from its card »)
+
+#### Scénario : la limite des vues ouvertes compte le panneau
+
+- Étant donné une limite d'une vue ouverte et une app dans le panneau
+- Quand la personne ouvre une autre app dans le fil
+- Alors le fil répond « Close another app before opening this one. » et n'ouvre rien
+
+Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« counts the app in the pane against the open-view limit »)
+
+#### Scénario : pas de panneau détaché pour une app
+
+- Étant donné le panneau qui montre une app
+- Quand la personne cherche à le détacher dans une fenêtre
+- Alors le bouton n'est pas proposé ; un panneau déjà détaché garde son bouton de retour et demande d'être rattaché au lieu de monter l'app
+
+Commit : `b49e46198` — Test : [`client/src/components/Artifacts/Artifacts.mcpApp.test.tsx`](client/src/components/Artifacts/Artifacts.mcpApp.test.tsx) (« offers no undock action » ; « keeps the dock action when the pane is already undocked ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« asks to dock the pane instead of mounting the app in an undocked window »)
+
+#### Scénario : un artefact d'app que personne n'a remis
+
+- Étant donné un artefact de type `application/vnd.snotra.mcp-app` qu'aucune carte du fil n'a remis (un message peut en déclarer un dans son texte), ou un écran sans hôte de panneau (conversation partagée)
+- Quand le panneau le reçoit, ou quand le fil dessine l'app
+- Alors le panneau ne monte rien ; sans hôte, le fil n'offre pas le bouton
+
+Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« mounts nothing for an app artifact that no thread card handed over » ; « offers no pane button where no pane host is mounted »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
