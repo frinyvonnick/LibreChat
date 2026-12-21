@@ -379,9 +379,14 @@ export class WorkspaceToolHttpError extends Error {
     public readonly upstreamStatus?: number,
     public readonly upstreamBody?: string,
     public readonly upstreamBodyTruncated = false,
+    /** Fixed sentence naming the invalid request field; never contains the received value. */
+    detail?: string,
   ) {
     const parsed = upstreamBodyTruncated ? undefined : parseErrorBody(upstreamBody);
     let message = `Workspace tool request ${reason}`;
+    if (detail != null) {
+      message += `. ${detail}`;
+    }
     const admissionRejection =
       reason === 'rejected'
         ? getWorkspaceAdmissionRejection(upstreamStatus, upstreamBody, upstreamBodyTruncated)
@@ -648,6 +653,46 @@ function isSafePath(value: unknown): value is string {
     !/^[A-Za-z]:/.test(value) &&
     value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
   );
+}
+
+const INVALID_PATH_DETAIL =
+  'path must be relative to the workspace root: no absolute path, no parent traversal, no backslashes.';
+
+/**
+ * Names the first invalid request field with one fixed sentence, never echoing the received
+ * value. Mirrors `isValidRequest`'s per-operation field order and returns `undefined` when no
+ * covered field is at fault, so the refusal keeps its generic message.
+ */
+function invalidRequestDetail(request: WorkspaceToolRequest): string | undefined {
+  if (request.operation === 'execute_command') {
+    if (
+      !isUtf8StringWithinBytes(request.command, MAX_COMMAND_BYTES) ||
+      request.command.trim().length === 0 ||
+      request.command.includes('\0')
+    ) {
+      return 'The command is empty or exceeds the deployment limit.';
+    }
+    if (request.cwd != null && !isSafePath(request.cwd)) {
+      return 'cwd must be a path relative to the workspace root: no absolute path, no parent traversal, no backslashes.';
+    }
+    if (
+      request.timeoutMs != null &&
+      !isPositiveInteger(request.timeoutMs, WORKSPACE_COMMAND_MAX_TIMEOUT_MS)
+    ) {
+      return 'timeoutMs must be a positive integer within the deployment limit.';
+    }
+    if (
+      request.maxOutputBytes != null &&
+      !isPositiveInteger(request.maxOutputBytes, MAX_COMMAND_OUTPUT_BYTES)
+    ) {
+      return 'maxOutputBytes must be a positive integer within the deployment limit.';
+    }
+    return undefined;
+  }
+  if (request.operation === 'list_files' || request.operation === 'search_text') {
+    return request.path != null && !isSafePath(request.path) ? INVALID_PATH_DETAIL : undefined;
+  }
+  return !isSafePath(request.path) ? INVALID_PATH_DETAIL : undefined;
 }
 
 function isPositiveInteger(value: unknown, maximum: number): boolean {
@@ -1383,7 +1428,13 @@ export async function executeWorkspaceTool({
         maxRunTimeoutMs > CODE_ENVIRONMENT_REQUEST_TIMEOUT_HARD_MAX_MS)) ||
     (deadlineAtMs !== undefined && (!Number.isSafeInteger(deadlineAtMs) || deadlineAtMs < 1))
   ) {
-    throw new WorkspaceToolHttpError('invalid');
+    throw new WorkspaceToolHttpError(
+      'invalid',
+      undefined,
+      undefined,
+      false,
+      invalidRequestDetail(request),
+    );
   }
   const policy = parsedPolicy.data;
   const lane = linkedWorktrees === true ? toLinkedWorktreeRequest(request) : undefined;
