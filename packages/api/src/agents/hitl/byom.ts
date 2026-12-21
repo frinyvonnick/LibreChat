@@ -21,6 +21,7 @@ import {
   FILE_AUTHORING_TOOL_NAMES,
   isCodeSessionToolName,
 } from '~/agents/tools';
+import { matchesToolApprovalPatterns, toolApprovalPatternsMatcher } from './policy';
 import { isSkillFilePath } from '~/agents/skills';
 
 const BYOM_FILE_WRITE_TOOLS = new Set<string>([
@@ -285,6 +286,13 @@ export function isAttachedFileWriteDenied(
   return permissionDecision(policy, 'fileWrite') === 'deny';
 }
 
+/** Snotra: other tools the machine's command permission governs like `bash` (config `tools`). */
+function configuredCommandTools(
+  policy: AttachedCodeEnvironmentPolicySettings | undefined,
+): string[] {
+  return policy?.configSchema?.permissions?.commandExecution?.tools ?? [];
+}
+
 function isCodeApprovalMode(value: unknown): value is CodeApprovalMode {
   return CODE_APPROVAL_MODES.some((mode) => mode === value);
 }
@@ -398,6 +406,8 @@ export function buildAttachedCodeEnvironmentAdmissionHooks(
   const hooks: ResolvedToolApprovalHook[] = [];
   const askFileAgents = new Set<string>();
   const askCommandAgents = new Set<string>();
+  const askConfiguredCommandAgents = new Set<string>();
+  const configuredCommandPatterns = new Set<string>();
   const skillAuthoringAgents = new Set<string>();
   for (const agentId of attachedAgentIds) {
     const routePolicies = routePoliciesByAgentId.get(agentId) ?? [];
@@ -406,6 +416,11 @@ export function buildAttachedCodeEnvironmentAdmissionHooks(
       policies.some((policy) => permissionDecision(policy, category, mode) === 'ask');
     if (asks('fileWrite')) askFileAgents.add(agentId);
     if (asks('commandExecution')) askCommandAgents.add(agentId);
+    const configuredTools = configuredCommandTools(settingsByAgentId.get(agentId));
+    if (configuredTools.length > 0 && asks('commandExecution')) {
+      askConfiguredCommandAgents.add(agentId);
+      configuredTools.forEach((pattern) => configuredCommandPatterns.add(pattern));
+    }
     if (policies.some((policy) => policy?.skillAuthoringAvailable === true)) {
       skillAuthoringAgents.add(agentId);
     }
@@ -424,6 +439,13 @@ export function buildAttachedCodeEnvironmentAdmissionHooks(
       matcher: exactToolMatcher(BYOM_COMMAND_EXECUTION_TOOLS),
       agentIds: askCommandAgents,
       toolNames: [...BYOM_COMMAND_EXECUTION_TOOLS],
+    });
+  }
+  if (askConfiguredCommandAgents.size > 0) {
+    hooks.push({
+      hook,
+      matcher: toolApprovalPatternsMatcher([...configuredCommandPatterns]),
+      agentIds: askConfiguredCommandAgents,
     });
   }
   if (skillAuthoringAgents.size > 0) {
@@ -451,7 +473,17 @@ export function createAttachedCodeEnvironmentPolicyHook(
     let category: PermissionCategory | undefined;
     if (BYOM_FILE_WRITE_TOOLS.has(input.toolName)) {
       category = 'fileWrite';
-    } else if (BYOM_COMMAND_EXECUTION_TOOLS.has(input.toolName)) {
+    } else if (
+      BYOM_COMMAND_EXECUTION_TOOLS.has(input.toolName) ||
+      (input.executingAgentId == null
+        ? [...settingsByAgentId.values()].some((policy) =>
+            matchesToolApprovalPatterns(configuredCommandTools(policy), input.toolName),
+          )
+        : matchesToolApprovalPatterns(
+            configuredCommandTools(settingsByAgentId.get(input.executingAgentId)),
+            input.toolName,
+          ))
+    ) {
       category = 'commandExecution';
     }
     if (

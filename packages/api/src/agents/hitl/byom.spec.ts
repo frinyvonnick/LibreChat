@@ -928,3 +928,96 @@ describe('approval mode without attached targets', () => {
     });
   });
 });
+
+describe('configured command tools', () => {
+  const backgroundStart = 'background_start_mcp_code-machine';
+  const policyWith = (
+    commandExecution: Record<string, unknown> = {},
+  ): AttachedCodeEnvironmentPolicySettings => ({
+    configSchema: {
+      permissions: {
+        fileWrite: { allowed: ['allow', 'ask', 'deny'], default: 'ask' },
+        commandExecution: {
+          allowed: ['allow', 'ask', 'deny'],
+          default: 'ask',
+          tools: ['mcp:code-machine:background_start'],
+        },
+      },
+    },
+    ...commandExecution,
+  });
+  const decide = async (
+    toolName: string,
+    requested: unknown,
+    policy: AttachedCodeEnvironmentPolicySettings = policyWith(),
+  ) => {
+    const settings = new Map([['attached-agent', policy]]);
+    const mode = resolveAttachedCodeApprovalMode(requested, settings.values());
+    const hook = createAttachedCodeEnvironmentPolicyHook(new Set(settings.keys()), settings, mode);
+    return hook({ toolName, executingAgentId: 'attached-agent' } as never, signal);
+  };
+
+  test.each(['ask', 'acceptEdits'])('asks before a listed MCP tool in %s mode', async (mode) => {
+    await expect(decide(backgroundStart, mode)).resolves.toEqual({
+      decision: 'ask',
+      reason: `${backgroundStart} can modify your attached code environment`,
+    });
+  });
+
+  test('allows a listed MCP tool in fullAccess mode, like bash', async () => {
+    await expect(decide(backgroundStart, 'fullAccess')).resolves.toEqual({ decision: 'allow' });
+    await expect(decide('bash_tool', 'fullAccess')).resolves.toEqual({ decision: 'allow' });
+  });
+
+  test('leaves an MCP tool that is not listed to the run-wide policy', async () => {
+    for (const mode of ['ask', 'acceptEdits', 'fullAccess']) {
+      await expect(decide('background_status_mcp_code-machine', mode)).resolves.toEqual({});
+      await expect(decide('background_start_mcp_other-server', mode)).resolves.toEqual({});
+    }
+  });
+
+  test.each(['deny', 'allow'] as const)(
+    'applies a commandExecution setting of %s to a listed MCP tool as to bash',
+    async (setting) => {
+      const policy = policyWith({ settings: { permissions: { commandExecution: setting } } });
+      const forBash = await decide('bash_tool', 'ask', policy);
+      const forListed = await decide(backgroundStart, 'ask', policy);
+      expect(forListed.decision).toBe(setting === 'deny' ? 'deny' : 'ask');
+      expect(forListed.decision).toBe(forBash.decision);
+      const unattended = await decide(backgroundStart, undefined, policy);
+      expect(unattended.decision).toBe(setting);
+      expect(unattended.decision).toBe((await decide('bash_tool', undefined, policy)).decision);
+    },
+  );
+
+  test('denies a listed MCP tool that cannot be attributed to an agent', async () => {
+    const settings = new Map([['attached-agent', policyWith()]]);
+    const hook = createAttachedCodeEnvironmentPolicyHook(new Set(settings.keys()), settings);
+    await expect(hook({ toolName: backgroundStart } as never, signal)).resolves.toMatchObject({
+      decision: 'deny',
+    });
+    await expect(
+      hook({ toolName: 'background_status_mcp_code-machine' } as never, signal),
+    ).resolves.toEqual({});
+  });
+
+  test('makes a listed MCP tool pause-capable at admission only while commands ask', () => {
+    const bypassPolicy = { enabled: true, mode: 'bypass' as const };
+    const canPause = (requested: unknown, toolName: string) => {
+      const settings = new Map([['attached-agent', policyWith()]]);
+      return canAgentGraphPause({
+        policy: bypassPolicy,
+        agents: [{ id: 'attached-agent', tools: [toolName] }],
+        resolvedProgrammaticHooks: buildAttachedCodeEnvironmentAdmissionHooks(
+          new Set(settings.keys()),
+          settings,
+          resolveAttachedCodeApprovalMode(requested, settings.values()),
+        ),
+      });
+    };
+    expect(canPause('ask', backgroundStart)).toBe(true);
+    expect(canPause('acceptEdits', backgroundStart)).toBe(true);
+    expect(canPause('fullAccess', backgroundStart)).toBe(false);
+    expect(canPause('ask', 'background_status_mcp_code-machine')).toBe(false);
+  });
+});

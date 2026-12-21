@@ -962,6 +962,27 @@ describe('attached code environment user config schema', () => {
     },
   );
 
+  it('lets the command permission list other tools governed like bash, and only it', () => {
+    const permissions = {
+      commandExecution: {
+        allowed: ['allow', 'ask'],
+        default: 'ask',
+        tools: ['mcp:code-machine:background_start'],
+      },
+    };
+    expect(codeEnvironmentUserConfigSchema.parse({ permissions })).toEqual({ permissions });
+    expect(
+      codeEnvironmentUserConfigSchema.safeParse({
+        permissions: { commandExecution: { ...permissions.commandExecution, default: 'deny' } },
+      }).success,
+    ).toBe(false);
+    expect(
+      codeEnvironmentUserConfigSchema.safeParse({
+        permissions: { fileWrite: permissions.commandExecution },
+      }).success,
+    ).toBe(false);
+  });
+
   it.each([1, 200, 500])('accepts a default read window of %i lines', (defaultReadFileLines) => {
     expect(codeEnvironmentUserConfigSchema.parse({ limits: { defaultReadFileLines } })).toEqual({
       limits: { defaultReadFileLines },

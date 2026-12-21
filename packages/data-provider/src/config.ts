@@ -1609,21 +1609,34 @@ export type CodeEnvironmentPermissionDecision = z.infer<
   typeof codeEnvironmentPermissionDecisionSchema
 >;
 
-const codeEnvironmentPermissionFieldSchema = z
+const codeEnvironmentPermissionFieldObjectSchema = z
   .object({
     allowed: z.array(codeEnvironmentPermissionDecisionSchema).min(1),
     default: codeEnvironmentPermissionDecisionSchema.optional().default('ask'),
   })
-  .strict()
-  .superRefine((field, context) => {
-    if (!field.allowed.includes(field.default)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['default'],
-        message: 'Permission default must be included in allowed values',
-      });
-    }
-  });
+  .strict();
+
+function requireAllowedDefault(
+  field: z.infer<typeof codeEnvironmentPermissionFieldObjectSchema>,
+  context: z.RefinementCtx,
+): void {
+  if (!field.allowed.includes(field.default)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['default'],
+      message: 'Permission default must be included in allowed values',
+    });
+  }
+}
+
+const codeEnvironmentPermissionFieldSchema =
+  codeEnvironmentPermissionFieldObjectSchema.superRefine(requireAllowedDefault);
+
+/** Snotra: `tools` lists other tools (tool-approval patterns, e.g. `mcp:<server>:<tool>`)
+ * that this machine's command permission and the turn's approval mode govern like `bash`. */
+const codeEnvironmentCommandPermissionFieldSchema = codeEnvironmentPermissionFieldObjectSchema
+  .extend({ tools: z.array(z.string().min(1)).optional() })
+  .superRefine(requireAllowedDefault);
 
 /** Existing attached commands used a fixed 30-second execution budget. */
 export const CODE_ENVIRONMENT_COMMAND_TIMEOUT_DEFAULT_MS = 30_000;
@@ -1680,7 +1693,7 @@ export const codeEnvironmentUserConfigSchema = z
     permissions: z
       .object({
         fileWrite: codeEnvironmentPermissionFieldSchema.optional(),
-        commandExecution: codeEnvironmentPermissionFieldSchema.optional(),
+        commandExecution: codeEnvironmentCommandPermissionFieldSchema.optional(),
       })
       .strict()
       .optional(),

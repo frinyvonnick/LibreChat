@@ -258,6 +258,24 @@ export function matchesToolApprovalPatterns(
 }
 
 /**
+ * One anchored regex source for a `PreToolUse` matcher that matches the runtime names
+ * `matchesToolApprovalPatterns` matches as a non-granting (`ask` / `deny`) list: an `mcp:`
+ * entry may split the name at any `_mcp_` delimiter, as the matcher's loop does.
+ */
+export function toolApprovalPatternsMatcher(patterns: readonly string[]): string {
+  const inner = (regex: RegExp): string => regex.source.slice(1, -1);
+  const delimiter = Constants.mcp_delimiter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const sources = patterns.map((pattern) => {
+    const mcp = parseMCPToolApprovalPattern(pattern);
+    if (!mcp) {
+      return inner(globToRegex(pattern));
+    }
+    return `(?:${inner(mcp.tool)})${delimiter}(?:${inner(mcp.server)})`;
+  });
+  return `^(?:${sources.join('|')})$`;
+}
+
+/**
  * The SDK globs every entry against the whole tool name, which cannot express a server
  * boundary. For one concrete call, each `mcp:` entry becomes that tool's literal name when
  * it matches and is dropped when it does not, so the SDK decides exactly as the local
