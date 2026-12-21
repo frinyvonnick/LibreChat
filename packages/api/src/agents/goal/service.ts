@@ -1,6 +1,10 @@
 import { randomUUID } from 'crypto';
 import { logger } from '@librechat/data-schemas';
-import { isEphemeralAgentId } from 'librechat-data-provider';
+import {
+  formatGoalRelaunchInput,
+  isEphemeralAgentId,
+  parseGoalCommand,
+} from 'librechat-data-provider';
 import type {
   AppConfig,
   ConversationGoalMethods,
@@ -17,7 +21,7 @@ import type { AgentTriggerEnqueueOptions } from '../triggers/delivery';
 import type { QueuedTurnPrecedenceMethods } from '../precedence';
 import type { GoalTurnOutcome } from './rules';
 import { buildGoalTranscript, createCustomEndpointGoalCompletion, evaluateGoal } from './evaluator';
-import { formatGoalRelaunchInput, parseGoalCommand } from './command';
+
 import { createAgentTriggerEnvelope } from '../triggers/envelope';
 import { decideGoalByRules, readGoalTurnFacts } from './rules';
 import { AgentTriggerExecutionError } from '../triggers/host';

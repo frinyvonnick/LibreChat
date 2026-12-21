@@ -55,3 +55,28 @@ export function parseGoalRelaunchInput(text: unknown): GoalRelaunchLine | null {
   }
   return { relaunch: Number(match[1]), maxRelaunches: Number(match[2]), reason: match[3] };
 }
+
+export type TConversationGoalStatus =
+  | 'active'
+  | 'paused'
+  | 'waiting_for_human'
+  | 'met'
+  | 'impossible'
+  | 'budget_exhausted'
+  | 'cleared';
+
+/** A conversation's goal as GET /api/agents/chat/goal/:conversationId shows it. */
+export interface TConversationGoal {
+  conversationId: string;
+  condition: string;
+  status: TConversationGoalStatus;
+  startedAt: string;
+  relaunches: number;
+  maxRelaunches?: number;
+  pendingRelaunch: number | null;
+  lastVerdict: { verdict: string; reason: string; at: string } | null;
+}
+
+export interface TConversationGoalResponse {
+  goal: TConversationGoal | null;
+}

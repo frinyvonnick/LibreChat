@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { parseGoalCommand } = require('@librechat/api');
+const { parseGoalCommand } = require('librechat-data-provider');
 const { getGoalService } = require('~/server/services/Agents/goals');
 
 /** What the person may see of a goal: no owner, no internal counters. */

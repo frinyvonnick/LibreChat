@@ -12,6 +12,7 @@ import type { TMessage } from 'librechat-data-provider';
 import type { TMessageContentProps, TDisplayProps } from '~/common';
 import AttachmentRecoveryActions from '~/components/Messages/Content/Error/recovery';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import GoalRelaunchText, { isGoalRelaunchText } from './GoalRelaunchText';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
 import { useLocalize, useOnline } from '~/hooks';
@@ -109,6 +110,9 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
   const content = useMemo(() => {
     if (!isCreatedByUser) {
       return <Markdown content={text} isLatestMessage={isLatestMessage} />;
+    }
+    if (isGoalRelaunchText(text)) {
+      return <GoalRelaunchText text={text} />;
     }
     if (enableUserMsgMarkdown) {
       return <MarkdownLite content={text} />;

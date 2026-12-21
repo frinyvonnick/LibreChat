@@ -78,6 +78,7 @@ import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
+import GoalChip, { useGoalCommand } from './GoalChip';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
@@ -642,26 +643,43 @@ const ChatForm = memo(function ChatForm({
   /** Answer mode, then during-run steering or queueing (a run in flight, or a
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
+  const handleGoalCommand = useGoalCommand(conversationId);
   const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
-      !target.ready || routePending
-        ? false
-        : submitFromComposer(
-            {
-              answerMode,
-              steering,
-              submitMessage: (message) => {
-                const result = submitMessage(message);
-                if (result !== false) {
-                  clearAllDrafts(getPendingDraftId(index));
-                }
-                return result;
-              },
-              reset: () => methods.reset(),
-            },
-            data,
-          ),
-    [answerMode, steering, submitMessage, methods, index, target.ready, routePending],
+    (data: { text: string }): false | void => {
+      if (!target.ready || routePending) {
+        return false;
+      }
+      /** `/goal` and `/goal clear` read or stop the goal; they start no turn. */
+      if (index === 0 && handleGoalCommand(data.text)) {
+        methods.reset();
+        return;
+      }
+      return submitFromComposer(
+        {
+          answerMode,
+          steering,
+          submitMessage: (message) => {
+            const result = submitMessage(message);
+            if (result !== false) {
+              clearAllDrafts(getPendingDraftId(index));
+            }
+            return result;
+          },
+          reset: () => methods.reset(),
+        },
+        data,
+      );
+    },
+    [
+      answerMode,
+      steering,
+      submitMessage,
+      methods,
+      index,
+      target.ready,
+      routePending,
+      handleGoalCommand,
+    ],
   );
 
   return (
@@ -681,15 +699,18 @@ const ChatForm = memo(function ChatForm({
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
       queue={
-        steering.enabled && (
-          <Queue
-            steering={steering}
-            conversationId={conversationId}
-            onRestoreToComposer={restoreReclaimedSteer}
-            canRestoreToComposer={canRestoreToComposer}
-            onStartNewChat={startQueuedInNewChat}
-          />
-        )
+        <>
+          {index === 0 && <GoalChip conversationId={conversationId} isSubmitting={isSubmitting} />}
+          {steering.enabled && (
+            <Queue
+              steering={steering}
+              conversationId={conversationId}
+              onRestoreToComposer={restoreReclaimedSteer}
+              canRestoreToComposer={canRestoreToComposer}
+              onStartNewChat={startQueuedInNewChat}
+            />
+          )}
+        </>
       }
       contextRail={
         project || codeWorkspace.visible ? (

@@ -3,7 +3,7 @@ import {
   formatGoalRelaunchInput,
   parseGoalRelaunchInput,
   GOAL_RELAUNCH_PREFIX,
-} from './command';
+} from './goal';
 
 describe('parseGoalCommand', () => {
   it('reads a condition after /goal', () => {

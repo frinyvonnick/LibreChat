@@ -130,6 +130,7 @@ export enum QueryKeys {
   codeEnvironments = 'codeEnvironments',
   codeSetupAttempt = 'codeSetupAttempt',
   agentQueuedTurns = 'agentQueuedTurns',
+  conversationGoal = 'conversationGoal',
   /* Combined Pinned-section display order (favorites + pinned chats) */
   pinnedOrder = 'pinnedOrder',
 }

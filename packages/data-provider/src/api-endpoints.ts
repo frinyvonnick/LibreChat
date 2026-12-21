@@ -433,6 +433,10 @@ export const agentQueuedTurnsByConversation = (
 export const agentQueuedTurn = (queuedTurnId: string) =>
   `${agentQueuedTurnsRoot}/${encodeURIComponent(queuedTurnId)}`;
 
+/** `/goal` of an agent conversation: read, or cleared by the composer's Stop button. */
+export const conversationGoal = (conversationId: string) =>
+  `${BASE_URL}/api/agents/chat/goal/${encodeURIComponent(conversationId)}`;
+
 export const mcp = {
   tools: `${BASE_URL}/api/mcp/tools`,
   servers: `${BASE_URL}/api/mcp/servers`,

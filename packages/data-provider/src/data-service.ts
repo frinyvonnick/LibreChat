@@ -37,6 +37,7 @@ import type {
 import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from './types/insights';
 import type { ScheduleMCPConsentView, ConfirmScheduleMCPConsent } from './types/scheduleConsent';
 import type { CodeSetupAttempt, CodeSetupApprovalRequest } from './codeSetup';
+import type { TConversationGoalResponse } from './goal';
 import type { TFileConfig } from './file-config';
 import type * as tl from './types/tools';
 import type * as t from './types';
@@ -1707,6 +1708,14 @@ export async function enqueueAgentQueuedTurn(
     }
     throw error;
   }
+}
+
+export function getConversationGoal(conversationId: string): Promise<TConversationGoalResponse> {
+  return request.get(endpoints.conversationGoal(conversationId));
+}
+
+export function clearConversationGoal(conversationId: string): Promise<TConversationGoalResponse> {
+  return request.delete(endpoints.conversationGoal(conversationId));
 }
 
 export function listAgentQueuedTurns(
