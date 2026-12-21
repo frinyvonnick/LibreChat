@@ -1034,7 +1034,7 @@ describe('buildInlineMemoryContext', () => {
     expect(getFormattedMemories).not.toHaveBeenCalled();
   });
 
-  it('keeps failed loads distinct from an empty store', async () => {
+  it('falls back to the memory introduction when the store read rejects', async () => {
     const getFormattedMemories = jest.fn().mockRejectedValue(new Error('read failed'));
     await expect(
       buildInlineMemoryContext({
@@ -1044,10 +1044,10 @@ describe('buildInlineMemoryContext', () => {
         memoryAvailable: true,
         getFormattedMemories,
       }),
-    ).resolves.toBe('');
+    ).resolves.toBe(memoryInstructions);
   });
 
-  it('suppresses guidance when a real database read is marked as failed', async () => {
+  it('announces persistent memory when a real database read is marked as failed', async () => {
     const getFormattedMemories = jest.fn().mockResolvedValue({
       withKeys: undefined,
       withoutKeys: undefined,
@@ -1062,7 +1062,7 @@ describe('buildInlineMemoryContext', () => {
         memoryAvailable: true,
         getFormattedMemories,
       }),
-    ).resolves.toBe('');
+    ).resolves.toBe(memoryInstructions);
     expect(getFormattedMemories).toHaveBeenCalledTimes(1);
   });
 

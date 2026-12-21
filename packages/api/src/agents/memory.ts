@@ -546,10 +546,16 @@ export async function buildInlineMemoryContext({
       agentId: getMemoryAgentId(agent),
       getFormattedMemories,
     });
+    /** Prompt-cache policy: a failed read must not move the system-message prefix.
+     *  Fall back to the empty-store introduction so the prefix stays byte-stable;
+     *  `readFailed` stays true for the rest of the code (extraction is skipped). */
+    if (memories.readFailed) {
+      return memoryInstructions;
+    }
     return formatMemoryContext(memories.withKeys) ?? '';
   } catch (error) {
     logger.error('[memory] Error loading inline agent memory context', error);
-    return '';
+    return memoryInstructions;
   }
 }
 
