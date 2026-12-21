@@ -33,6 +33,7 @@ import {
   CodeHighlightThrottleContext,
   normalizeCodeHighlightThrottleMs,
 } from '~/components/Chat/Messages/Content/Parts/useLazyHighlight';
+import { MCPAppPanelProvider } from '~/components/MCPUIResource/mcpAppPanel'; // fork (snotra)
 import { ComposerHostProvider, appComposerHost } from '~/Providers/ComposerHostContext';
 import { StreamHostProvider, appStreamHost } from '~/Providers/StreamHostContext';
 import KeyboardShortcutsDialog from '~/components/Nav/KeyboardShortcutsDialog';
@@ -225,7 +226,9 @@ function RootLayout() {
                         ready={isConfigReady && configError == null}
                         userId={user?.id}
                       >
-                        <Outlet />
+                        <MCPAppPanelProvider>
+                          <Outlet />
+                        </MCPAppPanelProvider>
                       </MCPAppsPolicyProvider>
                     </div>
                     {/* Without the strip the scrim exists only for the travel:

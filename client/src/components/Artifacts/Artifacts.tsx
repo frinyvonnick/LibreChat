@@ -25,6 +25,7 @@ import {
   normalizeArtifactType,
 } from '~/utils/artifacts';
 import { copyWithinDocument, openUndockedWindow, prepareUndockedDocument } from './undockedWindow';
+import { MCP_APP_ARTIFACT_TYPE } from '~/components/MCPUIResource/mcpAppArtifact'; // fork (snotra)
 import { artifactsOpenedArtifactId, artifactsPaneFocusRequest, undockedArtifacts } from './state';
 import { displayFilename } from '~/components/Chat/Messages/Content/Parts/attachmentTypes';
 import { useArtifactsContext, useShareContext, useMutationState } from '~/Providers';
@@ -629,24 +630,27 @@ export default function Artifacts() {
               {/* A capability that turns off while the pane is out there must
                   not take away the only way back, so an undocked pane always
                   keeps the control that docks it. */}
-              {!isMobile && (canUndock || isUndocked) && (
-                <Button
-                  ref={undockButtonRef}
-                  size="icon"
-                  variant="ghost"
-                  className="h-9 w-9"
-                  onClick={toggleUndock}
-                  aria-label={localize(
-                    isUndocked ? 'com_ui_dock_artifacts' : 'com_ui_undock_artifacts',
-                  )}
-                >
-                  {isUndocked ? (
-                    <PanelRight className="size-4 rtl:-scale-x-100" aria-hidden="true" />
-                  ) : (
-                    <PictureInPicture2 className="size-4" aria-hidden="true" />
-                  )}
-                </Button>
-              )}
+              {/* Fork (snotra): the App Bridge listens on the main window, so an MCP App
+                  cannot run undocked; the pane does not offer to undock it. */}
+              {!isMobile &&
+                ((canUndock && currentArtifact.type !== MCP_APP_ARTIFACT_TYPE) || isUndocked) && (
+                  <Button
+                    ref={undockButtonRef}
+                    size="icon"
+                    variant="ghost"
+                    className="h-9 w-9"
+                    onClick={toggleUndock}
+                    aria-label={localize(
+                      isUndocked ? 'com_ui_dock_artifacts' : 'com_ui_undock_artifacts',
+                    )}
+                  >
+                    {isUndocked ? (
+                      <PanelRight className="size-4 rtl:-scale-x-100" aria-hidden="true" />
+                    ) : (
+                      <PictureInPicture2 className="size-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                )}
               <Button
                 size="icon"
                 variant="ghost"

@@ -20,6 +20,7 @@ export default function BridgedAppFrame({
   closeButtonRef,
   openButtonRef,
   defaultHeight,
+  fill = false,
 }: {
   app: UIResource;
   userId: string;
@@ -27,6 +28,8 @@ export default function BridgedAppFrame({
   closeButtonRef: React.RefObject<HTMLButtonElement>;
   openButtonRef: React.RefObject<HTMLButtonElement>;
   defaultHeight: number;
+  /** Fork (snotra): fill the artifacts pane instead of taking the size the app asks for. */
+  fill?: boolean;
 }) {
   const localize = useLocalize();
   const { policy } = useMCPAppsHost();
@@ -72,8 +75,8 @@ export default function BridgedAppFrame({
   } else if (frame.status !== 'tornDown') {
     body = (
       <div
-        className="relative my-2 overflow-hidden"
-        style={{ height: frame.height, width: frame.width, maxWidth: '100%' }}
+        className={fill ? 'relative size-full overflow-hidden' : 'relative my-2 overflow-hidden'}
+        style={fill ? undefined : { height: frame.height, width: frame.width, maxWidth: '100%' }}
       >
         <MCPAppFrame frame={frame} resource={app} spinner />
       </div>

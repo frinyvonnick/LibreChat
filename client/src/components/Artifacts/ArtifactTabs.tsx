@@ -4,6 +4,8 @@ import * as Tabs from '@radix-ui/react-tabs';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { editor } from 'monaco-editor';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
+import { MCP_APP_ARTIFACT_TYPE } from '~/components/MCPUIResource/mcpAppArtifact'; // fork (snotra)
+import MCPAppPanelFrame from '~/components/MCPUIResource/MCPAppPanelFrame'; // fork (snotra)
 import { MermaidRenderer } from '~/components/Messages/Content/Mermaid/Mermaid';
 import { CANVAS_PAGE_ARTIFACT_TYPE } from './canvasDropTools'; // fork (snotra)
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
@@ -90,6 +92,9 @@ function MermaidArtifactTabs({
 export default function ArtifactTabs(props: ArtifactTabsProps) {
   if (props.artifact.type === CANVAS_PAGE_ARTIFACT_TYPE) {
     return <CanvasPageFrame artifact={props.artifact} />; // fork (snotra)
+  }
+  if (props.artifact.type === MCP_APP_ARTIFACT_TYPE) {
+    return <MCPAppPanelFrame artifact={props.artifact} />; // fork (snotra)
   }
   if (normalizeArtifactType(props.artifact.type ?? '') === MERMAID_ARTIFACT_TYPE) {
     return (

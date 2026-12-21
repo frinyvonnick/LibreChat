@@ -14,6 +14,7 @@ import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources, getInlineResourceHtml } from '~/utils/mcpApps';
 import { useIsMessagesViewReadOnly } from '~/Providers/MessagesViewContext';
+import { useMCPAppPanel } from './mcpAppPanel'; // fork (snotra)
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
 import { useLocalize } from '~/hooks';
@@ -52,6 +53,34 @@ function CapacityNotice() {
  */
 export const MCPAppSuppressionContext = React.createContext<ReadonlySet<TAttachment> | null>(null);
 
+/** Fork (snotra): moves the app to the artifacts pane; the thread keeps a card. */
+function MoveToPanelButton({
+  app,
+  ordinal,
+  onClick,
+}: {
+  app: UIResource;
+  ordinal: number;
+  onClick: () => void;
+}) {
+  const localize = useLocalize();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="ms-2"
+      onClick={onClick}
+      aria-label={localize('com_ui_mcp_app_open_in_panel_named', {
+        0: app.toolName,
+        1: String(ordinal),
+      })}
+    >
+      {localize('com_ui_mcp_app_open_in_panel')}
+    </Button>
+  );
+}
+
 function ActiveMCPAppView({
   app,
   userId,
@@ -59,6 +88,7 @@ function ActiveMCPAppView({
   closeButtonRef,
   openButtonRef,
   ordinal,
+  moveToPanel,
 }: {
   app: UIResource;
   userId: string;
@@ -66,6 +96,7 @@ function ActiveMCPAppView({
   closeButtonRef: React.RefObject<HTMLButtonElement>;
   openButtonRef: React.RefObject<HTMLButtonElement>;
   ordinal: number;
+  moveToPanel: (() => void) | null;
 }) {
   const localize = useLocalize();
   return (
@@ -80,6 +111,7 @@ function ActiveMCPAppView({
       >
         {localize('com_ui_mcp_app_close')}
       </Button>
+      {moveToPanel && <MoveToPanelButton app={app} ordinal={ordinal} onClick={moveToPanel} />}
       <Suspense fallback={<BridgeLoading />}>
         <BridgedAppFrame
           app={app}
@@ -96,10 +128,12 @@ function ActiveMCPAppView({
 
 const MCPAppView = React.memo(function MCPAppView({
   app,
+  appKey,
   userId,
   ordinal,
 }: {
   app: UIResource;
+  appKey: string;
   userId: string;
   ordinal: number;
 }) {
@@ -143,7 +177,7 @@ const MCPAppView = React.memo(function MCPAppView({
     },
     [releaseView, viewKey],
   );
-  const open = () => {
+  const open = useCallback(() => {
     if (unavailable) return;
     const reserved = reserveView(viewKey);
     if (!reserved) {
@@ -153,7 +187,25 @@ const MCPAppView = React.memo(function MCPAppView({
     focusAfterTransition.current = 'close';
     setAtCapacity(false);
     setOpened(true);
-  };
+  }, [unavailable, reserveView, viewKey]);
+  /* Fork (snotra): one live frame per app. Moving to the pane closes the thread view first, so
+   * its slot is free for the pane; bringing it back opens it here once the pane has let go. */
+  const panel = useMCPAppPanel();
+  const inPanel = panel != null && panel.shownKey === appKey;
+  const [returnPending, setReturnPending] = useState(false);
+  const moveToPanel = useCallback(() => {
+    if (panel == null) return;
+    releaseView(viewKey);
+    setOpened(false);
+    setAtCapacity(false);
+    panel.show(appKey, app);
+  }, [panel, releaseView, viewKey, appKey, app]);
+  useEffect(() => {
+    if (returnPending && !inPanel) {
+      setReturnPending(false);
+      open();
+    }
+  }, [returnPending, inPanel, open]);
   if (unavailable) {
     return (
       <div
@@ -161,6 +213,31 @@ const MCPAppView = React.memo(function MCPAppView({
         data-mcp-app-view={app.toolName}
       >
         {localize('com_ui_mcp_app_shared_unavailable')}
+      </div>
+    );
+  }
+  if (inPanel) {
+    return (
+      <div className="my-2" data-mcp-app-view={app.toolName}>
+        <div className="border-border-light bg-surface-secondary text-text-secondary flex min-h-16 items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+          <span className="min-w-0 flex-1 truncate">{app.toolName}</span>
+          <span>{localize('com_ui_mcp_app_in_panel')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setReturnPending(true);
+              panel.hide();
+            }}
+            aria-label={localize('com_ui_mcp_app_back_to_thread_named', {
+              0: app.toolName,
+              1: String(ordinal),
+            })}
+          >
+            {localize('com_ui_mcp_app_back_to_thread')}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -174,6 +251,7 @@ const MCPAppView = React.memo(function MCPAppView({
           closeButtonRef={closeButtonRef}
           openButtonRef={openButtonRef}
           ordinal={ordinal}
+          moveToPanel={panel != null ? moveToPanel : null}
         />
       ) : (
         <div className="border-border-light bg-surface-secondary text-text-secondary flex min-h-16 items-center gap-3 rounded-lg border px-4 py-3 text-sm">
@@ -191,6 +269,7 @@ const MCPAppView = React.memo(function MCPAppView({
           >
             {localize('com_ui_mcp_app_open')}
           </Button>
+          {panel != null && <MoveToPanelButton app={app} ordinal={ordinal} onClick={moveToPanel} />}
           {atCapacity && <CapacityNotice />}
         </div>
       )}
@@ -232,6 +311,7 @@ export function MCPAppViews({
       {apps.map(({ key, resource }, index) => (
         <MCPAppView
           key={JSON.stringify([userId, key])}
+          appKey={JSON.stringify([userId, key])}
           app={resource}
           userId={userId}
           ordinal={ordinalStart + index}
