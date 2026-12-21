@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { logger } from '@librechat/data-schemas';
-import { Tools, FileContext } from 'librechat-data-provider';
 import { Constants as AgentConstants } from '@librechat/agents';
+import { Tools, FileContext, Constants } from 'librechat-data-provider';
 import type { TFile, TurnFileConsumers, CodeWorkspaceOperation } from 'librechat-data-provider';
 import type { CodeEnvFile } from '@librechat/agents';
 import type { WorkspaceAttachmentAgent, WorkspaceImportRecord } from './attachments';
@@ -300,7 +300,7 @@ describe('import_file contract validation', () => {
           protocolVersion: 1,
           operation: 'import_file',
           workspaceId: 'primary',
-          path: '.librechat/attachments/a.txt',
+          path: '.snotra/attachments/a.txt',
           created: true,
           bytesWritten: 1,
           sha256: 'f'.repeat(64),
@@ -316,7 +316,7 @@ describe('import_file contract validation', () => {
           protocolVersion: 1,
           operation: 'import_file',
           workspaceId: 'primary',
-          path: '.librechat/attachments/a.txt',
+          path: '.snotra/attachments/a.txt',
           source: { storage_session_id: 's', id: 'o' },
           bytes: 1,
           sha256: 'a'.repeat(64),
@@ -351,7 +351,7 @@ describe('import_file contract validation', () => {
           protocolVersion: 1,
           operation: 'import_file',
           workspaceId: 'primary',
-          path: '.librechat/attachments/a.txt',
+          path: '.snotra/attachments/a.txt',
           source: { storage_session_id: '-V1StGXR8_Z5jdHi6B-my', id: '_ZvTqYz0fN3pX8kLm2Qw1' },
           bytes: 1,
           sha256: 'a'.repeat(64),
@@ -383,7 +383,7 @@ describe('import_file contract validation', () => {
 });
 
 describe('primeWorkspaceAttachments', () => {
-  it('copies chat files into .librechat/attachments and lists their workspace paths', async () => {
+  it('copies chat files into .snotra/attachments/<conversation> and lists their workspace paths', async () => {
     const worker = createFakeWorker();
     const { deps, records } = createDeps(worker);
     const zip = remember(chatFile('release prep.zip', 'zip-bytes', worker.objects));
@@ -392,15 +392,15 @@ describe('primeWorkspaceAttachments', () => {
 
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.get('root:.librechat/attachments/release prep.zip')).toBe('zip-bytes');
-    expect(worker.files.get('root:.librechat/attachments/data.csv')).toBe('a,b\n1,2\n');
-    expect(worker.files.get('root:.librechat/attachments/.gitignore')).toBe('*\n');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/release prep.zip')).toBe('zip-bytes');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/data.csv')).toBe('a,b\n1,2\n');
+    expect(worker.files.get('root:.snotra/attachments/.gitignore')).toBe('*\n');
     const imports = worker.requests.filter((request) => request.operation === 'import_file');
     expect(imports).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           workspaceId: 'primary',
-          path: '.librechat/attachments/release prep.zip',
+          path: '.snotra/attachments/convo-1/release prep.zip',
           source: { storage_session_id: zip.source.storage_session_id, id: zip.source.file_id },
           bytes: 9,
           sha256: sha('zip-bytes'),
@@ -410,12 +410,12 @@ describe('primeWorkspaceAttachments', () => {
     );
     const note = agent.dynamicToolContextMap?.[Tools.execute_code] as string;
     expect(note).toContain('every workspace tool');
-    expect(note).toContain('.librechat/attachments/release prep.zip (attached by user)');
-    expect(note).toContain('.librechat/attachments/data.csv (attached by user)');
+    expect(note).toContain('.snotra/attachments/convo-1/release prep.zip (attached by user)');
+    expect(note).toContain('.snotra/attachments/convo-1/data.csv (attached by user)');
     expect(note).not.toContain('$LIBRECHAT_CODE_DATA_DIR');
     expect(records.map((record) => record.copy?.target.path).sort()).toEqual([
-      '.librechat/attachments/data.csv',
-      '.librechat/attachments/release prep.zip',
+      '.snotra/attachments/convo-1/data.csv',
+      '.snotra/attachments/convo-1/release prep.zip',
     ]);
     expect(records[0].digest).toEqual(
       expect.objectContaining({ sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }),
@@ -436,7 +436,7 @@ describe('primeWorkspaceAttachments', () => {
     expect(worker.requests).toHaveLength(2);
     expect(digests).toEqual([report.file.file_id]);
     expect(nextAgent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/report.pdf',
+      '.snotra/attachments/convo-1/report.pdf',
     );
   });
 
@@ -444,7 +444,7 @@ describe('primeWorkspaceAttachments', () => {
     const worker = createFakeWorker();
     const { deps } = createDeps(worker);
     const report = remember(chatFile('report.pdf', 'pdf', worker.objects));
-    worker.files.set('root:.librechat/attachments/report.pdf', 'pdf');
+    worker.files.set('root:.snotra/attachments/report.pdf', 'pdf');
 
     const agent = agentWith(attachedContext(), [report]);
     await primeWorkspaceAttachments({
@@ -452,23 +452,62 @@ describe('primeWorkspaceAttachments', () => {
       deps: { ...deps, conversationId: undefined },
     });
 
+    expect(worker.files.get('root:.snotra/attachments/report.pdf')).toBe('pdf');
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/report.pdf (attached by user)',
+      '.snotra/attachments/report.pdf (attached by user)',
     );
+  });
+
+  it('copies at the folder root when the conversation is new or its id is not a safe segment', async () => {
+    const worker = createFakeWorker();
+    const { deps } = createDeps(worker);
+    const file = remember(chatFile('a.txt', 'a', worker.objects));
+
+    await primeWorkspaceAttachments({
+      agents: [agentWith(attachedContext(), [file])],
+      deps: { ...deps, conversationId: Constants.NEW_CONVO as string },
+    });
+    const unsafe = remember(chatFile('b.txt', 'b', worker.objects));
+    await primeWorkspaceAttachments({
+      agents: [agentWith(attachedContext(), [unsafe])],
+      deps: { ...deps, conversationId: '../elsewhere' },
+    });
+
+    expect(worker.files.get('root:.snotra/attachments/a.txt')).toBe('a');
+    expect(worker.files.get('root:.snotra/attachments/b.txt')).toBe('b');
+    expect(
+      worker.requests
+        .filter((request) => request.operation === 'import_file')
+        .every((request) => request.path.startsWith('.snotra/attachments/')),
+    ).toBe(true);
+  });
+
+  it('copies at the folder root when the conversation id is a reserved Windows device name', async () => {
+    const worker = createFakeWorker();
+    const { deps } = createDeps(worker);
+    const file = remember(chatFile('a.txt', 'a', worker.objects));
+
+    await primeWorkspaceAttachments({
+      agents: [agentWith(attachedContext(), [file])],
+      deps: { ...deps, conversationId: 'nul' },
+    });
+
+    expect(worker.files.get('root:.snotra/attachments/a.txt')).toBe('a');
+    expect(worker.files.has('root:.snotra/attachments/nul/a.txt')).toBe(false);
   });
 
   it('moves a file to the next free name when a different file holds its name', async () => {
     const worker = createFakeWorker();
     const { deps } = createDeps(worker);
     const report = remember(chatFile('report.pdf', 'new pdf', worker.objects));
-    worker.files.set('root:.librechat/attachments/report.pdf', 'someone else');
+    worker.files.set('root:.snotra/attachments/convo-1/report.pdf', 'someone else');
 
     const agent = agentWith(attachedContext(), [report]);
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.get('root:.librechat/attachments/report (2).pdf')).toBe('new pdf');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/report (2).pdf')).toBe('new pdf');
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/report (2).pdf (attached by user)',
+      '.snotra/attachments/convo-1/report (2).pdf (attached by user)',
     );
   });
 
@@ -481,11 +520,11 @@ describe('primeWorkspaceAttachments', () => {
     const agent = agentWith(attachedContext(), [second, first]);
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.get('root:.librechat/attachments/notes.txt')).toBe('one');
-    expect(worker.files.get('root:.librechat/attachments/Notes (2).txt')).toBe('two');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/notes.txt')).toBe('one');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/Notes (2).txt')).toBe('two');
     const note = agent.dynamicToolContextMap?.[Tools.execute_code] as string;
     expect(note).toContain(
-      '.librechat/attachments/Notes (2).txt (attached by user) (uploaded as Notes.txt)',
+      '.snotra/attachments/convo-1/Notes (2).txt (attached by user) (uploaded as Notes.txt)',
     );
   });
 
@@ -504,7 +543,7 @@ describe('primeWorkspaceAttachments', () => {
     expect(worker.requests.filter((request) => request.operation === 'import_file')).toHaveLength(
       4,
     );
-    expect(worker.files.get('root:.librechat/attachments/.gitignore')).toBe('*\n');
+    expect(worker.files.get('root:.snotra/attachments/.gitignore')).toBe('*\n');
   });
 
   it('stops copying once the user changes the ignore file', async () => {
@@ -512,28 +551,28 @@ describe('primeWorkspaceAttachments', () => {
     const { deps } = createDeps(worker);
     const first = remember(chatFile('a.txt', 'a', worker.objects));
     await primeWorkspaceAttachments({ agents: [agentWith(attachedContext(), [first])], deps });
-    worker.files.set('root:.librechat/attachments/.gitignore', '*.log\n');
+    worker.files.set('root:.snotra/attachments/.gitignore', '*.log\n');
 
     const later = remember(chatFile('b.txt', 'b', worker.objects));
     const agent = agentWith(attachedContext(), [later]);
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.has('root:.librechat/attachments/b.txt')).toBe(false);
+    expect(worker.files.has('root:.snotra/attachments/convo-1/b.txt')).toBe(false);
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      'b.txt (attached by user): the existing .librechat/attachments/.gitignore',
+      'b.txt (attached by user): the existing .snotra/attachments/.gitignore',
     );
   });
 
   it('treats a truncated read of the ignore file as not ignored', async () => {
     const worker = createFakeWorker({ truncateReads: true });
-    worker.files.set('root:.librechat/attachments/.gitignore', '*\n');
+    worker.files.set('root:.snotra/attachments/.gitignore', '*\n');
     const { deps } = createDeps(worker);
     const file = remember(chatFile('keep.txt', 'k', worker.objects));
     const agent = agentWith(attachedContext(), [file]);
 
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.has('root:.librechat/attachments/keep.txt')).toBe(false);
+    expect(worker.files.has('root:.snotra/attachments/convo-1/keep.txt')).toBe(false);
   });
 
   it('names a converted image for the bytes it holds', async () => {
@@ -544,9 +583,9 @@ describe('primeWorkspaceAttachments', () => {
 
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.get('root:.librechat/attachments/photo.webp')).toBe('webp');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/photo.webp')).toBe('webp');
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/photo.webp (attached by user) (uploaded as photo.heic)',
+      '.snotra/attachments/convo-1/photo.webp (attached by user) (uploaded as photo.heic)',
     );
   });
 
@@ -601,29 +640,29 @@ describe('primeWorkspaceAttachments', () => {
 
   it('keeps an ignore file the user already has when it ignores the folder', async () => {
     const worker = createFakeWorker();
-    worker.files.set('root:.librechat/attachments/.gitignore', '# mine\n*\n');
+    worker.files.set('root:.snotra/attachments/.gitignore', '# mine\n*\n');
     const { deps } = createDeps(worker);
     const file = remember(chatFile('a.txt', 'a', worker.objects));
 
     await primeWorkspaceAttachments({ agents: [agentWith(attachedContext(), [file])], deps });
 
-    expect(worker.files.get('root:.librechat/attachments/.gitignore')).toBe('# mine\n*\n');
-    expect(worker.files.get('root:.librechat/attachments/a.txt')).toBe('a');
+    expect(worker.files.get('root:.snotra/attachments/.gitignore')).toBe('# mine\n*\n');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/a.txt')).toBe('a');
   });
 
   it('copies nothing into a folder whose existing ignore file does not ignore it', async () => {
     const worker = createFakeWorker();
-    worker.files.set('root:.librechat/attachments/.gitignore', '# mine\n*.log\n');
+    worker.files.set('root:.snotra/attachments/.gitignore', '# mine\n*.log\n');
     const { deps } = createDeps(worker);
     const file = remember(chatFile('a.txt', 'a', worker.objects));
     const agent = agentWith(attachedContext(), [file]);
 
     await primeWorkspaceAttachments({ agents: [agent], deps });
 
-    expect(worker.files.has('root:.librechat/attachments/a.txt')).toBe(false);
+    expect(worker.files.has('root:.snotra/attachments/convo-1/a.txt')).toBe(false);
     expect(worker.requests.some((request) => request.operation === 'import_file')).toBe(false);
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      'a.txt (attached by user): the existing .librechat/attachments/.gitignore does not ignore the folder',
+      'a.txt (attached by user): the existing .snotra/attachments/.gitignore does not ignore the folder',
     );
   });
 
@@ -648,8 +687,8 @@ describe('primeWorkspaceAttachments', () => {
 
     const imports = worker.requests.filter((request) => request.operation === 'import_file');
     expect(imports.map((request) => request.workspaceInstanceId)).toEqual([instance, undefined]);
-    expect(worker.files.get(`${instance}:.librechat/attachments/lane.txt`)).toBe('lane');
-    expect(worker.files.get('root:.librechat/attachments/lane.txt')).toBe('lane');
+    expect(worker.files.get(`${instance}:.snotra/attachments/convo-1/lane.txt`)).toBe('lane');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/lane.txt')).toBe('lane');
     expect(new Set(records.map((record) => record.copy?.key)).size).toBe(2);
   });
 
@@ -715,7 +754,7 @@ describe('primeWorkspaceAttachments', () => {
 
     await primeWorkspaceAttachments({ agents: [agentWith(context, [file])], deps });
 
-    expect(worker.files.get('root:.librechat/attachments/report.pdf')).toBe('pdf');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/report.pdf')).toBe('pdf');
   });
 
   it.each([
@@ -739,7 +778,7 @@ describe('primeWorkspaceAttachments', () => {
       );
       expect(records.every((record) => record.copy == null)).toBe(true);
       expect(warn).toHaveBeenCalledWith(
-        '[workspaceAttachments] Could not create .librechat/attachments/.gitignore in workspace primary: unsupported',
+        '[workspaceAttachments] Could not create .snotra/attachments/.gitignore in workspace primary: unsupported',
         {
           type: 'WorkspaceToolHttpError',
           reason: 'rejected',
@@ -889,7 +928,7 @@ describe('primeWorkspaceAttachments', () => {
 
     expect(Date.now() - startedAt).toBeLessThan(2_000);
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/report.pdf',
+      '.snotra/attachments/convo-1/report.pdf',
     );
   });
 
@@ -924,7 +963,7 @@ describe('primeWorkspaceAttachments', () => {
     await prime([lazy, primary], { toolContexts: new Map([[lazy.id, {}]]) });
 
     expect(lazy.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/report.pdf',
+      '.snotra/attachments/convo-1/report.pdf',
     );
     expect(worker.requests.filter((request) => request.operation === 'import_file')).toHaveLength(
       1,
@@ -988,10 +1027,10 @@ describe('primeWorkspaceAttachments', () => {
 
     expect(provisionFiles).toHaveBeenCalledTimes(1);
     expect(agent.primedCodeFiles).toEqual([staged]);
-    expect(worker.files.get('root:.librechat/attachments/fresh.zip')).toBe('fresh');
+    expect(worker.files.get('root:.snotra/attachments/convo-1/fresh.zip')).toBe('fresh');
     expect(agent.dynamicToolContextMap?.queued_code_files).toBeUndefined();
     expect(agent.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/fresh.zip (attached by user)',
+      '.snotra/attachments/convo-1/fresh.zip (attached by user)',
     );
 
     provisionState.codeEnvFiles = [queued.file];
@@ -1053,7 +1092,7 @@ describe('primeWorkspaceAttachments', () => {
       1,
     );
     expect(second.dynamicToolContextMap?.[Tools.execute_code]).toContain(
-      '.librechat/attachments/shared.csv',
+      '.snotra/attachments/convo-1/shared.csv',
     );
   });
 
@@ -1071,7 +1110,7 @@ describe('primeWorkspaceAttachments', () => {
     });
     expect(result.get(output.file.file_id)).toEqual({
       status: 'imported',
-      path: '.librechat/attachments/chart.png',
+      path: '.snotra/attachments/convo-1/chart.png',
     });
   });
 });
