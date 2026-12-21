@@ -109,6 +109,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `76708e36d` feat(snotra): govern listed MCP tools like bash under the code approval mode
 - `3e08b147c` feat(snotra): let a machine client manage agents without a tenant
 - `b49e46198` feat(snotra): move an MCP App from the thread to the artifacts pane
+- `f164f7890` ci(snotra): write the new image tag into Snotra's main and wait for production
 
 ## 3. QA
 
@@ -174,6 +175,38 @@ Commit : `6f73421bb` — Test : [`.github/workflows/tests/refuse-existing-tag.sh
 - Alors il échoue avant de construire, et aucune étiquette n'est écrite
 
 Commit : `e6043aef5`, `34c32c16b` — Test : [`.github/workflows/tests/refuse-existing-tag.sh`](.github/workflows/tests/refuse-existing-tag.sh) (« docker is absent » ; « another thing is not found » ; « 403 then API 200 » ; « 403 and gh is absent » ; « 403 only inside the tag, on a 500 » ; « a second output line reads as a workflow command » ; « network error »), qui joue l'étape lue dans le workflow avec de faux `docker` et `gh`
+
+#### Scénario : l'image publiée part en production
+
+- Étant donné une image construite et inspectée par le workflow
+- Quand le job « Bump Snotra » tourne
+- Alors `main` du dépôt Snotra reçoit un commit du robot qui ne change que `LIBRECHAT_IMAGE_TAG` de `librechat/docker-compose.yml`, après les tests de Snotra qui gardent cette ligne, et le job attend que `/api/config` de la production serve ce commit, branche `snotra` ; sinon il est rouge
+
+Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« LibreChat: one line, one commit on main » ; « LibreChat: waits until the new commit is served » ; « LibreChat: another branch is not the build » ; « LibreChat: still the old commit at the deadline fails » ; « an unreadable answer is never success, nor echoed ») ; poussée vers Snotra et redéploiement : aucun test (seule preuve : l'exécution sur GitHub)
+
+#### Scénario : un changement qui demande aussi Snotra reste à la main
+
+- Étant donné un commit poussé qui porte la ligne `Snotra-Deploy: manual`
+- Quand le workflow tourne
+- Alors l'image est publiée, et le job « Bump Snotra » ne touche pas à Snotra
+
+Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« a commit with the manual line skips » ; « a commit without it does not »)
+
+#### Scénario : la production ne recule jamais
+
+- Étant donné une image dont le commit ne vient pas après celui que Snotra sert (relance d'un ancien run, autre historique), ou une étiquette qui ne nomme pas le commit construit
+- Quand le job « Bump Snotra » tourne
+- Alors il échoue, et `main` de Snotra ne change pas ; de même quand les tests de Snotra refusent l'étiquette
+
+Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« an older build never takes production back » ; « a build on another history is refused » ; « a tag that names another commit is refused » ; « a moving tag is refused » ; « red Snotra tests leave main unchanged » ; « a tag already on main is not committed again »)
+
+#### Scénario : un `main` qui a bougé entre-temps
+
+- Étant donné un autre commit arrivé sur `main` de Snotra pendant le job
+- Quand le push du robot est refusé
+- Alors le job repart du nouveau `main` et réessaie, jusqu'à la limite `SNOTRA_PUSH_ATTEMPTS`, puis échoue
+
+Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« a push refused by a newer main starts again from it » ; « a push refused every time fails after the attempts »)
 
 ### Fonctionnalité : le serveur donne un lien d'intégration pour une page canvas-drop
 
