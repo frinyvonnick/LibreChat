@@ -216,6 +216,7 @@ const {
   selectRunContextMetaToPublish,
   resolveToolRoleGrants,
   createTerminalRunErrorObserver,
+  getCodeWorkspaceSelectionErrorDetails,
   isAgentRunCancellation,
   markCompactionOutcome,
   resolvePersistableCodeEnvironmentDecision,
@@ -457,6 +458,15 @@ function getUserFacingRequestError(baseMessage, error, appConfig) {
   /** Carries no model or user content, so it is safe under every filter. */
   if (error?.name === 'ManualSummarizationSkippedError') {
     return JSON.stringify({ type: ErrorTypes.COMPACTION_SKIPPED, reason: error.reason });
+  }
+  /** The code environment failing mid-turn keeps the type `request.js` gives it before the run,
+   *  so the card translates it instead of blaming the provider or the files. */
+  const { reason: codeWorkspaceReason } = getCodeWorkspaceSelectionErrorDetails(error);
+  if (codeWorkspaceReason != null) {
+    return JSON.stringify({
+      type: ErrorTypes.CODE_WORKSPACE_UNAVAILABLE,
+      reason: codeWorkspaceReason,
+    });
   }
   const protectionEnabled = hasModelBoundContentProtection(
     appConfig?.filters,

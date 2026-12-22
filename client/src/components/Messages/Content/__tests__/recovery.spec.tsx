@@ -276,6 +276,27 @@ describe('AttachmentRecoveryActions', () => {
     expect(screen.getByText(catalog.com_error_attachments_retry_info)).toBeTruthy();
   });
 
+  it('stays out of a code environment that dropped off mid-turn', () => {
+    renderRecovery({
+      messages: branchFixture(),
+      text: 'An error occurred while resuming the request: The attached code environment is unavailable. Reconnect the machine and try again.',
+    });
+
+    expect(screen.queryByText(catalog.com_error_attachments_cause, { exact: false })).toBeNull();
+    expect(screen.queryByRole('button', { name: catalog.com_ui_branch_without_files })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('still blames the files and offers the branch for a missing attached file', () => {
+    renderRecovery({
+      messages: branchFixture(),
+      text: 'An attached file is no longer available. Remove it and retry.',
+    });
+
+    expect(screen.getByText(catalog.com_error_attachments_cause, { exact: false })).toBeTruthy();
+    expect(screen.getByRole('button', { name: catalog.com_ui_branch_without_files })).toBeTruthy();
+  });
+
   it('stays out of a failure with its own remedy', () => {
     renderRecovery({ messages: retryFixture(), text: JSON.stringify({ type: 'no_user_key' }) });
 

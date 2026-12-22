@@ -39,6 +39,10 @@ describe('isAttachmentError', () => {
     ['a dropped stream', 'Error connecting to server, try refreshing the page.'],
     ['an invalid key', JSON.stringify({ type: ErrorTypes.INVALID_USER_KEY })],
     ['provider prose', 'An error occurred while processing the request: 500 Internal Server Error'],
+    [
+      'a machine that dropped off mid-turn',
+      'An error occurred while resuming the request: The attached code environment is unavailable. Reconnect the machine and try again.',
+    ],
   ])('does not blame files for %s', (_label, text) => {
     expect(isAttachmentError(text)).toBe(false);
   });
@@ -69,6 +73,14 @@ describe('mayBeAttachmentError', () => {
     [
       'an Anthropic rate limit inside its generic envelope',
       JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }),
+    ],
+    [
+      'a code environment that is unavailable, stored as plain text by older rows',
+      'An error occurred while resuming the request: The attached code environment is unavailable. Reconnect the machine and try again.',
+    ],
+    [
+      'a typed code environment failure',
+      JSON.stringify({ type: ErrorTypes.CODE_WORKSPACE_UNAVAILABLE, reason: 'worker_unavailable' }),
     ],
   ])('does not point at files for %s', (_label, text) => {
     expect(mayBeAttachmentError(text)).toBe(false);
