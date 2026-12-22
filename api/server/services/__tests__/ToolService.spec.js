@@ -193,7 +193,12 @@ const {
 } = require('../ToolService');
 const { createOnSearchResults } = require('~/server/services/Tools/search');
 const { reinitMCPServer } = require('~/server/services/Tools/mcp');
-const { ContentFilterError, PENDING_STALE_MS, ToolInputError } = require('@librechat/api');
+const {
+  ContentFilterError,
+  PENDING_STALE_MS,
+  ToolInputError,
+  registerMCPSignInTools,
+} = require('@librechat/api');
 
 /** Role document shape `checkAccess` reads; all three role-gated tools granted. */
 function buildRole(overrides = {}) {
@@ -2286,6 +2291,92 @@ describe('ToolService - Action Capability Gating', () => {
           failureReason: 'initialization_failed',
         });
         expect((await load()).mcpSignIns).toEqual([]);
+      });
+    });
+
+    describe('Snotra: the canvas-drop agent of a user who never signed in', () => {
+      const serverName = 'canvas-drop';
+      const toolKey = (tool) => `${tool}${Constants.mcp_delimiter}${serverName}`;
+      const readTools = [
+        'list_canvases',
+        'search_canvases',
+        'get_canvas',
+        'inspect_version',
+        'list_versions',
+        'get_canvas_file',
+        'verify_canvas',
+      ];
+      const capabilities = [AgentCapabilities.tools, AgentCapabilities.deferred_tools];
+      /** The Snotra agent in prod on 22/12: `verify_canvas` is the one tool left undeferred. */
+      const agent = {
+        id: 'agent_snotra',
+        tools: [
+          `${Constants.mcp_server}${Constants.mcp_delimiter}${serverName}`,
+          ...readTools.map(toolKey),
+        ],
+        tool_options: Object.fromEntries(
+          readTools
+            .filter((tool) => tool !== 'verify_canvas')
+            .map((tool) => [toolKey(tool), { defer_loading: true }]),
+        ),
+      };
+
+      it('starts the turn at once and offers the tool that asks for the sign-in', async () => {
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+        /** `librechat.yaml` without `oauthToolCatalog`. */
+        mockResolveConfigServers.mockResolvedValue({
+          [serverName]: {
+            type: 'streamable-http',
+            url: 'https://yvonnickfrin.page/mcp',
+            requiresOAuth: true,
+            oauthPrompt: 'on_use',
+          },
+        });
+        mockGetMCPServerTools.mockResolvedValue(null);
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementation(async ({ userId }, deps) => {
+          const fetched = await deps.getOrFetchMCPServerTools(userId, serverName);
+          return {
+            toolDefinitions: [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: fetched ? readTools.length : 0 },
+          };
+        });
+        reinitMCPServer.mockImplementation(async ({ returnOnOAuth, oauthStart }) => {
+          await oauthStart('https://yvonnickfrin.page/oauth/authorize');
+          return returnOnOAuth === false
+            ? { success: true, availableTools: {} }
+            : { availableTools: null, oauthRequired: true, failureReason: 'oauth_required' };
+        });
+
+        const result = await loadAgentTools({
+          req: createMockReq(capabilities),
+          res: { writableEnded: false, on: jest.fn() },
+          agent,
+          definitionsOnly: true,
+        });
+
+        /** No wait for the sign-in, and no prompt, before the model answers. */
+        expect(reinitMCPServer).not.toHaveBeenCalledWith(
+          expect.objectContaining({ returnOnOAuth: false }),
+        );
+        expect(
+          mockSendEvent.mock.calls.filter(([, event]) =>
+            event.data?.stepDetails?.tool_calls?.some((call) => call.name?.startsWith('oauth')),
+          ),
+        ).toHaveLength(0);
+        expect(result.mcpSignIns).toEqual([{ serverName, attended: expect.any(Object) }]);
+        const { toolDefinitions } = registerMCPSignInTools({
+          signIns: result.mcpSignIns,
+          toolDefinitions: result.toolDefinitions,
+          toolRegistry: result.toolRegistry,
+          selected: agent.tools,
+          canAddTools: false,
+        });
+        expect(toolDefinitions.map(({ name }) => name)).toEqual([
+          `sign_in${Constants.mcp_delimiter}canvas-drop`,
+        ]);
       });
     });
 
