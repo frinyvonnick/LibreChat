@@ -121,6 +121,9 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `aa16b25b1` feat(snotra): let conversation titles send their own request fields
 - `482b72250` feat(snotra): keep a compaction summary at the same place on the next run
 - `8a7f172ec` feat(snotra): summarize the unpruned history to keep the request prefix
+- `8fd47683f` fix(snotra): stop reading the attached code environment as an attached file
+- `0e5c0442d` fix(snotra): keep the code environment failure typed when it happens mid-turn
+- `cd16abf8d` fix(snotra): poll a ready worker again when it reports offline for a moment
 
 ## 3. QA
 
@@ -1096,6 +1099,43 @@ Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Messages/Content/__
 - Alors l'appel du titre porte ces champs dans le corps de la requête, par-dessus les `addParams` de l'endpoint, sans changer le modèle ; les conversations de l'endpoint ne les reçoivent pas ; le bloc `endpoints.all` peut les donner aussi, et gagne comme pour les autres réglages de titre
 
 Commit : `aa16b25b1` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« sends the title request fields of a custom endpoint with the title call alone ») ; [`packages/api/src/endpoints/config/providers.spec.ts`](packages/api/src/endpoints/config/providers.spec.ts) (« reads the title request fields of the custom endpoint, behind `all` ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« keeps the request fields written for titles alone, on a custom endpoint and on all »)
+
+### Fonctionnalité : une coupure brève du PC ne passe pas pour une erreur de fichiers
+
+Le relais coupe la machine moins d'une seconde quand son jeton expire, puis la reprend. Enquête
+du 22/12 dans le dépôt Snotra.
+
+#### Scénario : la machine répond « hors ligne » le temps de se reconnecter
+
+- Étant donné un PC vu « prêt », dont le bail court encore
+- Quand le relais le dit « hors ligne » au moment où le tour lance un outil de code
+- Alors LibreChat redemande l'état quelques fois, à une seconde d'écart (délai et nombre d'essais nommés dans `bridge.ts`), et le tour continue si la machine est revenue
+
+Commit : `cd16abf8d` — Test : [`packages/api/src/code/bridge.spec.ts`](packages/api/src/code/bridge.spec.ts) (« polls again when a ready worker reports offline while its lease runs »)
+
+#### Scénario : une machine vraiment absente échoue sans attente sans fin
+
+- Étant donné un PC qui reste « hors ligne », ou qui n'a jamais été vu « prêt »
+- Quand le tour lance un outil de code
+- Alors l'échec arrive après les essais prévus, ou tout de suite pour une machine jamais vue prête, et le poll suivant n'attend plus
+
+Commit : `cd16abf8d` — Test : [`packages/api/src/code/bridge.spec.ts`](packages/api/src/code/bridge.spec.ts) (« reports offline once the retries are spent, and does not wait on the next poll » ; « reports a worker that was never ready as offline at once »)
+
+#### Scénario : l'environnement de code tombe en plein tour
+
+- Étant donné un tour dont les outils de code tournent déjà
+- Quand l'environnement de code devient indisponible, pendant le tour ou à sa reprise après une approbation
+- Alors le message d'erreur garde son type `code_workspace_unavailable` et sa raison : la carte affiche le message traduit (« reconnecter la machine »), sans accuser le fournisseur du modèle
+
+Commit : `0e5c0442d` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« records an unavailable code environment as a typed failure » ; « records an unavailable code environment met while resuming as a typed failure »)
+
+#### Scénario : « attached code environment » n'accuse pas les fichiers
+
+- Étant donné une erreur qui parle de l'environnement de code attaché, typée ou en texte brut comme dans les messages déjà enregistrés
+- Quand la carte d'erreur s'affiche
+- Alors elle ne dit pas que les fichiers sont en cause et ne propose ni « Retry without files » ni « Branch without files » ; une vraie erreur de pièce jointe (« An attached file is no longer available ») garde la cause et le bouton
+
+Commit : `8fd47683f` — Test : [`client/src/components/Messages/Content/__tests__/recovery.spec.tsx`](client/src/components/Messages/Content/__tests__/recovery.spec.tsx) (« stays out of a code environment that dropped off mid-turn » ; « still blames the files and offers the branch for a missing attached file ») ; [`client/src/components/Messages/Content/__tests__/attachments.spec.ts`](client/src/components/Messages/Content/__tests__/attachments.spec.ts) (« does not blame files for a machine that dropped off mid-turn » ; « does not point at files for a code environment that is unavailable, stored as plain text by older rows »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
