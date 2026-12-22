@@ -2865,3 +2865,138 @@ describe('workspaceErrorKind', () => {
     expect(workspaceErrorKind(error)).toBeUndefined();
   });
 });
+
+describe('workspace refusal names the invalid request field', () => {
+  test('names the path field for an absolute read path without echoing the value', async () => {
+    const fetchImpl = jest.fn();
+    const error = await executeWorkspaceTool({
+      baseURL: 'https://code.example/v1',
+      authHeaders: {},
+      fetchImpl,
+      request: {
+        protocolVersion: 1,
+        operation: 'read_file',
+        workspaceId: 'primary',
+        path: '/etc/passwd',
+      },
+    }).then(
+      () => {
+        throw new Error('expected the workspace tool to refuse the request');
+      },
+      (error: WorkspaceToolHttpError) => error,
+    );
+    expect(error).toBeInstanceOf(WorkspaceToolHttpError);
+    expect(error.reason).toBe('invalid');
+    expect(error.message).toBe(
+      'Workspace tool request invalid. path must be relative to the workspace root: no absolute path, no parent traversal, no backslashes.',
+    );
+    expect(error.message).not.toContain('/etc/passwd');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('names the cwd field for an absolute command cwd without echoing the value', async () => {
+    // The 20/12 journal case: the refusal carried the command, not the cwd.
+    const fetchImpl = jest.fn();
+    const error = await executeWorkspaceTool({
+      baseURL: 'https://code.example/v1',
+      authHeaders: {},
+      fetchImpl,
+      request: {
+        protocolVersion: 1,
+        operation: 'execute_command',
+        workspaceId: 'primary',
+        command: 'echo ready',
+        cwd: '/srv/depot/projet',
+      },
+    }).then(
+      () => {
+        throw new Error('expected the workspace tool to refuse the request');
+      },
+      (error: WorkspaceToolHttpError) => error,
+    );
+    expect(error).toBeInstanceOf(WorkspaceToolHttpError);
+    expect(error.reason).toBe('invalid');
+    expect(error.message).toBe(
+      'Workspace tool request invalid. cwd must be a path relative to the workspace root: no absolute path, no parent traversal, no backslashes.',
+    );
+    expect(error.message).not.toContain('/srv/depot/projet');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('names the command field for an empty command', async () => {
+    const fetchImpl = jest.fn();
+    const error = await executeWorkspaceTool({
+      baseURL: 'https://code.example/v1',
+      authHeaders: {},
+      fetchImpl,
+      request: {
+        protocolVersion: 1,
+        operation: 'execute_command',
+        workspaceId: 'primary',
+        command: '',
+      },
+    }).then(
+      () => {
+        throw new Error('expected the workspace tool to refuse the request');
+      },
+      (error: WorkspaceToolHttpError) => error,
+    );
+    expect(error).toBeInstanceOf(WorkspaceToolHttpError);
+    expect(error.reason).toBe('invalid');
+    // Exact match: the empty value cannot leak, and nothing else is echoed.
+    expect(error.message).toBe(
+      'Workspace tool request invalid. The command is empty or exceeds the deployment limit.',
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('keeps the generic message for an invalid host setting outside the request fields', async () => {
+    const fetchImpl = jest.fn();
+    const error = await executeWorkspaceTool({
+      baseURL: 'https://code.example/v1',
+      authHeaders: {},
+      fetchImpl,
+      codeApiMaxRetryWaitMs: -1,
+      request: {
+        protocolVersion: 1,
+        operation: 'read_file',
+        workspaceId: 'primary',
+        path: 'notes.txt',
+      },
+    }).then(
+      () => {
+        throw new Error('expected the workspace tool to refuse the request');
+      },
+      (error: WorkspaceToolHttpError) => error,
+    );
+    expect(error).toBeInstanceOf(WorkspaceToolHttpError);
+    expect(error.reason).toBe('invalid');
+    expect(error.message).toBe('Workspace tool request invalid');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  test('keeps the generic message for an invalid worktree request, which has no path', async () => {
+    const fetchImpl = jest.fn();
+    const error = await executeWorkspaceTool({
+      baseURL: 'https://code.example/v1',
+      authHeaders: {},
+      fetchImpl,
+      request: {
+        protocolVersion: 1,
+        operation: 'create_worktree',
+        workspaceId: 'primary',
+        worktree: 'feature',
+        commit: 'not-a-commit',
+      },
+    }).then(
+      () => {
+        throw new Error('expected the workspace tool to refuse the request');
+      },
+      (error: WorkspaceToolHttpError) => error,
+    );
+    expect(error).toBeInstanceOf(WorkspaceToolHttpError);
+    expect(error.reason).toBe('invalid');
+    expect(error.message).toBe('Workspace tool request invalid');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
