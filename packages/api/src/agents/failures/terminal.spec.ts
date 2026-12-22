@@ -8,6 +8,7 @@ import {
   createTerminalRunErrorObserver,
 } from './terminal';
 import { ContentFilterError } from '../../middleware/contentFilter';
+import { CodeWorkspaceSelectionError } from '../../code/errors';
 
 describe('terminal agent-run error logging', () => {
   it('logs stable upstream metadata and deterministic trace correlation', () => {
@@ -760,5 +761,32 @@ it('maps OutputTruncationError to the tool_call_truncated code across request an
       { messageFilter: { pii: { starterPatterns: ['email'] } } },
       'Generation failed',
     ),
+  ).toBe(expected);
+});
+
+/** A machine that drops off mid-turn is no provider failure: the row keeps the typed payload the
+ *  card translates, as a failure before the run does, and so offers no file recovery. */
+it.each([
+  'An error occurred while processing the request',
+  'An error occurred while resuming the request',
+])('records an unavailable code environment as a typed failure (%s)', (baseMessage) => {
+  const expected = JSON.stringify({
+    type: ErrorTypes.CODE_WORKSPACE_UNAVAILABLE,
+    reason: 'worker_unavailable',
+  });
+  const error = new CodeWorkspaceSelectionError('worker_unavailable');
+  const observer = createTerminalRunErrorObserver({
+    logger: { error: jest.fn() },
+    source: 'test',
+    protectionEnabled: true,
+  });
+
+  expect(
+    observer.getUserFacingError(error, () => getUserFacingRequestError(baseMessage, error, {})),
+  ).toBe(expected);
+  expect(
+    getUserFacingRequestError(baseMessage, error, {
+      messageFilter: { pii: { starterPatterns: ['email'] } },
+    }),
   ).toBe(expected);
 });

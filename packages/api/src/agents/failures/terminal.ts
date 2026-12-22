@@ -25,6 +25,7 @@ import {
 } from '../../protection/assistant';
 import { getSafeErrorText, getSafeErrorMetadata, isOwnedAbortError } from '../../utils/errors';
 import { hasModelBoundContentProtection } from '../../middleware/modelBoundContent';
+import { getCodeWorkspaceSelectionErrorDetails } from '../../code/errors';
 import { getContentFilterError } from '../../middleware/contentFilter';
 import { traceIdForMessage } from '../../langfuse/trace';
 import { isOutputTruncationError } from '../truncation';
@@ -331,6 +332,17 @@ export function getUserFacingRequestError(
   if (error?.name === 'ManualSummarizationSkippedError') {
     const { reason } = error as Error & { reason?: string };
     return JSON.stringify({ type: ErrorTypes.COMPACTION_SKIPPED, reason });
+  }
+  /** The code environment failing mid-turn keeps the type it has before the run, so the card
+   *  translates it instead of blaming the provider or the files. */
+  const { reason: codeWorkspaceReason } = getCodeWorkspaceSelectionErrorDetails(
+    error as (Error & { code?: string; reason?: string }) | undefined,
+  );
+  if (codeWorkspaceReason != null) {
+    return JSON.stringify({
+      type: ErrorTypes.CODE_WORKSPACE_UNAVAILABLE,
+      reason: codeWorkspaceReason,
+    });
   }
   const withheld = getOutputProtectionFailure(error);
   if (withheld != null) return withheld;

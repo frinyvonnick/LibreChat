@@ -27,7 +27,9 @@ function attachmentErrorPatterns(): RegExp[] {
     new RegExp(`"(${ErrorTypes.INPUT_LENGTH}|${ErrorTypes.FINAL_CONTEXT_OVERFLOW})"`, 'i'),
     /prompt is too long|input is too long|context_length_exceeded|maximum context length/i,
     /request_too_large|request entity too large|payload too large/i,
-    /\battach(ed|ments?)\b/i,
+    /\battachments?\b/i,
+    /** « attached » alone also names the code environment attached to a chat, which is no file. */
+    /\battached (files?|images?|documents?|pdfs?)\b/i,
     /duplicate document names?/i,
     /\b(image|document|pdf|file)s?\b[^.\n]{0,60}\b(too large|too big|exceeds?|too many|could not be (processed|read)|unsupported|not supported)\b/i,
   ];
@@ -65,6 +67,12 @@ function fileAgnosticErrorCodes(): Set<string> {
   ]);
   return fileAgnosticCodes;
 }
+
+/**
+ * Untyped failures with a remedy of their own: the attached code environment (its machine or its
+ * workspace), whose text older rows stored without the `code_workspace_unavailable` type.
+ */
+const remedialErrorPatterns: RegExp[] = [/\battached (code environment|workspace)\b/i];
 
 /** LangChain codes with a remedy of their own: the model, its key, or its rate limit. */
 const remedialLangChainCodes = new Set([
@@ -109,6 +117,9 @@ function readErrorCode(payload: ErrorEnvelope): string | undefined {
 export function mayBeAttachmentError(text: string): boolean {
   if (isAttachmentError(text)) {
     return true;
+  }
+  if (remedialErrorPatterns.some((pattern) => pattern.test(text))) {
+    return false;
   }
   /** Rows persisted before LangChain failures were typed carry the code in the message text. */
   const langChainCode = parseLangChainErrorCode(text);

@@ -849,6 +849,57 @@ describe('createCodeBridgeStatusPoller transient failures', () => {
     );
   });
 
+  /** The relay drops a machine for under a second when its token expires, then takes it back. */
+  test('polls again when a ready worker reports offline while its lease runs', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce(statusResponse(true, true))
+      .mockResolvedValueOnce(statusResponse(false, false))
+      .mockResolvedValueOnce(statusResponse(true, true));
+    const poll = createCodeBridgeStatusPoller({
+      fetchImpl,
+      cacheTtlMs: 0,
+      offlineRetryDelayMs: 0,
+      offlineRetryAttempts: 3,
+    });
+
+    await poll(params);
+    await expect(poll(params)).resolves.toMatchObject({ status: 'ready' });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  test('reports offline once the retries are spent, and does not wait on the next poll', async () => {
+    const fetchImpl = jest
+      .fn()
+      .mockResolvedValueOnce(statusResponse(true, true))
+      .mockImplementation(async () => statusResponse(false, false));
+    const poll = createCodeBridgeStatusPoller({
+      fetchImpl,
+      cacheTtlMs: 0,
+      offlineRetryDelayMs: 0,
+      offlineRetryAttempts: 2,
+    });
+
+    await poll(params);
+    await expect(poll(params)).resolves.toMatchObject({ status: 'offline' });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    await expect(poll(params)).resolves.toMatchObject({ status: 'offline' });
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+  });
+
+  test('reports a worker that was never ready as offline at once', async () => {
+    const fetchImpl = jest.fn().mockImplementation(async () => statusResponse(false, false));
+    const poll = createCodeBridgeStatusPoller({
+      fetchImpl,
+      cacheTtlMs: 0,
+      offlineRetryDelayMs: 0,
+      offlineRetryAttempts: 3,
+    });
+
+    await expect(poll(params)).resolves.toMatchObject({ status: 'offline' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   test('gives bypassCache callers one fresh observation, never the remembered status', async () => {
     const fetchImpl = jest
       .fn()
