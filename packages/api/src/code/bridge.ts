@@ -15,6 +15,12 @@ import { WORKSPACE_EDIT_FILE_FEATURES } from './edits';
 const CODE_BRIDGE_REQUEST_TIMEOUT_MS = 10_000;
 // Covers 32 roots with 32 bounded action names and escaped metadata per root.
 const CODE_BRIDGE_STATUS_RESPONSE_MAX_BYTES = 256 * 1024;
+/**
+ * A ready worker reported offline is polled again this many times, this far apart, before the turn
+ * gives up: the relay drops a machine for under a second when its token expires, then takes it back.
+ */
+const CODE_BRIDGE_OFFLINE_RETRY_DELAY_MS = 1_000;
+const CODE_BRIDGE_OFFLINE_RETRY_ATTEMPTS = 3;
 
 export type CodeBridgePrincipalType = 'deployment' | 'tenant' | 'user' | 'role' | 'group';
 
@@ -95,20 +101,27 @@ type RememberedReadyStatus = { status: CodeBridgeWorkerStatus; leaseExpiresAt: n
  * Polls worker status with a short shared cache. A transient transport failure (timeout, network
  * error, 5xx from the Code API or the proxy in front of it) is not evidence that the worker left:
  * while the last `ready` observation's heartbeat lease is still running, that observation answers
- * for it, and without one the poll is retried once. Rejections and malformed responses fail
- * immediately and forget the remembered status. `bypassCache` callers validate a selection before
- * it is persisted, so they get exactly one fresh observation: no retry, no remembered status.
+ * for it, and without one the poll is retried once. An `offline` answer while that lease runs is
+ * polled again a few times before it stands, since a worker reconnecting answers `offline` for a
+ * moment; a worker never seen ready is reported offline at once. Rejections and malformed
+ * responses fail immediately and forget the remembered status. `bypassCache` callers validate a
+ * selection before it is persisted, so they get exactly one fresh observation: no retry, no
+ * remembered status.
  */
 export function createCodeBridgeStatusPoller({
   fetchImpl,
   maxConcurrent = 32,
   maxEntries = 1_000,
   cacheTtlMs = 2_000,
+  offlineRetryDelayMs = CODE_BRIDGE_OFFLINE_RETRY_DELAY_MS,
+  offlineRetryAttempts = CODE_BRIDGE_OFFLINE_RETRY_ATTEMPTS,
 }: {
   fetchImpl?: CodeBridgeFetch;
   maxConcurrent?: number;
   maxEntries?: number;
   cacheTtlMs?: number;
+  offlineRetryDelayMs?: number;
+  offlineRetryAttempts?: number;
 } = {}): (params: {
   baseURL: string;
   token: string;
@@ -160,12 +173,39 @@ export function createCodeBridgeStatusPoller({
     }
   };
 
+  /** Polls again a worker that went offline while ready; a transport failure meanwhile counts as no answer. */
+  const awaitReturn = async (
+    params: { baseURL: string; token: string; workerId: string },
+    key: string,
+    offline: CodeBridgeWorkerStatus,
+  ): Promise<CodeBridgeWorkerStatus> => {
+    let latest = offline;
+    for (let attempt = 1; attempt <= offlineRetryAttempts; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, offlineRetryDelayMs));
+      try {
+        latest = await fetchStatus(params, key);
+      } catch (error) {
+        if (!isTransientStatusFailure(error)) throw error;
+        continue;
+      }
+      if (latest.status !== 'offline') {
+        logger.info(`[codeBridge] Worker back after ${attempt} offline retries`);
+        return latest;
+      }
+    }
+    return latest;
+  };
+
   const observe = async (
     params: { baseURL: string; token: string; workerId: string },
     key: string,
   ): Promise<CodeBridgeWorkerStatus> => {
+    const wasReady = recall(key) != null;
     try {
-      return await fetchStatus(params, key);
+      const status = await fetchStatus(params, key);
+      return wasReady && status.status === 'offline'
+        ? await awaitReturn(params, key, status)
+        : status;
     } catch (error) {
       if (!isTransientStatusFailure(error)) throw error;
       const remembered = recall(key);
