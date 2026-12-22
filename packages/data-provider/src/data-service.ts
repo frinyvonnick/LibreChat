@@ -118,6 +118,7 @@ import type { PlaygroundChange, PlaygroundState } from './playground';
 import type { RunGrantView, ConfirmRunGrant } from './types/runGrant';
 import type { HandoffDraft, HandoffProposal } from './handoff';
 import type { CodeWorkspaceSelection } from './code/workspace';
+import type { TConversationGoalResponse } from './goal';
 import type { WatchesResponse } from './types/watches';
 import type * as mod from './marketplaceModeration';
 import type * as inst from './marketplaceInstall';
@@ -2164,6 +2165,14 @@ export async function enqueueAgentQueuedTurn(
     }
     throw error;
   }
+}
+
+export function getConversationGoal(conversationId: string): Promise<TConversationGoalResponse> {
+  return request.get(endpoints.conversationGoal(conversationId));
+}
+
+export function clearConversationGoal(conversationId: string): Promise<TConversationGoalResponse> {
+  return request.delete(endpoints.conversationGoal(conversationId));
 }
 
 export function listAgentQueuedTurns(

@@ -4,6 +4,7 @@ import { Constants, parseThinkingContent } from 'librechat-data-provider';
 import type { NamedExoticComponent, ReactNode } from 'react';
 import type { TMessage } from 'librechat-data-provider';
 import type { MessageBodySlotProps } from '../../react/messages/host';
+import GoalRelaunchText, { isGoalRelaunchText } from '../../snotra/GoalRelaunchText';
 import { renderMarkdown as defaultRenderMarkdown } from '../renderers';
 import ErrorMessage, { ErrorBox } from '../errors/ErrorMessage';
 import ToolCallLimitNotice from '../parts/ToolCallLimitNotice';
@@ -48,6 +49,9 @@ export function DisplayMessage({
   const content = useMemo(() => {
     if (!isCreatedByUser) {
       return renderMarkdown({ content: text, variant: 'full', isLatestMessage });
+    }
+    if (isGoalRelaunchText(text)) {
+      return <GoalRelaunchText text={text} />; // fork (snotra): a /goal relaunch
     }
     if (enableUserMsgMarkdown) {
       return renderMarkdown({ content: text, variant: 'lite', isLatestMessage });

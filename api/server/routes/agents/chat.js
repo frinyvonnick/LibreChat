@@ -32,6 +32,7 @@ const { initializeClient } = require('~/server/services/Endpoints/agents');
 const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentThreadTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
+const { interceptGoalCommand } = require('~/server/controllers/agents/goal');
 const addTitle = require('~/server/services/Endpoints/agents/title');
 const balance = require('~/server/services/Agents/balance');
 const {
@@ -84,6 +85,7 @@ router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
 router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
+router.use(interceptGoalCommand);
 router.use(buildEndpointOption);
 router.use(
   createOpenIDTokenRefresh({

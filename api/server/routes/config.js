@@ -39,6 +39,7 @@ const {
   resolveCompactionCapabilities,
   resolveHandoffCapability,
 } = require('@librechat/api');
+const { hasGoalConfig } = require('~/server/services/Agents/goalConfig'); // fork (snotra)
 const {
   DEFAULT_MCP_APP_CSP_LIMITS,
   EModelEndpoint,
@@ -375,6 +376,8 @@ router.get('/', async function (req, res) {
       ...automations,
       ...resolveCompactionCapabilities(appConfig),
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
+      /** Fork (snotra): the `/` menu lists `/goal` when librechat.yaml sets `snotra.goal`. */
+      ...(hasGoalConfig(appConfig) ? { goalEnabled: true } : {}),
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,

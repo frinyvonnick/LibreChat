@@ -67,6 +67,7 @@ const {
   AgentQueuedTurnListController,
   AgentQueuedTurnCancelController,
 } = require('~/server/controllers/agents/queuedTurns');
+const { GoalStatusController, GoalClearController } = require('~/server/controllers/agents/goal');
 const {
   GENERATION_PROTOCOL_HEADER,
   GENERATION_PROTOCOL_V2,
@@ -893,6 +894,9 @@ router.post(
 /** Synchronizing durable queue state is read-only and polled while work is
  * pending. It must not consume the model-submission admission budget. */
 router.get('/chat/queued-turns', chatConfigMiddleware, AgentQueuedTurnListController);
+/** `/goal` of a conversation: read for the composer chip, cleared by its Stop button. */
+router.get('/chat/goal/:conversationId', chatConfigMiddleware, GoalStatusController);
+router.delete('/chat/goal/:conversationId', chatConfigMiddleware, GoalClearController);
 router.delete(
   '/chat/queued-turns/:queuedTurnId',
   chatConfigMiddleware,

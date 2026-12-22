@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { snotraShutdownSchema } from './shutdown';
+import { goalConfigSchema } from './goal-config';
 
 /**
  * Fork (snotra): the fork's own settings, under the `snotra:` key of librechat.yaml.
@@ -65,6 +66,8 @@ export const snotraRunFilesSchema = z
 
 export const snotraConfigSchema = z
   .object({
+    /** `/goal`: `goal-config.ts`. */
+    goal: goalConfigSchema.optional(),
     runFiles: snotraRunFilesSchema.optional(),
     shutdown: snotraShutdownSchema.optional(),
   })

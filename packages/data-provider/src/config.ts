@@ -5379,6 +5379,8 @@ export type TStartupConfig = {
   /** Derived from the signed-in user's effective interface policy. */
   autoSubmitFromUrlOptIn?: boolean;
   archiveFileKeys?: ArchiveFileKey[];
+  /** Fork (snotra): `snotra.goal` is set, so the `/` menu lists `/goal`. */
+  goalEnabled?: boolean;
   conversationTitleOwnershipVersion?: typeof CONVERSATION_TITLE_OWNERSHIP_VERSION;
   appTitle: string;
   socialLogins?: string[];

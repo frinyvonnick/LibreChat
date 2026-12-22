@@ -141,6 +141,7 @@ const {
   negotiateExistingGenerationProtocol,
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
+const { notifyGoalTurnEnd, goalTurnOutcome } = require('~/server/services/Agents/goals');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -795,6 +796,20 @@ async function finalizeResumedTurn({
     terminalPublicationStarted = true;
     const publication = await GenerationJobManager.publishTerminalClaim(terminalClaim, finalEvent);
     await observeHandoff?.(terminalClaim, savedResponseMessage, publication);
+    notifyGoalTurnEnd({
+      appConfig: req.config,
+      userId,
+      tenantId: req.user?.tenantId,
+      conversationId,
+      agentId: meta.agent_id ?? req.body?.agent_id,
+      userText: userMessage?.text,
+      responseMessageId,
+      responseContent: responseMessage.content,
+      outcome: goalTurnOutcome({
+        aborted: persistence.interrupted || preemptIncomplete,
+        stepLimitReached,
+      }),
+    });
     return resumedTerminalOutcome(outcome, publication, fixedProvider);
   } catch (error) {
     if (!terminalPublicationStarted) {

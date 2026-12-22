@@ -296,6 +296,7 @@ const {
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
+const { readGoalHistory } = require('~/server/services/Agents/goalConfig'); // fork (snotra)
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
 const {
@@ -2481,13 +2482,19 @@ class AgentClient extends BaseClient {
       isVisionModel: this.isVisionModel,
     });
 
+    const goal = readGoalHistory(this.options.req?.config, orderedMessages.at(-1)); // fork (snotra)
+    this.isGoalTurn = goal.isGoalTurn;
     const formattedMessages = orderedMessages.map((message, i) => {
       const {
         message: formattedMessage,
         stored,
         prompt,
         recounted,
-      } = history.format(message, i, this.message_file_map?.[message.messageId] ?? message.files);
+      } = history.format(
+        goal.frame(message),
+        i,
+        this.message_file_map?.[message.messageId] ?? message.files,
+      );
 
       /* If message has files, calculate image token cost */
       if (this.message_file_map && this.message_file_map[message.messageId]) {
@@ -3355,7 +3362,7 @@ class AgentClient extends BaseClient {
   async runMemory(messages) {
     try {
       await requirePrivateTextAdmission(this.options.req, this.abortController?.signal);
-      if (this.processMemory == null) {
+      if (this.processMemory == null || this.isGoalTurn) {
         return;
       }
       const appConfig = this.options.req.config;

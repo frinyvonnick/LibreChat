@@ -183,6 +183,11 @@ const {
   negotiateExistingGenerationProtocol,
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
+const {
+  notifyGoalTurnStart,
+  notifyGoalTurnEnd,
+  goalTurnOutcome,
+} = require('~/server/services/Agents/goals');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -2611,6 +2616,13 @@ async function continueRequest({
         const onStart = (userMsg, respMsgId, _isNewConvo) => {
           userMessage = userMsg;
           liveResponseMessageId = respMsgId;
+          notifyGoalTurnStart({
+            appConfig: req.config,
+            userId,
+            conversationId: userMsg.conversationId,
+            agentId: req.body?.agent_id,
+            userText: userMsg.text,
+          });
 
           // Store userMessage and responseMessageId upfront for resume capability
           GenerationJobManager.updateMetadata(
@@ -3492,6 +3504,20 @@ async function continueRequest({
           await finishOwnedTerminalClaim();
         }
         await finishResumableRequest(req, userId);
+        notifyGoalTurnEnd({
+          appConfig: req.config,
+          userId,
+          tenantId: req.user?.tenantId,
+          conversationId: savedResponseMessage.conversationId ?? conversationId,
+          agentId: req.body?.agent_id,
+          userText: userMessage?.text,
+          responseMessageId: savedResponseMessage.messageId,
+          responseContent: response.content,
+          outcome: goalTurnOutcome({
+            aborted: terminalWasAborted || preemptIncomplete,
+            stepLimitReached,
+          }),
+        });
 
         disposeBackgroundClient();
       } catch (error) {
@@ -3609,6 +3635,16 @@ async function continueRequest({
         } finally {
           disposeBackgroundClient();
         }
+        notifyGoalTurnEnd({
+          appConfig: req.config,
+          userId,
+          tenantId: req.user?.tenantId,
+          conversationId,
+          agentId: req.body?.agent_id,
+          userText: userMessage?.text,
+          responseMessageId: liveResponseMessageId,
+          outcome: abortedBeforeFailure ? 'aborted' : 'error',
+        });
 
         // Don't continue to title generation after error/abort
         return;

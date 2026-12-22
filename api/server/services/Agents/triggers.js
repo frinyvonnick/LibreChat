@@ -17,6 +17,7 @@ const {
   createEphemeralRunAccess,
   completePromotedSteerHandoff,
   AGENT_QUEUED_TURN_SOURCE,
+  GOAL_CONTINUE_SOURCE,
   GenerationJobManager,
   SUBSCRIPTION_SOURCE,
   createWatchContinueResolver,
@@ -31,6 +32,7 @@ const {
 } = require('@librechat/data-schemas');
 const methods = require('~/models');
 const subscriptions = createSubscriptions(mongoose);
+const { getGoalService, setGoalRelaunchQueue } = require('./goals');
 
 const getGenerationAdmissionEvidence = (userId, clientRequestId, streamId, conversationId) =>
   GenerationJobManager.getGenerationAdmissionEvidence(
@@ -144,10 +146,16 @@ service = createAgentTriggerService({
       [SUBAGENT_COMPLETION_SOURCE, subagentCompletionAdapter],
       [BACKGROUND_TOOL_COMPLETION_SOURCE, backgroundToolCompletionAdapter],
       [AGENT_QUEUED_TURN_SOURCE, queuedTurnLifecycle.prepareContinue],
+      [
+        GOAL_CONTINUE_SOURCE,
+        (envelope, context) => getGoalService().prepareContinue(envelope, context),
+      ],
     ]),
     sources: new Map([[SUBSCRIPTION_SOURCE, watchContinueAdapter]]),
   }),
 });
+
+setGoalRelaunchQueue((...args) => service.enqueue(...args));
 
 const initializeAgentTriggerService = async (options) => {
   ephemeralRunAccess.bind(options?.getAccessibleMCPServers);

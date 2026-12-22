@@ -67,12 +67,14 @@ import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { handedComposerFilesFamily } from '~/store/handoff';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { DraftField, DraftHints } from './Composer/Draft';
+import GoalChip, { useGoalCommandGate } from './GoalChip';
 import { sessionWorkspaceSlot } from '../Session/state';
 import { activePlayground } from '../Playground/state';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
+import { useGoalMenuCommand } from './goalMenu';
 import PlaygroundChip from '../Playground/Bar';
 import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
@@ -690,7 +692,7 @@ const ChatForm = memo(function ChatForm({
   /** Answer mode, then during-run steering or queueing (a run in flight, or a
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
-  const submitComposerText = useCallback(
+  const submitTypedText = useCallback(
     (data: { text: string }): false | void =>
       playground || !target.ready || routePending
         ? false
@@ -711,6 +713,16 @@ const ChatForm = memo(function ChatForm({
           ),
     [answerMode, steering, submitMessage, methods, index, target.ready, routePending, playground],
   );
+  /** Fork (snotra): `/goal` and `/goal clear` read or stop the goal and start no turn. */
+  const submitComposerText = useGoalCommandGate({
+    conversationId,
+    endpoint,
+    index,
+    blocked: playground || !target.ready || routePending,
+    methods,
+    submit: submitTypedText,
+  });
+  const runGoalCommand = useGoalMenuCommand(endpoint, submitComposerText); // fork (snotra)
 
   return (
     <ComposerFrame
@@ -729,14 +741,23 @@ const ChatForm = memo(function ChatForm({
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && <QuoteButton conversationId={conversationId} />}
       queue={
-        <Queue
-          steering={steering}
-          conversationId={conversationId}
-          isSubmitting={isSubmitting}
-          onRestoreToComposer={restoreReclaimedSteer}
-          canRestoreToComposer={canRestoreToComposer}
-          onStartNewChat={startQueuedInNewChat}
-        />
+        <>
+          {index === 0 && (
+            <GoalChip
+              conversationId={conversationId}
+              endpoint={endpoint}
+              isSubmitting={isSubmitting}
+            />
+          )}
+          <Queue
+            steering={steering}
+            conversationId={conversationId}
+            isSubmitting={isSubmitting}
+            onRestoreToComposer={restoreReclaimedSteer}
+            canRestoreToComposer={canRestoreToComposer}
+            onStartNewChat={startQueuedInNewChat}
+          />
+        </>
       }
       contextRail={
         project || composerWorkspace ? (
@@ -798,7 +819,12 @@ const ChatForm = memo(function ChatForm({
             </Suspense>
           )}
           <Suspense fallback={null}>
-            <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
+            <PromptsCommand
+              index={index}
+              textAreaRef={textAreaRef}
+              submitPrompt={submitPrompt}
+              runGoalCommand={runGoalCommand}
+            />
           </Suspense>
           {index === 0 && (
             <Suspense fallback={null}>

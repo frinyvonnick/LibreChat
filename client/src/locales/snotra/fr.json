@@ -1,1 +1,17 @@
-{}
+{
+  "com_ui_goal_active": "Objectif actif",
+  "com_ui_goal_cleared": "Objectif retiré : {{0}}",
+  "com_ui_goal_command_description": "Relancer l’agent jusqu’à ce qu’une condition soit remplie",
+  "com_ui_goal_command_failed": "L’objectif n’a pas pu être lu ni arrêté. Réessaie.",
+  "com_ui_goal_dismiss": "Fermer",
+  "com_ui_goal_none": "Pas encore d’objectif : écris /goal suivi de la condition à atteindre.",
+  "com_ui_goal_relaunch": "↻ Objectif — relance {{0}}/{{1}} : {{2}}",
+  "com_ui_goal_relaunches": "relance {{0}}/{{1}}",
+  "com_ui_goal_status_budget_exhausted": "Budget de l’objectif épuisé",
+  "com_ui_goal_status_impossible": "Objectif impossible",
+  "com_ui_goal_status_met": "Objectif atteint",
+  "com_ui_goal_status_paused": "Objectif en pause",
+  "com_ui_goal_status_waiting_for_human": "Objectif en attente de vous",
+  "com_ui_goal_stop": "Arrêter",
+  "com_ui_goal_summary": "{{0}} : {{1}}"
+}

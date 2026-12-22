@@ -161,6 +161,7 @@ export * from './hitl';
 export * from './hooks';
 export * from './steering';
 export * from './triggers';
+export * from './goal';
 export * from './activityLabels';
 export * from './activityPhases';
 export * from './subagentDelivery';

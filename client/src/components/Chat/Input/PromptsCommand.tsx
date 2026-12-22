@@ -6,6 +6,7 @@ import type { TPromptGroup } from 'librechat-data-provider';
 import type { PromptOption } from '~/common';
 import { detectVariables, isExternalPromptGroup, getPromptResolveErrorMessage } from '~/utils';
 import { activateCatalog, useLocalize, usePromptContentResolver } from '~/hooks';
+import { pickGoalOption, runGoalLine, withGoalOption } from './goalMenu';
 import useChatScopedRequest from '~/hooks/Prompts/useChatScopedRequest';
 import { useRecordPromptUsage } from '~/data-provider';
 import { VariableDialog } from '~/components/Prompts';
@@ -54,10 +55,13 @@ function PromptsCommand({
   index,
   textAreaRef,
   submitPrompt,
+  runGoalCommand,
 }: {
   index: number;
   textAreaRef: React.MutableRefObject<HTMLTextAreaElement | null>;
   submitPrompt: (textPrompt: string) => void;
+  /** Fork (snotra): runs a `/goal` line as sent from the composer; the menu then lists `/goal`. */
+  runGoalCommand?: (text: string) => void;
 }) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -81,11 +85,18 @@ function PromptsCommand({
     setVariableDialogOpen(false);
   });
 
-  const prompts = useMemo(() => data?.promptGroups, [data]);
+  const goalDescription = localize('com_ui_goal_command_description');
+  const prompts = useMemo(
+    () => withGoalOption(data?.promptGroups, runGoalCommand, goalDescription),
+    [data, runGoalCommand, goalDescription],
+  );
   const promptsMap = useMemo(() => data?.promptsMap, [data]);
 
   const handleSelect = useCallback(
     async (mention: PromptOption, e?: React.KeyboardEvent<HTMLInputElement>) => {
+      if (pickGoalOption(mention, textAreaRef.current)) {
+        return;
+      }
       const group = promptsMap?.[mention.id];
       if (!group) {
         return;
@@ -186,11 +197,12 @@ function PromptsCommand({
       <PromptsPopover
         textAreaRef={textAreaRef}
         placeholder={localize('com_ui_command_usage_placeholder')}
-        prompts={prompts ?? []}
+        prompts={prompts}
         isLoading={isLoading === true}
         onOpenChange={handleOpenChange}
         onSelectPrompt={handleSelect}
         onClose={() => setShowPromptsPopover(false)}
+        onSubmitCommand={(text) => runGoalLine(text, runGoalCommand)}
       />
     </PopoverContainer>
   );

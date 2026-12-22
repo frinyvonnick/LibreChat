@@ -32,6 +32,7 @@ import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createAgentEventSubscriptionModel } from './subscription';
 import { createToolApprovalGrantModel } from './toolApprovalGrant';
 import { createSkillUploadIntentModel } from './skillUploadIntent';
+import { createConversationGoalModel } from './conversationGoal';
 import { createAgentEventConnectionModel } from './connection';
 import { createSubagentContentModel } from './subagentContent';
 import { createChannelIdentityModel } from './channelIdentity';
@@ -148,6 +149,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   ListingJob: ReturnType<typeof createListingJobModel>;
   Install: ReturnType<typeof createInstallModel>;
   ConversationTag: ReturnType<typeof createConversationTagModel>;
+  ConversationGoal: ReturnType<typeof createConversationGoalModel>;
   SharedLink: ReturnType<typeof createSharedLinkModel>;
   ToolCall: ReturnType<typeof createToolCallModel>;
   MemoryEntry: ReturnType<typeof createMemoryModel>;
@@ -234,6 +236,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     ListingJob: createListingJobModel(mongoose),
     Install: createInstallModel(mongoose),
     ConversationTag: createConversationTagModel(mongoose),
+    ConversationGoal: createConversationGoalModel(mongoose),
     SharedLink: createSharedLinkModel(mongoose),
     ToolCall: createToolCallModel(mongoose),
     MemoryEntry: createMemoryModel(mongoose),
