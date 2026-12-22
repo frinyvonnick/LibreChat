@@ -4341,6 +4341,31 @@ describe('AgentClient - titleConvo', () => {
   });
 
   describe('titleConvo method', () => {
+    it('drops a title model answer that is its reasoning rather than a title', async () => {
+      mockRun.generateTitle.mockResolvedValue({
+        title:
+          'Titre court en français, 6 mots max, sans guillemets ni ponctuation finale. La conversation concerne un fichier texte QA2212 écrit en trois tours. Titre possible : "Consigne"',
+      });
+
+      const title = await client.titleConvo({
+        text: 'Test',
+        abortController: new AbortController(),
+      });
+
+      expect(title).toBeUndefined();
+    });
+
+    it('keeps a short title as the model wrote it', async () => {
+      mockRun.generateTitle.mockResolvedValue({ title: 'Vérification fichier objectif QA2212' });
+
+      const title = await client.titleConvo({
+        text: 'Test',
+        abortController: new AbortController(),
+      });
+
+      expect(title).toBe('Vérification fichier objectif QA2212');
+    });
+
     it('should throw error if run is not initialized', async () => {
       client.run = null;
 

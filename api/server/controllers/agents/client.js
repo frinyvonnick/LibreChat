@@ -389,6 +389,9 @@ function frameGoalCommand(formattedMessage, message, goalConfig) {
   return true;
 }
 
+/** Past this many words, the title model wrote its reasoning, not a title. */
+const MAX_TITLE_WORDS = 12;
+
 /**
  * A `/goal` command or a goal relaunch is a task for this conversation, not
  * something about the person: the memory agent skips that turn.
@@ -6629,7 +6632,14 @@ class AgentClient extends BaseClient {
         );
       });
 
-      return sanitizeTitle(titleResult.title);
+      const title = sanitizeTitle(titleResult.title);
+      if (title.split(' ').length > MAX_TITLE_WORDS) {
+        logger.warn(
+          `[api/server/controllers/agents/client.js #titleConvo] Dropped a title of more than ${MAX_TITLE_WORDS} words`,
+        );
+        return;
+      }
+      return title;
     } catch (err) {
       logger.error(
         '[api/server/controllers/agents/client.js #titleConvo] Error',
