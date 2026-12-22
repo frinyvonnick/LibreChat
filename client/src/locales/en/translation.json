@@ -4087,6 +4087,7 @@
   "com_ui_goal_active": "Goal active",
   "com_ui_goal_command_description": "Keep the agent working until a condition is met",
   "com_ui_goal_dismiss": "Dismiss",
+  "com_ui_goal_none": "No goal yet: type /goal followed by the condition to reach.",
   "com_ui_goal_relaunch": "↻ Goal — relaunch {{0}}/{{1}}: {{2}}",
   "com_ui_goal_relaunches": "relaunch {{0}}/{{1}}",
   "com_ui_goal_status_budget_exhausted": "Goal budget used up",

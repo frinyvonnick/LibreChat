@@ -11,6 +11,12 @@ jest.mock('librechat-data-provider', () => {
   return { ...actual, dataService: { ...actual.dataService } };
 });
 
+const mockShowToast = jest.fn();
+jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useToastContext: () => ({ showToast: mockShowToast }),
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, unknown>) =>
     values == null ? key : `${key}(${Object.values(values).join(',')})`,
@@ -140,5 +146,28 @@ describe('useGoalCommand', () => {
 
     expect(result.current('/goal make the build green')).toBe(false);
     expect(result.current('hello')).toBe(false);
+  });
+
+  it('tells how to set a goal when /goal has nothing to show, instead of swallowing it', async () => {
+    const getGoal = jest
+      .spyOn(dataService, 'getConversationGoal')
+      .mockResolvedValue({ goal: null });
+    const fresh = renderHook(() => useGoalCommand('new'), { wrapper: wrapper() });
+
+    for (const text of ['/goal', '/goal ', '/goal clear']) {
+      mockShowToast.mockClear();
+      expect(fresh.result.current(text)).toBe(true);
+      expect(mockShowToast).toHaveBeenCalledWith({ status: 'info', message: 'com_ui_goal_none' });
+    }
+    expect(getGoal).not.toHaveBeenCalled();
+
+    mockShowToast.mockClear();
+    const existing = renderHook(() => useGoalCommand('convo-1'), { wrapper: wrapper() });
+    await act(async () => {
+      existing.result.current('/goal');
+    });
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({ status: 'info', message: 'com_ui_goal_none' }),
+    );
   });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Target } from 'lucide-react';
+import { useToastContext } from '@librechat/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Constants, QueryKeys, dataService, parseGoalCommand } from 'librechat-data-provider';
 import type { TConversationGoal, TConversationGoalResponse } from 'librechat-data-provider';
@@ -37,8 +38,11 @@ function useClearConversationGoal(conversationId: string) {
 }
 
 /** `/goal` and `/goal clear` typed in the composer: read or stop the goal here
- * instead of sending them. Returns true when the text was such a command. */
+ * instead of sending them. Returns true when the text was such a command. With
+ * no goal to show, a toast says how to set one, so the command never vanishes. */
 export function useGoalCommand(conversationId: string): (text: string) => boolean {
+  const localize = useLocalize();
+  const { showToast } = useToastContext();
   const queryClient = useQueryClient();
   const clear = useClearConversationGoal(conversationId);
   return useCallback(
@@ -47,20 +51,30 @@ export function useGoalCommand(conversationId: string): (text: string) => boolea
       if (command == null || command.kind === 'set') {
         return false;
       }
+      const showHowToSet = () =>
+        showToast({ status: 'info', message: localize('com_ui_goal_none') });
       if (!hasConversation(conversationId)) {
+        showHowToSet();
         return true;
       }
       if (command.kind === 'clear') {
         clear.mutate();
       } else {
-        void queryClient.fetchQuery({
-          queryKey: conversationGoalQueryKey(conversationId),
-          queryFn: () => dataService.getConversationGoal(conversationId),
-        });
+        void queryClient
+          .fetchQuery({
+            queryKey: conversationGoalQueryKey(conversationId),
+            queryFn: () => dataService.getConversationGoal(conversationId),
+          })
+          .then((response) => {
+            if (response?.goal == null || response.goal.status === 'cleared') {
+              showHowToSet();
+            }
+          })
+          .catch(() => undefined);
       }
       return true;
     },
-    [conversationId, clear, queryClient],
+    [conversationId, clear, queryClient, showToast, localize],
   );
 }
 
