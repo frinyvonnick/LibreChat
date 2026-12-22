@@ -160,6 +160,7 @@ export function moveDynamicInstructionsToMessages({
   indexTokenCountMap,
   tokenCounter,
   now,
+  turnContext,
 }: {
   agent: DynamicTailAgent;
   messages: BaseMessage[];
@@ -167,6 +168,9 @@ export function moveDynamicInstructionsToMessages({
   tokenCounter: (message: BaseMessage) => number;
   /** Start of the turn: its date and time open the tail, and stay frozen with it. */
   now?: number;
+  /** Context of the turn outside the agent's instructions (the retained answers): it closes
+   *  the moved tail and is stored with it, so it stays at its place on the next turns. */
+  turnContext?: string;
 }): {
   messages: BaseMessage[];
   indexTokenCountMap?: Record<number, number>;
@@ -183,7 +187,12 @@ export function moveDynamicInstructionsToMessages({
   const { fixed, changing } = splitFixedInstructions(agent);
   const currentDate = now == null ? '' : formatCurrentDate(now);
   const dated = now == null ? agent : withoutWebSearchDate(agent);
-  const movedTail = [currentDate, joinDynamicTail(dated, changing)].join('\n').trim();
+  const movedTail = [
+    [currentDate, joinDynamicTail(dated, changing)].join('\n').trim(),
+    turnContext?.trim(),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
   if (movedTail === '') {
     return unchanged;
   }

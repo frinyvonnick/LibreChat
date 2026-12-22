@@ -4977,12 +4977,6 @@ class AgentClient extends BaseClient {
       });
 
       const memorySourceMessages = initialMessages;
-      ({ messages: initialMessages, indexTokenCountMap } = applyRetainedAnswers({
-        block: this.retainedAnswers?.block,
-        messages: initialMessages,
-        indexTokenCountMap,
-        tokenCounter,
-      }));
 
       const memoryMessages =
         this.processMemory && this.memoryPayload && !isCompactionTurn
@@ -5000,6 +4994,7 @@ class AgentClient extends BaseClient {
        *  make the server re-read the whole history. Earlier turns' tails come back from their
        *  responses at their place, so the request starts with the previous one. An event-actor turn keeps it in the system
        *  message: a warm continuation sends only its new event, so a moved tail would be lost. */
+      let movedDynamicContext;
       if (
         (!this.agentConfigs || this.agentConfigs.size === 0) &&
         this.eventActorInvocationId == null
@@ -5021,10 +5016,14 @@ class AgentClient extends BaseClient {
           indexTokenCountMap,
           tokenCounter,
           now: this.options.req?.turnStartedAt ?? Date.now(),
+          /** Rebuilt at every turn and never stored, a message of its own would sit before
+           *  the latest user message once and be gone at the next turn. */
+          turnContext: this.retainedAnswers?.block,
         }));
         /** Stored with the response (`buildResponseMetadata`), so later turns send it again;
          *  on the job too, for a stopped response (`buildAbortedResponseMetadata`). */
         this.dynamicContext = dynamicContext;
+        movedDynamicContext = dynamicContext;
         const streamId = this.options.req?._resumableStreamId;
         if (dynamicContext && streamId) {
           await GenerationJobManager.updateMetadata(
@@ -5038,6 +5037,18 @@ class AgentClient extends BaseClient {
             ),
           );
         }
+      }
+
+      const retainedAnswersBlock = this.retainedAnswers?.block;
+      /** Not moved (no user message left), or a continued response whose stored tail
+       *  predates them: the answers keep their own message. */
+      if (retainedAnswersBlock && !movedDynamicContext?.includes(retainedAnswersBlock)) {
+        ({ messages: initialMessages, indexTokenCountMap } = applyRetainedAnswers({
+          block: retainedAnswersBlock,
+          messages: initialMessages,
+          indexTokenCountMap,
+          tokenCounter,
+        }));
       }
 
       /**

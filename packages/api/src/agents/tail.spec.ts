@@ -278,6 +278,26 @@ describe('dynamic context of the turn', () => {
     expect(result.moved).toBe(true);
     expect(String(result.messages[2].content)).toContain('Tuesday, 15 December 2026 at 09:00');
   });
+
+  it('carries the context of the turn given with it, stored with the tail', () => {
+    const agent = customAgent();
+    const answers =
+      '# Answers the user gave to questions asked earlier\n\nQ: Which environment?\nA: staging';
+
+    const result = moveDynamicInstructionsToMessages({
+      agent,
+      messages: history(),
+      tokenCounter,
+      now: Date.UTC(2026, 11, 15, 8, 0),
+      turnContext: answers,
+    });
+
+    expect(result.messages).toHaveLength(4);
+    const moved = String(result.messages[2].content);
+    expect(moved).toContain(`Lives in Nantes.\n\n${answers}\n</system_context>`);
+    expect(result.dynamicContext).toBe(moved);
+    expect(agent.relocatedDynamicInstructions).not.toContain(answers);
+  });
 });
 
 describe('restoreStoredDynamicContexts', () => {

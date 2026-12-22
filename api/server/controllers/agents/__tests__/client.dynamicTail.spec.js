@@ -403,6 +403,62 @@ describe('AgentClient dynamic system tail', () => {
     expect(contentText(secondInput.messages.at(-1))).toBe('third question');
   });
 
+  it('sends the retained answers in the stored tail, so the next turn starts with the previous one', async () => {
+    const answerLine = 'Q: Which environment should I deploy to?\nA: staging';
+    /** Fresh rows for each turn, as the database gives them; the first answer asked a question. */
+    const answered = () => {
+      const stored = rows();
+      stored[1].content.push({
+        type: ContentTypes.TOOL_CALL,
+        tool_call: {
+          id: 'tc-1',
+          name: 'ask_user_question',
+          args: JSON.stringify({ question: 'Which environment should I deploy to?' }),
+          output: 'staging',
+          progress: 1,
+        },
+      });
+      return stored;
+    };
+
+    const first = makeClient('Qwen4-35B-A3B');
+    first.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 8, 0);
+    const firstInput = await runTurn(first, answered());
+    const firstMessages = firstInput.messages.map(contentText);
+    const metadata = first.buildResponseMetadata();
+    mockCreateRun.mockClear();
+
+    const second = makeClient('Qwen4-35B-A3B');
+    second.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 9, 0);
+    const storedRows = [
+      ...answered(),
+      {
+        messageId: 'a2',
+        parentMessageId: 'u2',
+        sender: 'Agent',
+        isCreatedByUser: false,
+        content: [{ type: ContentTypes.TEXT, text: 'second answer' }],
+        metadata,
+      },
+      {
+        messageId: 'u3',
+        parentMessageId: 'a2',
+        sender: 'User',
+        text: 'third question',
+        isCreatedByUser: true,
+      },
+    ];
+    const secondInput = await runTurn(second, storedRows, 'u3');
+
+    expect(firstMessages.at(-2)).toContain(answerLine);
+    expect(metadata.dynamicContext).toContain(answerLine);
+    expect(firstMessages.filter((text) => text.includes(answerLine))).toHaveLength(1);
+    const secondMessages = secondInput.messages.map(contentText);
+    expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages);
+    expect(secondMessages.at(-2)).toContain(answerLine);
+    expect(secondMessages.at(-1)).toBe('third question');
+  });
+
   it('keeps the tail in the system instructions of the native OpenAI endpoint', async () => {
     const client = makeClient(EModelEndpoint.openAI);
 
