@@ -6397,6 +6397,13 @@ class AgentClient extends BaseClient {
       clientOptions.clientOptions = anthropicClientOptions;
     }
 
+    /** The title call's own request fields (`titleAddParams`) go over the endpoint's `addParams`
+     *  in the body of an OpenAI-compatible request, never over the model. */
+    if (titleConfig.titleAddParams != null) {
+      const { model: _model, ...titleAddParams } = titleConfig.titleAddParams;
+      clientOptions.modelKwargs = { ...clientOptions.modelKwargs, ...titleAddParams };
+    }
+
     if (
       provider === Providers.GOOGLE &&
       (titleConfig.titleMethod === TitleMethod.FUNCTIONS ||

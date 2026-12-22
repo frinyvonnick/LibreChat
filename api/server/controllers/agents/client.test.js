@@ -4942,6 +4942,39 @@ describe('AgentClient - titleConvo', () => {
       );
     });
 
+    it('sends the title request fields of a custom endpoint with the title call alone', async () => {
+      mockReq.config = {
+        endpoints: {
+          custom: [
+            {
+              name: 'Box',
+              apiKey: 'box-key',
+              baseURL: 'https://box.example/v1',
+              models: { default: ['qwen'] },
+              titleModel: 'qwen',
+              addParams: { dry_multiplier: 0.8 },
+              titleAddParams: {
+                chat_template_kwargs: { enable_thinking: false },
+                dry_multiplier: 0,
+                model: 'other',
+              },
+            },
+          ],
+        },
+      };
+      mockAgent.endpoint = 'Box';
+      mockAgent.provider = 'Box';
+
+      await client.titleConvo({ text: 'Test', abortController: new AbortController() });
+
+      const { clientOptions } = mockRun.generateTitle.mock.calls[0][0];
+      expect(clientOptions.model).toBe('qwen');
+      expect(clientOptions.modelKwargs).toEqual({
+        chat_template_kwargs: { enable_thinking: false },
+        dry_multiplier: 0,
+      });
+    });
+
     it('resolves each title field on its own across the all and endpoint blocks', async () => {
       mockReq.config = {
         endpoints: {

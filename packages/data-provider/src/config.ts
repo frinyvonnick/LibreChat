@@ -951,6 +951,9 @@ export const baseEndpointSchema = z.object({
     .optional(),
   titleEndpoint: z.string().optional(),
   titlePromptTemplate: z.string().optional(),
+  /** Request fields for the title call alone, sent over the endpoint's own `addParams` in the
+   *  body of an OpenAI-compatible request: where a reasoning model is told to title without thinking. */
+  titleAddParams: addParamsSchema.optional(),
   /**
    * When conversation titles are generated. `immediate` (default) generates the
    * title as soon as the request is made, in parallel with the response, from the
@@ -2778,6 +2781,7 @@ export const azureEndpointSchema = z
         titlePrompt: true,
         titleTiming: true,
         titlePromptTemplate: true,
+        titleAddParams: true,
         activityLabel: true,
         activityModel: true,
         activityEndpoint: true,
