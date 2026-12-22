@@ -1,0 +1,84 @@
+name: Snotra upstream watch
+
+# Every night, merges main of upstream LibreChat into snotra-next in memory
+# (scripts/snotra-upstream-watch.mts: git merge-tree, no worktree, no model),
+# and compares the files left in conflict, and the pinned @librechat/agents,
+# with the previous night. A report is written only when something changed:
+# it goes to the run summary and to an artifact. Nothing is pushed, nothing is
+# merged: snotra-next and snotra move only by hand.
+#
+# GitHub runs a scheduled workflow from the default branch of the repository
+# only: this file must sit on that branch (snotra) for the schedule to fire.
+# The previous night lives in the Actions cache (key snotra-upstream-watch-*).
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: snotra-upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Dry merge of upstream main into snotra-next
+    # Upstream and other forks have nothing to watch.
+    if: github.repository == 'frinyvonnick/LibreChat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # Untracked, inside the workspace: the cache and the artifact read it from there.
+      WATCH_DIR: .snotra-upstream-watch
+    steps:
+      - name: Checkout snotra-next
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: snotra-next
+          # Full history: the merge base with upstream main must be here.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Restore the previous night
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.WATCH_DIR }}/state.json
+          key: snotra-upstream-watch-${{ github.run_id }}
+          restore-keys: snotra-upstream-watch-
+
+      - name: Dry merge
+        id: watch
+        run: |
+          set -euo pipefail
+          report=$(node scripts/snotra-upstream-watch.mts \
+            --upstream https://github.com/danny-avila/LibreChat.git \
+            --branch HEAD \
+            --state "$WATCH_DIR/state.json" \
+            --report-dir "$WATCH_DIR/reports")
+          if [[ -n "$report" ]]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            printf 'report=%s\n' "$report" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Keep the report
+        if: steps.watch.outputs.report != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: snotra-upstream-watch-${{ github.run_id }}
+          path: ${{ steps.watch.outputs.report }}
+          retention-days: 30
+
+      - name: Save this night
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.WATCH_DIR }}/state.json
+          key: snotra-upstream-watch-${{ github.run_id }}
