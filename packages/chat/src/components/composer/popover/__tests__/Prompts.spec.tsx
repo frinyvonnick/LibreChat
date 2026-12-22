@@ -125,4 +125,30 @@ describe('PromptsPopover', () => {
     expect(onSelectPrompt).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(textarea);
   });
+
+  it('hands a typed command line to the host on Enter, whether a prompt matches or not', () => {
+    const onSubmitCommand = jest.fn((text: string) => text.startsWith('/goal'));
+    const { textarea, onClose, onSelectPrompt } = renderPrompts({ onSubmitCommand });
+
+    for (const typed of ['goal', 'goal clear', 'goal all tests pass']) {
+      fireEvent.change(input(), { target: { value: typed } });
+      const notPrevented = fireEvent.keyDown(input(), { key: 'Enter' });
+      expect(notPrevented).toBe(false);
+      expect(onSubmitCommand).toHaveBeenLastCalledWith(`/${typed}`);
+    }
+    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(textarea.value).toBe('');
+    expect(onSelectPrompt).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pick and the dismiss when the host does not take the command', () => {
+    const onSubmitCommand = jest.fn(() => false);
+    const { onSelectPrompt } = renderPrompts({ onSubmitCommand });
+
+    fireEvent.change(input(), { target: { value: 'sum' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+
+    expect(onSubmitCommand).toHaveBeenCalledWith('/sum');
+    expect(onSelectPrompt).toHaveBeenCalledWith(prompts[0], expect.anything());
+  });
 });

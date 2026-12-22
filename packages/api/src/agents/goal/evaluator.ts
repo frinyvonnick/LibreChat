@@ -36,12 +36,13 @@ const REASON_MAX_CHARS = 500;
 const SYSTEM_PROMPT = [
   'You judge whether an agent has reached a goal, from the end of its conversation only.',
   'Answer with one JSON object and nothing else:',
-  '{"verdict": "met" | "not_yet" | "impossible" | "waiting_for_human", "reason": "<one sentence>"}',
+  '{"verdict": "met" | "not_yet" | "impossible" | "waiting_for_human", "reason": "<une phrase en français>"}',
   '- met: the transcript shows the condition holds (a passing check, an exit code, an explicit result).',
   '- not_yet: work remains and the agent can keep going on its own.',
   '- impossible: the condition cannot be reached, whatever the agent does.',
   '- waiting_for_human: the agent needs an answer, an approval or a resource only the person can give.',
   'Claims without evidence in the transcript do not make a goal met.',
+  'Write the reason in French: the person and the agent read it.',
 ].join('\n');
 
 function unreadable(reason: string): GoalEvaluation {
@@ -87,9 +88,9 @@ export function parseGoalEvaluation(text: string): GoalEvaluation {
         reason: reason.trim().slice(0, REASON_MAX_CHARS),
       };
     }
-    return unreadable('The evaluator answer has no known verdict with a reason.');
+    return unreadable('La réponse de l’évaluateur n’a pas de verdict connu avec sa raison.');
   }
-  return unreadable('The evaluator answer is not a JSON object.');
+  return unreadable('La réponse de l’évaluateur n’est pas un objet JSON.');
 }
 
 interface TranscriptMessage {
@@ -152,7 +153,7 @@ export async function evaluateGoal({
     });
   } catch (error) {
     return unreadable(
-      `The evaluator could not be reached: ${error instanceof Error ? error.message : String(error)}`,
+      `L’évaluateur est injoignable : ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   return parseGoalEvaluation(answer);

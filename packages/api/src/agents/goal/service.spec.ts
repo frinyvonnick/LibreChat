@@ -41,6 +41,7 @@ function harness(verdicts: string[] = []) {
     return next;
   });
   let job: { status?: string; metadata?: Record<string, unknown> } | null = null;
+  let background: 'none' | 'running' | 'unreadable' = 'none';
   const key = (user: string, conversationId: string) => `${user}:${conversationId}`;
   const matches = (goal: IConversationGoal, expected: Record<string, unknown>) =>
     Object.entries(expected).every(([field, value]) =>
@@ -77,6 +78,25 @@ function harness(verdicts: string[] = []) {
         const next = { ...goal, ...patch };
         goals.set(key(user, conversationId), next);
         return next;
+      },
+      listPendingAgentBackgroundToolCompletions: async (input) => {
+        if (background === 'unreadable') {
+          throw new Error('mongo is down');
+        }
+        expect(input).toMatchObject({ user: 'user-1', conversationId: 'convo-1' });
+        const running = {
+          deliveryKey: 'background-1',
+          taskId: 'task-1',
+          toolCallId: 'call-1',
+          toolName: 'bash',
+          dispatchedAt: new Date(clock),
+          claimedByWakeup: false,
+        };
+        return {
+          completions: background === 'running' ? [running] : [],
+          dead: [],
+          truncated: false,
+        };
       },
       getMessages: async (_filter, _select, options) => {
         const sort = (options?.sort ?? {}) as Record<string, number>;
@@ -135,6 +155,9 @@ function harness(verdicts: string[] = []) {
     turn,
     say,
     goal: () => goals.get(key('user-1', 'convo-1')),
+    setBackground: (value: typeof background) => {
+      background = value;
+    },
     setJob: (value: typeof job) => {
       job = value;
     },
@@ -171,6 +194,7 @@ describe('conversation goal service: turn end', () => {
     });
     expect(envelope.input).toContain('relaunch 1/3: tests still fail');
     expect(envelope.input).toContain('all tests pass');
+    expect(envelope.input).toContain('2 tours de suite sans appeler d’outil');
   });
 
   it('ends the goal when the evaluator finds it met or impossible', async () => {
@@ -327,6 +351,27 @@ describe('conversation goal service: relaunch delivery', () => {
         deferWithoutAttempt: true,
       });
     }
+  });
+
+  it('waits while a background command of the agent runs, or its state cannot be read', async () => {
+    const h = harness([verdict('not_yet')]);
+    await h.service.handleTurnEnd(h.turn('/goal ship'));
+
+    for (const state of ['running', 'unreadable'] as const) {
+      h.setBackground(state);
+      await expect(
+        h.service.prepareContinue(h.enqueued[0].envelope, context()),
+      ).rejects.toMatchObject({
+        code: 'BACKGROUND_TOOL_PENDING',
+        retryable: true,
+        deferWithoutAttempt: true,
+      });
+    }
+
+    h.setBackground('none');
+    await expect(
+      h.service.prepareContinue(h.enqueued[0].envelope, context()),
+    ).resolves.toMatchObject({ status: 'ready' });
   });
 
   it('gives way when the person wrote after the reply', async () => {

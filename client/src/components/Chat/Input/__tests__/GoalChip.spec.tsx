@@ -11,6 +11,12 @@ jest.mock('librechat-data-provider', () => {
   return { ...actual, dataService: { ...actual.dataService } };
 });
 
+const mockShowToast = jest.fn();
+jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useToastContext: () => ({ showToast: mockShowToast }),
+}));
+
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, unknown>) =>
     values == null ? key : `${key}(${Object.values(values).join(',')})`,
@@ -63,6 +69,71 @@ describe('GoalChip', () => {
 
     await waitFor(() => expect(clearGoal).toHaveBeenCalledWith('convo-1'));
     await waitFor(() => expect(screen.queryByText('all tests pass')).not.toBeInTheDocument());
+  });
+
+  it('gives the whole condition and reason on hover, and unfolds them on click', async () => {
+    const condition = 'the gate passes '.repeat(20).trim();
+    const reason = 'two tests still fail in the integration suite '.repeat(5).trim();
+    getGoal.mockResolvedValue({
+      goal: goal({ condition, lastVerdict: { verdict: 'not_yet', reason, at: '' } }),
+    });
+
+    render(<GoalChip conversationId="convo-1" isSubmitting={false} />, { wrapper: wrapper() });
+
+    const conditionText = await screen.findByText(condition);
+    const reasonText = screen.getByText(reason);
+    expect(conditionText).toHaveAttribute('title', condition);
+    expect(reasonText).toHaveAttribute('title', reason);
+    expect(conditionText).toHaveClass('truncate');
+
+    const toggle = screen.getByRole('button', { name: new RegExp(condition.slice(0, 20)) });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(condition)).not.toHaveClass('truncate');
+    expect(screen.getByText(reason)).not.toHaveClass('truncate');
+  });
+
+  it('shows the goal as soon as /goal <condition> is sent, then what the server says', async () => {
+    function Composer({ id, isSubmitting }: { id: string; isSubmitting: boolean }) {
+      const run = useGoalCommand(id);
+      return (
+        <>
+          <button
+            type="button"
+            aria-label="send goal"
+            onClick={() => run('/goal all tests pass')}
+          />
+          <button type="button" aria-label="send text" onClick={() => run('hello')} />
+          <GoalChip conversationId={id} isSubmitting={isSubmitting} />
+        </>
+      );
+    }
+    getGoal.mockResolvedValue({ goal: null });
+    const { rerender } = render(<Composer id="new" isSubmitting={false} />, {
+      wrapper: wrapper(),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'send goal' }));
+    rerender(<Composer id="new" isSubmitting={true} />);
+    expect(screen.getByText('all tests pass')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_goal_active')).toBeInTheDocument();
+
+    /* The server created the conversation; its goal is not read back yet. */
+    rerender(<Composer id="convo-9" isSubmitting={true} />);
+    await waitFor(() => expect(getGoal).toHaveBeenCalledWith('convo-9'));
+    expect(screen.getByText('all tests pass')).toBeInTheDocument();
+
+    getGoal.mockResolvedValue({ goal: goal({ conversationId: 'convo-9', status: 'met' }) });
+    rerender(<Composer id="convo-9" isSubmitting={false} />);
+    expect(await screen.findByText('com_ui_goal_status_met')).toBeInTheDocument();
+
+    getGoal.mockResolvedValue({ goal: null });
+    fireEvent.click(screen.getByRole('button', { name: 'send text' }));
+    rerender(<Composer id="convo-10" isSubmitting={true} />);
+    await waitFor(() => expect(getGoal).toHaveBeenCalledWith('convo-10'));
+    expect(screen.queryByText('all tests pass')).not.toBeInTheDocument();
   });
 
   it('shows how a finished goal ended, with its reason', async () => {
@@ -140,5 +211,82 @@ describe('useGoalCommand', () => {
 
     expect(result.current('/goal make the build green')).toBe(false);
     expect(result.current('hello')).toBe(false);
+  });
+
+  it('tells how to set a goal when /goal has nothing to show, instead of swallowing it', async () => {
+    const getGoal = jest
+      .spyOn(dataService, 'getConversationGoal')
+      .mockResolvedValue({ goal: null });
+    const fresh = renderHook(() => useGoalCommand('new'), { wrapper: wrapper() });
+
+    for (const text of ['/goal', '/goal ', '/goal clear']) {
+      mockShowToast.mockClear();
+      expect(fresh.result.current(text)).toBe(true);
+      expect(mockShowToast).toHaveBeenCalledWith({ status: 'info', message: 'com_ui_goal_none' });
+    }
+    expect(getGoal).not.toHaveBeenCalled();
+
+    mockShowToast.mockClear();
+    const existing = renderHook(() => useGoalCommand('convo-1'), { wrapper: wrapper() });
+    await act(async () => {
+      existing.result.current('/goal');
+    });
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({ status: 'info', message: 'com_ui_goal_none' }),
+    );
+  });
+
+  it.each([
+    ['active', 'com_ui_goal_active'],
+    ['paused', 'com_ui_goal_status_paused'],
+    ['waiting_for_human', 'com_ui_goal_status_waiting_for_human'],
+    ['met', 'com_ui_goal_status_met'],
+    ['impossible', 'com_ui_goal_status_impossible'],
+    ['budget_exhausted', 'com_ui_goal_status_budget_exhausted'],
+  ] as const)('answers /goal on a %s goal with its state and condition', async (status, label) => {
+    jest.spyOn(dataService, 'getConversationGoal').mockResolvedValue({ goal: goal({ status }) });
+    mockShowToast.mockClear();
+    const { result } = renderHook(() => useGoalCommand('convo-1'), { wrapper: wrapper() });
+
+    await act(async () => {
+      result.current('/goal');
+    });
+
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({
+        status: 'info',
+        message: `com_ui_goal_summary(${label},all tests pass)`,
+      }),
+    );
+  });
+
+  it('says the goal is stopped on /goal clear, or how to set one when there is none', async () => {
+    const clearGoal = jest
+      .spyOn(dataService, 'clearConversationGoal')
+      .mockResolvedValueOnce({ goal: goal({ status: 'cleared' }) })
+      .mockResolvedValueOnce({ goal: null });
+    mockShowToast.mockClear();
+    const { result } = renderHook(() => useGoalCommand('convo-1'), { wrapper: wrapper() });
+
+    await act(async () => {
+      result.current('/goal clear');
+    });
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenLastCalledWith({
+        status: 'info',
+        message: 'com_ui_goal_cleared(all tests pass)',
+      }),
+    );
+
+    await act(async () => {
+      result.current('/goal clear');
+    });
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenLastCalledWith({
+        status: 'info',
+        message: 'com_ui_goal_none',
+      }),
+    );
+    expect(clearGoal).toHaveBeenCalledTimes(2);
   });
 });

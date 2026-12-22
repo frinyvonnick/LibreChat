@@ -311,6 +311,35 @@ describe('PromptsCommand /goal entry', () => {
     expect(screen.getAllByRole('option')).toHaveLength(2);
     expect(screen.queryByText('/goal')).toBeNull();
   });
+
+  it('runs a /goal command typed after the slash on Enter, instead of dropping it', () => {
+    mockStartupConfig.current = { goalEnabled: true };
+    mockConversation.current = { conversationId: 'convo-1', endpoint: 'agents' };
+    const submitPrompt = jest.fn();
+    const runCommand = jest.fn();
+    const textAreaRef = makeTextarea('/');
+    Object.assign(document, { queryCommandSupported: () => false });
+    render(
+      <MemoryRouter initialEntries={['/c/convo-1']}>
+        <PromptsCommand
+          index={0}
+          textAreaRef={textAreaRef}
+          submitPrompt={submitPrompt}
+          runCommand={runCommand}
+        />
+      </MemoryRouter>,
+    );
+
+    for (const typed of ['goal', 'goal clear', 'goal all tests pass']) {
+      fireEvent.change(getInput(), { target: { value: typed } });
+      fireEvent.keyDown(getInput(), { key: 'Enter' });
+      expect(runCommand).toHaveBeenLastCalledWith(`/${typed}`);
+    }
+    expect(textAreaRef.current?.value).toBe('');
+    expect(submitPrompt).not.toHaveBeenCalled();
+    expect(mockRecordUsage).not.toHaveBeenCalled();
+    Reflect.deleteProperty(document, 'queryCommandSupported');
+  });
 });
 
 describe('PromptsCommand lazy prompt loading', () => {

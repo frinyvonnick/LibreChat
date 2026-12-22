@@ -118,7 +118,11 @@ const {
   negotiateExistingGenerationProtocol,
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
-const { notifyGoalTurnEnd, goalTurnOutcome } = require('~/server/services/Agents/goals');
+const {
+  notifyGoalTurnStart,
+  notifyGoalTurnEnd,
+  goalTurnOutcome,
+} = require('~/server/services/Agents/goals');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -2409,6 +2413,13 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
         const onStart = (userMsg, respMsgId, _isNewConvo) => {
           userMessage = userMsg;
           liveResponseMessageId = respMsgId;
+          notifyGoalTurnStart({
+            appConfig: req.config,
+            userId,
+            conversationId: userMsg.conversationId,
+            agentId: req.body?.agent_id,
+            userText: userMsg.text,
+          });
 
           // Store userMessage and responseMessageId upfront for resume capability
           GenerationJobManager.updateMetadata(

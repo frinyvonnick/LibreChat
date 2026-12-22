@@ -252,6 +252,8 @@ const {
   hasActivePiiPatterns,
   isAgentsEndpoint,
   isEphemeralAgentId,
+  parseGoalCommand,
+  formatGoalSetInput,
   removeNullishValues,
   stripLangChainTroubleshootingUrl,
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
@@ -352,6 +354,38 @@ async function fitMemoryInput(lines, maxInputTokens) {
   });
   text = fixedPart + tail;
   return { text, tokenCount: await countTokens(text), wasTruncated: true };
+}
+
+/**
+ * The model reads a `/goal <condition>` message as the goal with the rules it is
+ * judged by, on its own turn and later as history, so the prompt prefix stays
+ * the same. The stored text, shown to the person, keeps what they typed.
+ * @returns {boolean} whether the message was framed
+ */
+function frameGoalCommand(formattedMessage, message, goalConfig) {
+  if (goalConfig == null || goalConfig.enabled === false || !message.isCreatedByUser) {
+    return false;
+  }
+  const command = parseGoalCommand(message.text);
+  if (command?.kind !== 'set') {
+    return false;
+  }
+  const framed = formatGoalSetInput({
+    condition: command.condition,
+    maxTurnsWithoutTool: goalConfig.maxTurnsWithoutTool,
+  });
+  if (typeof formattedMessage.content === 'string') {
+    formattedMessage.content = framed;
+    return true;
+  }
+  const textPart = Array.isArray(formattedMessage.content)
+    ? formattedMessage.content.find((part) => part?.type === ContentTypes.TEXT)
+    : undefined;
+  if (textPart == null) {
+    return false;
+  }
+  textPart.text = framed;
+  return true;
 }
 
 function normalizeEventActorContextMeta(contextMeta) {
@@ -2743,12 +2777,14 @@ class AgentClient extends BaseClient {
      * to carry fileContext — instead of unconditionally formatting every row
      * twice per turn.
      */
+    const goalConfig = this.options.req?.config?.endpoints?.[EModelEndpoint.agents]?.goal;
     const buildMemoryFormattedMessage = (message) => {
       const memoryFormattedMessage = formatMessage({
         message,
         userName: this.options?.name,
         assistantName: this.options?.modelLabel,
       });
+      frameGoalCommand(memoryFormattedMessage, message, goalConfig);
       const sourceMessageId = message.messageId ?? message.id;
       if (typeof sourceMessageId === 'string' && sourceMessageId.length > 0) {
         memoryFormattedMessage.messageId = sourceMessageId;
@@ -2769,6 +2805,8 @@ class AgentClient extends BaseClient {
         userName: this.options?.name,
         assistantName: this.options?.modelLabel,
       });
+      /** The stored count covers the text as typed: recount the framed one. */
+      const goalFramed = frameGoalCommand(formattedMessage, message, goalConfig);
       const sourceMessageId = message.messageId ?? message.id;
       if (typeof sourceMessageId === 'string' && sourceMessageId.length > 0) {
         formattedMessage.messageId = sourceMessageId;
@@ -2833,7 +2871,8 @@ class AgentClient extends BaseClient {
       const needsCanonicalTokenCount =
         !hasDbTokenCount ||
         (this.isVisionModel && (message.image_urls || message.files)) ||
-        (Array.isArray(message.quotes) && message.quotes.length > 0);
+        (Array.isArray(message.quotes) && message.quotes.length > 0) ||
+        goalFramed;
 
       let canonicalTokenCount = hasDbTokenCount ? dbTokenCount : 0;
       if (needsCanonicalTokenCount) {

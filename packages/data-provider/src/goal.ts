@@ -36,12 +36,43 @@ export interface GoalRelaunchLine {
   reason: string;
 }
 
-export function formatGoalRelaunchInput(input: GoalRelaunchLine & { condition: string }): string {
+/** How the goal is judged and when it stops, told to the agent on the turn that
+ * sets the goal and again in each relaunch: `rules.ts` and the evaluator decide
+ * this way, and the agent cannot see either. */
+function formatGoalRules(maxTurnsWithoutTool: number): string {
+  return [
+    'Règles de l’objectif :',
+    '- Après chaque tour, un évaluateur relit la fin de la conversation et juge si la condition est remplie. Il ne croit que la preuve montrée par un outil (sortie de test, code de sortie, contenu de fichier) : une affirmation ne suffit pas.',
+    '- Si seule la personne peut te débloquer (réponse, accord, accès), appelle l’outil ask_user_question : l’objectif attend sa réponse.',
+    `- ${maxTurnsWithoutTool} tours de suite sans appeler d’outil mettent l’objectif en pause.`,
+    '- Si la condition ne peut pas être atteinte, dis-le avec la raison.',
+  ].join('\n');
+}
+
+/** What the model reads in place of `/goal <condition>`; the stored message,
+ * shown to the person, keeps what they typed. */
+export function formatGoalSetInput(input: {
+  condition: string;
+  maxTurnsWithoutTool: number;
+}): string {
+  return [
+    `La personne te fixe un objectif (/goal) : ${input.condition}`,
+    '',
+    'LibreChat te relancera seul jusqu’à ce qu’il soit atteint.',
+    formatGoalRules(input.maxTurnsWithoutTool),
+  ].join('\n');
+}
+
+export function formatGoalRelaunchInput(
+  input: GoalRelaunchLine & { condition: string; maxTurnsWithoutTool: number },
+): string {
   const reason = input.reason.replace(/\s+/g, ' ').trim();
   return [
     `${GOAL_RELAUNCH_PREFIX} — relaunch ${input.relaunch}/${input.maxRelaunches}: ${reason}`,
     '',
-    `Keep working toward the goal: ${input.condition}`,
+    `Continue vers l’objectif : ${input.condition}`,
+    '',
+    formatGoalRules(input.maxTurnsWithoutTool),
   ].join('\n');
 }
 

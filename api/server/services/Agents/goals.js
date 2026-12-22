@@ -43,6 +43,22 @@ const notifyGoalTurnEnd = (turn) => {
     });
 };
 
+/**
+ * Called when a turn starts: `/goal <condition>` is recorded at once, so the
+ * chip shows it during that turn. Never awaited and never throws.
+ * @param {import('@librechat/api').GoalTurnStart} turn
+ */
+const notifyGoalTurnStart = (turn) => {
+  if (turn?.appConfig?.endpoints?.agents?.goal == null) {
+    return;
+  }
+  getGoalService()
+    .handleTurnStart(turn)
+    .catch((error) => {
+      logger.error('[goal] Turn start handling failed', error);
+    });
+};
+
 /** @returns {'aborted' | 'step_limit' | 'completed'} */
 const goalTurnOutcome = ({ aborted, stepLimitReached }) => {
   if (aborted) {
@@ -51,4 +67,10 @@ const goalTurnOutcome = ({ aborted, stepLimitReached }) => {
   return stepLimitReached ? 'step_limit' : 'completed';
 };
 
-module.exports = { getGoalService, setGoalRelaunchQueue, notifyGoalTurnEnd, goalTurnOutcome };
+module.exports = {
+  getGoalService,
+  setGoalRelaunchQueue,
+  notifyGoalTurnStart,
+  notifyGoalTurnEnd,
+  goalTurnOutcome,
+};

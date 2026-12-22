@@ -681,6 +681,13 @@ const ChatForm = memo(function ChatForm({
       handleGoalCommand,
     ],
   );
+  /** A command line typed in the `/` menu's search runs as if sent from the composer. */
+  const runComposerCommand = useCallback(
+    (text: string) => {
+      void submitComposerText({ text });
+    },
+    [submitComposerText],
+  );
 
   return (
     <ComposerFrame
@@ -752,7 +759,12 @@ const ChatForm = memo(function ChatForm({
             />
           </Suspense>
           <Suspense fallback={null}>
-            <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
+            <PromptsCommand
+              index={index}
+              textAreaRef={textAreaRef}
+              submitPrompt={submitPrompt}
+              runCommand={runComposerCommand}
+            />
           </Suspense>
           {index === 0 && (
             <Suspense fallback={null}>

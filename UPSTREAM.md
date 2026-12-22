@@ -126,6 +126,13 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `8fd47683f` fix(snotra): stop reading the attached code environment as an attached file
 - `0e5c0442d` fix(snotra): keep the code environment failure typed when it happens mid-turn
 - `cd16abf8d` fix(snotra): poll a ready worker again when it reports offline for a moment
+- `068857bfa` feat(snotra): tell the agent how its /goal is judged
+- `16457ec83` fix(snotra): say how to set a goal when /goal has nothing to show
+- `caa6c74a6` feat(snotra): have the /goal evaluator give its reason in French
+- `e7af7bf2b` fix(snotra): hold a /goal relaunch while a background command runs
+- `2d25f7e22` fix(snotra): run /goal typed in the / menu and answer every /goal with a toast
+- `61f39a81c` feat(snotra): unfold the /goal chip on click to read it whole
+- `50100d329` feat(snotra): record a /goal when its turn starts and show it at once
 
 ## 3. QA
 
@@ -988,13 +995,18 @@ Test de comportement extérieur, à jouer par un agent en navigateur, avec un é
 dans une conversation avec un agent enregistré qui a un outil (Coder), taper `/` : `/goal`
 apparaît en tête du menu ; le choisir écrit `/goal ` dans le champ sans rien envoyer. Taper
 `/goal le fichier goal-test.txt contient « fini »` et envoyer. Constater que le message part comme
-un message ordinaire, puis qu'au-dessus du champ de saisie une pastille « Objectif actif » montre la
-condition, « relance 1/N » et une raison ; qu'un message « ↻ Objectif — relance 1/N : … » apparaît
+un message ordinaire et qu'au-dessus du champ de saisie une pastille « Objectif actif » montre la
+condition dès l'envoi, puis, à la fin du tour, « relance 1/N » et une raison ; qu'un message « ↻ Objectif — relance 1/N : … » apparaît
 dans le fil sans intervention, suivi d'un tour de l'agent. Quand le fichier est écrit, la pastille
 dit « Objectif atteint » avec sa raison, et aucune relance ne suit. Recommencer avec une condition
 inatteignable et cliquer « Arrêter » sur la pastille : plus aucune relance n'arrive. Taper `/goal`
-seul : rien ne part au modèle, la pastille se relit. Avec une carte d'accord ouverte pendant
+seul puis Entrée, d'un trait après le `/` : rien ne part au modèle, un message donne l'état et la
+condition. `/goal clear` tapé de même retire l'objectif et le dit. Un clic sur la condition de la
+pastille la déplie en entier. Avec une carte d'accord ouverte pendant
 l'objectif, aucune relance n'arrive tant qu'elle n'est pas acceptée ; l'agent reprend ensuite.
+Dans une conversation neuve, taper `/goal` seul : un message dit d'écrire `/goal` suivi de la
+condition. Poser un objectif dont l'agent lance une commande longue en fond : aucune relance
+n'arrive avant la fin de la commande ; son réveil ouvre le tour suivant.
 
 #### Scénario : l'agent est relancé jusqu'à l'objectif atteint
 
@@ -1055,24 +1067,32 @@ Commit : `4aebef4ab` — Test : [`packages/api/src/agents/goal/evaluator.spec.ts
 #### Scénario : `/goal clear` et le bouton Arrêter
 
 - Étant donné un objectif actif avec une relance en file
-- Quand la personne tape `/goal clear` ou clique « Arrêter » sur la pastille
-- Alors l'objectif passe à « arrêté », la relance en file tombe sans ouvrir de tour, et `/goal clear` ne part pas au modèle
+- Quand la personne tape `/goal clear` (d'un trait après le `/` du menu ou dans le champ) ou clique « Arrêter » sur la pastille
+- Alors l'objectif passe à « arrêté », la relance en file tombe sans ouvrir de tour, et `/goal clear` ne part pas au modèle ; un message dit « Objectif retiré : <condition> », ou comment poser un objectif s'il n'y en a pas
 
-Commit : `d848b57fd`, `3f08bdad5`, `c1cab4efd` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« drops the queued relaunch once the person clears the goal ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« clears the goal on /goal clear ») ; [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows the active goal, its relaunches and its last verdict, with a Stop button » ; « handles /goal and /goal clear without sending them, and lets a condition through »)
+Commit : `d848b57fd`, `3f08bdad5`, `c1cab4efd`, `2d25f7e22` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« says the goal is stopped on /goal clear, or how to set one when there is none ») ; [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« drops the queued relaunch once the person clears the goal ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« clears the goal on /goal clear ») ; [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows the active goal, its relaunches and its last verdict, with a Stop button » ; « handles /goal and /goal clear without sending them, and lets a condition through »)
 
 #### Scénario : `/goal` seul lit l'objectif sans ouvrir de tour
 
 - Étant donné une conversation, avec ou sans objectif
-- Quand la personne tape `/goal`
-- Alors rien ne part au modèle : le serveur répond l'objectif, et la pastille se relit
+- Quand la personne tape `/goal`, d'un trait après le `/` du menu ou dans le champ, puis Entrée
+- Alors rien ne part au modèle : le serveur répond l'objectif, la pastille se relit, et un message dit « <état> : <condition> » dans chaque état (actif, en pause, en attente, atteint, impossible, budget épuisé)
 
-Commit : `d848b57fd`, `3f08bdad5` — Test : [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« answers /goal with the goal of the conversation and starts no turn » ; « lets /goal <condition>, other text and a deployment without goals through ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« reads /goal alone as a status request and /goal clear as a stop » ; « leaves any other text alone »)
+Commit : `d848b57fd`, `3f08bdad5`, `2d25f7e22` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« answers /goal on a %s goal with its state and condition ») ; [`client/src/components/Chat/Input/__tests__/PromptsCommand.spec.tsx`](client/src/components/Chat/Input/__tests__/PromptsCommand.spec.tsx) (« runs a /goal command typed after the slash on Enter, instead of dropping it ») ; [`packages/chat/src/components/composer/popover/__tests__/Prompts.spec.tsx`](packages/chat/src/components/composer/popover/__tests__/Prompts.spec.tsx) (« hands a typed command line to the host on Enter, whether a prompt matches or not » ; « keeps the pick and the dismiss when the host does not take the command ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« answers /goal with the goal of the conversation and starts no turn » ; « lets /goal <condition>, other text and a deployment without goals through ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« reads /goal alone as a status request and /goal clear as a stop » ; « leaves any other text alone »)
+
+#### Scénario : `/goal` sans objectif à montrer dit comment en poser un
+
+- Étant donné une conversation neuve, ou une conversation sans objectif
+- Quand la personne tape `/goal` seul, valide la suggestion `/goal ` du menu sans rien après, ou tape `/goal clear` dans une conversation neuve
+- Alors rien ne part au modèle et un message dit « Pas encore d'objectif : écris /goal suivi de la condition à atteindre. »
+
+Commit : `16457ec83` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« tells how to set a goal when /goal has nothing to show, instead of swallowing it »)
 
 #### Scénario : `/goal` se trouve dans le menu « / »
 
 - Étant donné `endpoints.agents.goal` dans le yaml et une conversation avec un agent
 - Quand la personne tape `/`
-- Alors `/goal` apparaît en tête du menu avec ce qu'il fait ; le choisir écrit `/goal ` dans le champ, sans rien envoyer. Sans le bloc du yaml, ou hors d'un agent, le menu ne le montre pas
+- Alors `/goal` apparaît en tête du menu avec ce qu'il fait ; le choisir (clic ou Tab) écrit `/goal ` dans le champ, sans rien envoyer ; une commande `/goal` tapée d'un trait puis Entrée part comme envoyée du champ. Sans le bloc du yaml, ou hors d'un agent, le menu ne le montre pas
 
 Commit : `820159bec` — Test : [`api/server/routes/__tests__/config.goal.spec.js`](api/server/routes/__tests__/config.goal.spec.js) (« tells a signed-in person that /goal is on when the yaml sets endpoints.agents.goal » ; « says nothing of /goal without the yaml block, nor before sign-in ») ; [`client/src/components/Chat/Input/__tests__/PromptsCommand.spec.tsx`](client/src/components/Chat/Input/__tests__/PromptsCommand.spec.tsx) (« lists /goal first in an agent chat when the deployment turns goals on » ; « writes /goal in the composer on pick, without sending anything »)
 
@@ -1080,9 +1100,17 @@ Commit : `820159bec` — Test : [`api/server/routes/__tests__/config.goal.spec.j
 
 - Étant donné un objectif actif, puis fini (atteint, en attente de vous, budget épuisé, impossible, en pause)
 - Quand la conversation est ouverte
-- Alors la pastille montre la condition, la relance n/max et la dernière raison ; un objectif fini laisse sa ligne d'état et un bouton Fermer ; un objectif arrêté ne montre rien
+- Alors la pastille montre la condition, la relance n/max et la dernière raison ; un objectif fini laisse sa ligne d'état et un bouton Fermer ; un objectif arrêté ne montre rien. La condition et la raison coupées à une ligne portent leur texte entier au survol, et un clic les déplie
 
-Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows how a finished goal ended, with its reason » ; « shows nothing without a goal, for a cleared goal or a new conversation » ; « reads the goal again when a turn ends »)
+Commit : `3f08bdad5`, `61f39a81c` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« gives the whole condition and reason on hover, and unfolds them on click » ; « shows how a finished goal ended, with its reason » ; « shows nothing without a goal, for a cleared goal or a new conversation » ; « reads the goal again when a turn ends »)
+
+#### Scénario : l'objectif se voit dès l'envoi
+
+- Étant donné `/goal <condition>` envoyé, dans une conversation neuve ou non
+- Quand le premier tour de l'agent commence
+- Alors l'objectif est enregistré actif dès le début du tour, et la pastille le montre dès l'envoi, avant la réponse ; la fin du tour le juge comme avant. Un `/goal clear` pendant ce tour le laisse retiré
+
+Commit : `50100d329` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« records the goal as soon as its turn starts, then judges it when the turn ends » ; « keeps a goal cleared during its first turn cleared when that turn ends ») ; [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows the goal as soon as /goal <condition> is sent, then what the server says »)
 
 #### Scénario : une relance s'affiche dans la langue de la personne
 
@@ -1091,6 +1119,30 @@ Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Input/__tests__/Goa
 - Alors il montre « ↻ Objectif — relance 3/50 : raison » en français, sans la consigne
 
 Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Messages/Content/__tests__/GoalRelaunchText.spec.tsx`](client/src/components/Chat/Messages/Content/__tests__/GoalRelaunchText.spec.tsx) (« shows a relaunch message in the person’s language, without the instruction to the agent » ; « tells a relaunch from an ordinary message ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« names the relaunch, its budget and the reason, then restates the condition »)
+
+#### Scénario : l'agent sait comment son objectif sera jugé
+
+- Étant donné `endpoints.agents.goal` dans le yaml et un message `/goal <condition>`
+- Quand le modèle de l'agent reçoit ce message, à son tour puis dans l'historique des tours suivants, et à chaque relance
+- Alors il lit, en français, la condition et les règles : un évaluateur juge après chaque tour sur la seule preuve montrée par un outil, `ask_user_question` met l'objectif en attente de la personne, `maxTurnsWithoutTool` tours sans outil le mettent en pause, une impasse se dit avec sa raison. Le message affiché garde ce que la personne a tapé ; sans le bloc du yaml, `/goal <condition>` part tel quel
+
+Commit : `068857bfa` — Test : [`api/server/controllers/agents/__tests__/client.goalFrame.spec.js`](api/server/controllers/agents/__tests__/client.goalFrame.spec.js) (« tells the model the goal and how it is judged in place of the raw /goal command » ; « keeps the same frame on the /goal message once it is history » ; « sends /goal as typed when the deployment has no goal block ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« tells the agent, on the turn that sets the goal, how it will be judged, in French » ; « repeats the rules in each relaunch, under the line the client shows ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« sets the goal from a /goal message and queues a relaunch while it is not met »)
+
+#### Scénario : la raison de l'évaluateur est en français
+
+- Étant donné un objectif actif
+- Quand l'évaluateur juge un tour, ou ne peut pas le juger
+- Alors son prompt demande une raison d'une phrase en français, et les pauses qu'il pose lui-même (réponse illisible, modèle injoignable) sont écrites en français ; la pastille et la relance reprennent cette raison
+
+Commit : `caa6c74a6` — Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« asks for the reason in French, and gives its own pauses in French »)
+
+#### Scénario : une commande en fond retient la relance
+
+- Étant donné un objectif « pas encore » atteint et une commande que l'agent a laissée tourner en fond
+- Quand la relance est prête à partir
+- Alors elle attend, sans dépenser de tentative, que la fin de la commande soit livrée ; le réveil de la commande ouvre le tour suivant, dont la fin juge l'objectif, et la relance d'avant tombe sans ouvrir de tour. Une lecture des commandes en fond qui échoue fait attendre aussi
+
+Commit : `e7af7bf2b` — Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« does not relaunch while a background command of the agent runs; its wake-up judges the goal ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« waits while a background command of the agent runs, or its state cannot be read »)
 
 ### Fonctionnalité : un titre de conversation envoie ses propres champs de requête
 

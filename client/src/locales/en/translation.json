@@ -4085,8 +4085,10 @@
   "com_ui_slack_apps_interactions": "Interactivity URL",
   "com_ui_slack_apps_empty": "No Slack apps yet. Create an app in Slack, then add its credentials here to connect agents to your workspace.",
   "com_ui_goal_active": "Goal active",
+  "com_ui_goal_cleared": "Goal cleared: {{0}}",
   "com_ui_goal_command_description": "Keep the agent working until a condition is met",
   "com_ui_goal_dismiss": "Dismiss",
+  "com_ui_goal_none": "No goal yet: type /goal followed by the condition to reach.",
   "com_ui_goal_relaunch": "↻ Goal — relaunch {{0}}/{{1}}: {{2}}",
   "com_ui_goal_relaunches": "relaunch {{0}}/{{1}}",
   "com_ui_goal_status_budget_exhausted": "Goal budget used up",
@@ -4094,5 +4096,6 @@
   "com_ui_goal_status_met": "Goal met",
   "com_ui_goal_status_paused": "Goal paused",
   "com_ui_goal_status_waiting_for_human": "Goal waiting for you",
-  "com_ui_goal_stop": "Stop"
+  "com_ui_goal_stop": "Stop",
+  "com_ui_goal_summary": "{{0}}: {{1}}"
 }

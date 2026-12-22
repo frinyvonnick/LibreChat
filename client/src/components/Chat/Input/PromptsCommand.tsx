@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo, memo, useCallback } from 'react';
 import { useToastContext } from '@librechat/client';
 import { useSetRecoilState, useRecoilValue } from 'recoil';
-import { isAgentsEndpoint } from 'librechat-data-provider';
 import { PromptsPopover } from '@librechat/chat/components';
+import { isAgentsEndpoint, parseGoalCommand } from 'librechat-data-provider';
 import type { TPromptGroup } from 'librechat-data-provider';
 import type { PromptOption } from '~/common';
 import {
@@ -64,10 +64,13 @@ function PromptsCommand({
   index,
   textAreaRef,
   submitPrompt,
+  runCommand,
 }: {
   index: number;
   textAreaRef: React.MutableRefObject<HTMLTextAreaElement | null>;
   submitPrompt: (textPrompt: string) => void;
+  /** Runs a command line as if typed in the composer and sent (`/goal …`). */
+  runCommand?: (text: string) => void;
 }) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -112,6 +115,20 @@ function PromptsCommand({
     return [goalOption, ...saved];
   }, [data, goalEnabled, goalDescription]);
   const promptsMap = useMemo(() => data?.promptsMap, [data]);
+
+  /** Typing after `/` goes to the popover's search: `/goal`, `/goal clear` or
+   *  `/goal <condition>` followed by Enter runs as sent from the composer,
+   *  instead of picking the menu entry or closing on no match. */
+  const submitCommand = useCallback(
+    (text: string) => {
+      if (!goalEnabled || runCommand == null || parseGoalCommand(text) == null) {
+        return false;
+      }
+      runCommand(text);
+      return true;
+    },
+    [goalEnabled, runCommand],
+  );
 
   const handleSelect = useCallback(
     async (mention: PromptOption, e?: React.KeyboardEvent<HTMLInputElement>) => {
@@ -227,6 +244,7 @@ function PromptsCommand({
         onOpenChange={handleOpenChange}
         onSelectPrompt={handleSelect}
         onClose={() => setShowPromptsPopover(false)}
+        onSubmitCommand={submitCommand}
       />
     </PopoverContainer>
   );
