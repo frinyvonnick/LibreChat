@@ -321,6 +321,70 @@ describe('createMCPOAuthDeferral', () => {
     expect(tracker.hasSignInDecision('sheets')).toBe(true);
   });
 
+  describe('Snotra: an on_use server never waits at turn start', () => {
+    /** `write` loads up front, so the tools found for the server never qualify. */
+    const createUndeferred = () => {
+      const pendingOAuthServers = new Set(['sheets']);
+      const pendingOAuthStarts = new Map<string, unknown>([['sheets', { authURL: 'x' }]]);
+      const tracker = createMCPOAuthDeferral({
+        tools: sheetsTools,
+        toolOptions: { [key('read', 'sheets')]: { defer_loading: true } },
+        deferredToolsEnabled: true,
+        knownServerNames: ['sheets'],
+        pendingOAuthServers,
+        pendingOAuthStarts,
+        canSignInOnCall: true,
+        rememberAvailableTools: jest.fn(),
+      });
+      return { tracker, pendingOAuthServers, pendingOAuthStarts };
+    };
+
+    it('leaves the server to the sign-in tool when discovery without a token lists its tools', () => {
+      const { tracker, pendingOAuthServers, pendingOAuthStarts } = createUndeferred();
+
+      expect(tracker.resolveReconnectTools('sheets', onUseConfig, ownCatalog)).toBeNull();
+      expect([...tracker.signInOnCall]).toEqual(['sheets']);
+      expect(pendingOAuthServers.has('sheets')).toBe(false);
+      expect(pendingOAuthStarts.has('sheets')).toBe(false);
+    });
+
+    it('withdraws a sign-in found pending for a cached catalog', async () => {
+      const { tracker, pendingOAuthServers, pendingOAuthStarts } = createUndeferred();
+      pendingOAuthServers.delete('sheets');
+      pendingOAuthStarts.delete('sheets');
+      const prompt = jest.fn(async () => {
+        pendingOAuthServers.add('sheets');
+        pendingOAuthStarts.set('sheets', { authURL: 'x' });
+        return true;
+      });
+
+      await tracker.promptUnlessDeferred('sheets', onUseConfig, ownCatalog, prompt);
+      expect(pendingOAuthServers.has('sheets')).toBe(false);
+      expect(pendingOAuthStarts.has('sheets')).toBe(false);
+      expect(tracker.hasSignInDecision('sheets')).toBe(true);
+    });
+
+    it('leaves the server of a signed-in user undecided, so its cached list can refresh', async () => {
+      const { tracker, pendingOAuthServers } = createUndeferred();
+      pendingOAuthServers.delete('sheets');
+      const prompt = jest.fn().mockResolvedValue(false);
+
+      await tracker.promptUnlessDeferred('sheets', onUseConfig, ownCatalog, prompt);
+      expect(tracker.hasSignInDecision('sheets')).toBe(false);
+    });
+
+    it('keeps both for a server that keeps the default prompt', async () => {
+      const { tracker, pendingOAuthServers } = createUndeferred();
+      const onStart = { ...onUseConfig, oauthPrompt: undefined };
+      const prompt = jest.fn().mockResolvedValue(true);
+
+      expect(tracker.resolveReconnectTools('sheets', onStart, ownCatalog)).toBe(ownCatalog);
+      expect(pendingOAuthServers.has('sheets')).toBe(true);
+      await tracker.promptUnlessDeferred('sheets', onStart, ownCatalog, prompt);
+      expect(prompt).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('records a server deferred with its own catalog', async () => {
     const { tracker, pendingOAuthServers } = create();
     pendingOAuthServers.delete('sheets');

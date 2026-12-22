@@ -135,6 +135,8 @@ export interface MCPOAuthDeferral {
   /**
    * For a caller that already holds the user's own catalog: queues the turn-start sign-in
    * through `prompt` unless the server defers it and that catalog holds every selected tool.
+   * A prompt that finds the sign-in pending for an `on_use` server is withdrawn: the agent
+   * can ask for the sign-in itself.
    */
   promptUnlessDeferred: (
     serverName: string,
@@ -217,9 +219,12 @@ export function createMCPOAuthDeferral({
     rememberAvailableTools(serverName, catalog);
     return catalog;
   };
+  /** Whether the server's sign-in is never asked for at turn start, whatever its tools. */
+  const signsInOnCall = (serverConfig: ParsedServerConfig): boolean =>
+    canSignInOnCall && serverConfig.oauthPrompt === 'on_use';
   /** With no catalog to offer, the agent's sign-in tool stands in for the server's tools. */
   const waitForCall = (serverName: string, serverConfig: ParsedServerConfig): null => {
-    if (canSignInOnCall && serverConfig.oauthPrompt === 'on_use') {
+    if (signsInOnCall(serverConfig)) {
       withdrawPrompt(serverName);
       signInOnCall.add(serverName);
     }
@@ -249,6 +254,15 @@ export function createMCPOAuthDeferral({
         return;
       }
       await prompt();
+      /**
+       * Snotra: a sign-in found pending for an `on_use` server is not asked for at turn start
+       * either when its cached tools do not qualify; a call to one of them asks for it, as any
+       * MCP call does. With none pending the user is signed in: the server stays undecided, so
+       * a stale cached list can still be refreshed.
+       */
+      if (signsInOnCall(serverConfig) && pendingOAuthServers.has(serverName)) {
+        withdrawPrompt(serverName);
+      }
     },
     deferSignIn,
     resolveReconnectTools: (serverName, serverConfig, availableTools) => {
@@ -259,9 +273,11 @@ export function createMCPOAuthDeferral({
         return deferSignIn(serverName, serverConfig);
       }
       /** Discovery without a token can still list the tools; the call will need the sign-in. */
-      return qualifies(serverName, serverConfig, availableTools)
-        ? offerCatalog(serverName, availableTools)
-        : availableTools;
+      if (qualifies(serverName, serverConfig, availableTools)) {
+        return offerCatalog(serverName, availableTools);
+      }
+      /** Snotra: tools that do not qualify leave an `on_use` server to the sign-in tool. */
+      return signsInOnCall(serverConfig) ? waitForCall(serverName, serverConfig) : availableTools;
     },
     hasSignInDecision: (serverName) =>
       pendingOAuthServers.has(serverName) || deferred.has(serverName),
