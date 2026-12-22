@@ -110,6 +110,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `3e08b147c` feat(snotra): let a machine client manage agents without a tenant
 - `b49e46198` feat(snotra): move an MCP App from the thread to the artifacts pane
 - `f164f7890` ci(snotra): write the new image tag into Snotra's main and wait for production
+- `398b6192c` fix(snotra): keep the memory introduction when a paused run resumes
 
 ## 3. QA
 
@@ -527,6 +528,14 @@ Commit : `a50a9a6f3` — Test : [`packages/api/src/agents/tail.spec.ts`](package
 
 Commit : `5a4dbf940`, `a50a9a6f3` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« does not put the tail back in the system instructions when the checkpoint holds it » ; « puts the turn's tail on the job, so a stopped response can store it ») ; [`packages/api/src/agents/tail.spec.ts`](packages/api/src/agents/tail.spec.ts) (`restoreStoredDynamicContexts`) ; [`packages/api/src/agents/usage.spec.ts`](packages/api/src/agents/usage.spec.ts) (« keeps the turn's moved tail, so the next turn sends it again »)
 
+#### Scénario : un tour repris garde le message système du tour en pause
+
+- Étant donné un agent avec mémoire, sur un endpoint custom, dont le tour s'arrête sur une carte d'approbation ou une question
+- Quand la personne répond et que le tour reprend
+- Alors le message système de la reprise est celui du tour en pause, au caractère près, consigne de mémoire comprise ; les souvenirs restent dans la queue rejouée
+
+Commit : `398b6192c` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« gives the resumed turn the system instructions of the paused one, memory instructions included »)
+
 #### Scénario : là où la queue reste dans le message système
 
 - Étant donné un tour d'acteur d'événement, un run à plusieurs agents, ou l'endpoint OpenAI natif
@@ -553,12 +562,12 @@ Commit : `a50a9a6f3` — Test : [`packages/api/src/stream/__tests__/terminalProj
 
 #### Scénario : l'échec de lecture ne fait pas sauter l'introduction mémoire
 
-- Étant donné un agent avec mémoire, sur un endpoint custom
+- Étant donné un agent avec mémoire, sur un endpoint custom, dans le chat ou par une route d'API
 - Quand la lecture des souvenirs échoue sur une requête
 - Alors le message système porte la même introduction mémoire que sur une requête réussie ;
   l'échec reste journalisé et l'extraction mémoire reste sautée
 
-Commit : `1e6455168` — Test : [`packages/api/src/agents/memory.spec.ts`](packages/api/src/agents/memory.spec.ts) (« falls back to the memory introduction when the store read rejects » ; « announces persistent memory when a real database read is marked as failed »)
+Commit : `1e6455168`, `398b6192c` — Test : [`packages/api/src/agents/memory.spec.ts`](packages/api/src/agents/memory.spec.ts) (« falls back to the memory introduction when the store read rejects » ; « announces persistent memory when a real database read is marked as failed ») ; [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« keeps the memory instructions in the system message when the memory read fails »)
 
 #### Scénario : les tours d'outils rejoués tels que le modèle les a vus
 
