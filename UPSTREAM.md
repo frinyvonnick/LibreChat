@@ -112,6 +112,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `f164f7890` ci(snotra): write the new image tag into Snotra's main and wait for production
 - `398b6192c` fix(snotra): keep the memory introduction when a paused run resumes
 - `f5430c204` fix(snotra): leave an image sent earlier on its own message
+- `7084fbeef` fix(snotra): send the retained answers in the stored tail of the turn
 
 ## 3. QA
 
@@ -512,6 +513,14 @@ Commit : `a50a9a6f3` — Test : [`packages/api/src/agents/toolRoundReplay.spec.t
 - Alors la requête commence par celle du tour précédent, image comprise sur son message d'origine, et le dernier message ne porte pas l'image
 
 Commit : `f5430c204` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« leaves an image sent on an earlier turn on its message, so the next turn starts with the previous one ») ; [`api/server/services/Endpoints/agents/initialize.spec.js`](api/server/services/Endpoints/agents/initialize.spec.js) (« should initialize handoff agent and keep its edge when user has VIEW access », liste des fichiers de la requête)
+
+#### Scénario : les réponses retenues partent avec la queue du tour
+
+- Étant donné une conversation sur un endpoint custom où l'agent a posé une question, à laquelle la personne a répondu
+- Quand la personne envoie les messages suivants
+- Alors le rappel de ses réponses ferme la queue `<system_context>` du tour, enregistrée avec lui ; aucun message à part ne le porte, et chaque requête commence par la précédente
+
+Commit : `7084fbeef` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« sends the retained answers in the stored tail, so the next turn starts with the previous one ») ; [`packages/api/src/agents/tail.spec.ts`](packages/api/src/agents/tail.spec.ts) (« carries the context of the turn given with it, stored with the tail »)
 
 #### Scénario : le texte fixe reste fixe
 
