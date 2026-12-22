@@ -146,6 +146,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `8495895d3` test(snotra): expect the next-message reply of the sign-in tool in E2E
 - `43bc26f56` style(snotra): sort the imports the sign-in backport added
 - `8f56542c4` fix(snotra): mark an on_use server only when its sign-in is pending
+- `047b1ed32` fix(snotra): show the sign-in prompt and hand the turn back at once
 
 ## 3. QA
 
@@ -1349,8 +1350,11 @@ Commit : `989532a8b` — Test : [`packages/api/src/app/shutdown.spec.ts`](packag
 
 Reprise du commit d'origine `3a64d5b22` (#20298), sans ses prérequis : `@librechat/agents`
 reste en 4.2.21, qui ne sait pas ajouter d'outils à un tour en cours ; les outils du serveur
-arrivent donc avec le message suivant. Réglage : `oauthPrompt: on_use` sur le serveur dans
-`librechat.yaml`, sans `oauthToolCatalog`.
+arrivent donc avec le message suivant, et l'outil de connexion n'attend pas la personne
+dans le tour (`047b1ed32`). Le chemin d'origine, qui attend la connexion puis rend une phrase
+de réussite, de refus ou d'expiration, reste dans le code sans être appelé ; ses tests
+d'origine restent dans [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts). Réglage :
+`oauthPrompt: on_use` sur le serveur dans `librechat.yaml`, sans `oauthToolCatalog`.
 
 #### Scénario : une personne jamais connectée pose une question sans rapport
 
@@ -1360,21 +1364,13 @@ arrivent donc avec le message suivant. Réglage : `oauthPrompt: on_use` sur le s
 
 Commit : `f364bd712`, `be682a914`, `43bc26f56` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« starts the turn at once and offers the tool that asks for the sign-in » ; « leaves the sign-in to its tool when %s ») ; [`packages/api/src/agents/__tests__/initialize.test.ts`](packages/api/src/agents/__tests__/initialize.test.ts) (« appends one tool per server, after every definition the agent already had »)
 
-#### Scénario : la connexion est demandée quand l'agent en a besoin
+#### Scénario : l'invitation à se connecter ne retient pas le tour
 
 - Étant donné la même personne, toujours pas connectée
-- Quand elle demande « Liste mes pages canvas-drop »
-- Alors l'agent appelle l'outil de connexion, le bouton de connexion s'affiche sous cet appel, et une fois connectée l'agent répond que les outils de canvas-drop viennent avec le message suivant
+- Quand elle demande « Publie une page canvas-drop qui dit bonjour »
+- Alors l'agent appelle l'outil de connexion, le bouton « S'identifier à yvonnickfrin.page » s'affiche sous cet appel, l'outil rend la main tout de suite et le tour se termine : l'agent dit de se connecter puis de renvoyer la demande, les outils de canvas-drop viennent avec le message suivant. Un second appel de l'outil dans le même tour répond pareil sans seconde invitation, et le bouton reste affiché après le tour
 
-Commit : `f364bd712`, `8495895d3` — Test : [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« shows the prompt with the call that asked and closes it once the user is back » ; « leaves the server's tools to the user's next message once they signed in ») ; [`packages/api/src/mcp/signin.spec.ts`](packages/api/src/mcp/signin.spec.ts) (« points to the next message where the running agent cannot take tools ») ; [`e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts`](e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts) (« the model signs the user in and is told the server's tools come with the next message », non joué ici)
-
-#### Scénario : la personne refuse ou ne revient pas
-
-- Étant donné l'écran de connexion ouvert par l'outil
-- Quand la personne refuse, ou ne termine pas la connexion à temps
-- Alors l'agent lit une phrase qui le dit, continue sans les outils du serveur, et un second appel ne redemande rien
-
-Commit : `f364bd712` — Test : [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« tells the model so when %s, and asks once »)
+Commit : `f364bd712`, `8495895d3`, `047b1ed32` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« shows the sign-in prompt and hands the turn back without waiting » ; « lets an on_use turn start at once, then shows the sign-in with the call ») ; [`packages/api/src/mcp/signin.spec.ts`](packages/api/src/mcp/signin.spec.ts) (« tells the model the user is asked, and not to ask again in the turn ») ; [`e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts`](e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts) (« the sign-in prompt does not hold the turn », non joué ici). Relevé en prod le 22/12 sur `58af12a63` : deux appels de l'outil, et le tour restait « Running 2 actions » plus de 3 min.
 
 #### Scénario : personne ne suit le tour
 
