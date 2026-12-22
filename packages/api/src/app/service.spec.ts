@@ -91,6 +91,28 @@ describe('createAppConfigService', () => {
       expect(config).toEqual(deps._baseConfig);
     });
 
+    it('announces the startup load at info and a refresh reload at debug', async () => {
+      const { logger } = jest.requireActual('@librechat/data-schemas');
+      const infoSpy = jest.spyOn(logger, 'info').mockImplementation(() => logger);
+      const debugSpy = jest.spyOn(logger, 'debug').mockImplementation(() => logger);
+      const deps = createDeps();
+      const { getAppConfig } = createAppConfigService(deps);
+      const announce = '[ensureBaseConfig] Loading base configuration...';
+
+      try {
+        await getAppConfig({ baseOnly: true });
+        await getAppConfig({ baseOnly: true, refresh: true });
+        await getAppConfig({ baseOnly: true, refresh: true });
+
+        expect(deps.loadBaseConfig).toHaveBeenCalledTimes(3);
+        expect(infoSpy.mock.calls.filter(([message]) => message === announce)).toHaveLength(1);
+        expect(debugSpy.mock.calls.filter(([message]) => message === announce)).toHaveLength(2);
+      } finally {
+        infoSpy.mockRestore();
+        debugSpy.mockRestore();
+      }
+    });
+
     it('caches base config — does not reload on second call', async () => {
       const deps = createDeps();
       const { getAppConfig } = createAppConfigService(deps);
