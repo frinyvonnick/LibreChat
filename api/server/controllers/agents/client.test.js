@@ -3343,6 +3343,56 @@ describe('AgentClient - startup telemetry', () => {
     );
   });
 
+  /** A machine that drops off mid-turn is no provider failure: the row keeps the typed payload the
+   *  card translates, as a failure before the run does, and so offers no file recovery. */
+  it('records an unavailable code environment as a typed failure', async () => {
+    jest.clearAllMocks();
+    const { CodeWorkspaceSelectionError } = jest.requireActual('@librechat/api');
+    mockCreateRun.mockResolvedValue({
+      Graph: null,
+      processStream: jest
+        .fn()
+        .mockRejectedValue(new CodeWorkspaceSelectionError('worker_unavailable')),
+      getCalibrationRatio: jest.fn(() => 0),
+    });
+    mockIsHITLEnabled.mockReturnValue(false);
+    const client = new AgentClient({
+      req: {
+        user: { id: 'user-123' },
+        body: {},
+        config: { endpoints: { [EModelEndpoint.agents]: {} } },
+        _resumableStreamId: 'conversation-code-environment',
+      },
+      res: {},
+      agent: {
+        id: 'agent-123',
+        endpoint: EModelEndpoint.openAI,
+        provider: EModelEndpoint.openAI,
+        model_parameters: { model: 'gpt-4' },
+        hide_sequential_outputs: false,
+      },
+      endpointTokenConfig: {},
+      eventHandlers: {},
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+    });
+    client.conversationId = 'conversation-code-environment';
+    client.responseMessageId = 'response-code-environment';
+    client.parentMessageId = 'parent-code-environment';
+    client.recordCollectedUsage = jest.fn().mockResolvedValue();
+
+    await client.chatCompletion({ payload: [] });
+
+    expect(client.contentParts).toContainEqual({
+      type: ContentTypes.ERROR,
+      [ContentTypes.ERROR]: JSON.stringify({
+        type: ErrorTypes.CODE_WORKSPACE_UNAVAILABLE,
+        reason: 'worker_unavailable',
+      }),
+    });
+  });
+
   it('records collected usage as an abort when the run is stopped', async () => {
     jest.clearAllMocks();
     const abortController = new AbortController();
@@ -11637,6 +11687,22 @@ describe('AgentClient - resumeCompletion content protection', () => {
     expect(protectedContext.contentParts).toContainEqual({
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]: JSON.stringify({ type: 'model_rate_limit' }),
+    });
+  });
+
+  it('records an unavailable code environment met while resuming as a typed failure', async () => {
+    const { CodeWorkspaceSelectionError } = jest.requireActual('@librechat/api');
+    mockCreateRun.mockRejectedValue(new CodeWorkspaceSelectionError('worker_unavailable'));
+    const context = makeContext(undefined);
+
+    await AgentClient.prototype.resumeCompletion.call(context, { resumeValue: {} });
+
+    expect(context.contentParts).toContainEqual({
+      type: ContentTypes.ERROR,
+      [ContentTypes.ERROR]: JSON.stringify({
+        type: ErrorTypes.CODE_WORKSPACE_UNAVAILABLE,
+        reason: 'worker_unavailable',
+      }),
     });
   });
 
