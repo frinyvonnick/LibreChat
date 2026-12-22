@@ -65,6 +65,7 @@ import type { CodeExecutionContext } from './execution';
 import type { TextContentFragment } from '~/protection';
 import type { AuthoredSkillBinding } from './authored';
 import type { RunFileSession } from './files/session';
+import type { MCPSignInRunner } from '~/mcp/signin';
 import type { ServerRequest } from '~/types';
 import type { TextEdit } from './edits';
 import {
@@ -160,7 +161,6 @@ import { explainWorkspacePathRejection } from '~/code/paths';
 import { createSkillContentDigest } from './compatibility';
 import { isMissingSandboxPathError } from '~/files/code';
 import { observeToolExecution } from '~/telemetry/tools';
-import type { MCPSignInRunner } from '~/mcp/signin';
 import { applyHostTextEdits } from './files/processing';
 import { deleteSkillWithRetry } from '~/skills/cleanup';
 import { resolveDownloadPath } from '~/storage/path';
