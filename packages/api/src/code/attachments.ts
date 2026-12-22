@@ -37,7 +37,7 @@ import { getSafeErrorMetadata } from '~/utils/errors';
 import { isWorkspacePathMissing } from './paths';
 
 /** Workspace-relative folder chat attachments are copied into. */
-export const WORKSPACE_ATTACHMENTS_DIRECTORY = '.librechat/attachments';
+export const WORKSPACE_ATTACHMENTS_DIRECTORY = '.snotra/attachments';
 /** The whole import phase, provisioning included, never holds a turn longer than this. */
 export const WORKSPACE_ATTACHMENT_IMPORT_TIMEOUT_MS = 10_000;
 /** Workspace requests in flight for the whole turn, across every agent it primes. */
@@ -53,6 +53,10 @@ const PROGRAMMATIC_TOOL_NAMES: ReadonlySet<string> = new Set([
   AgentConstants.BASH_PROGRAMMATIC_TOOL_CALLING,
 ]);
 const UNSAFE_NAME_CHARACTERS: ReadonlySet<string> = new Set('<>:"/\\|?*');
+/** A conversation id may name one folder segment only in this portable form, and not as a
+ *  reserved Windows device name; the Code API uses the same shape for storage ids. Anything else
+ *  copies at the folder root instead. */
+const CONVERSATION_FOLDER_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const RESERVED_WINDOWS_NAME = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 
 export type WorkspaceAttachmentUnavailableReason =
@@ -373,6 +377,9 @@ interface ImportTarget {
   context: CodeExecutionContext;
   workspaceId: string;
   workspaceInstanceId?: string;
+  /** Conversation subfolder under {@link WORKSPACE_ATTACHMENTS_DIRECTORY}; absent when the
+   *  conversation is new or its id is not a safe segment, so copies land at the folder root. */
+  folder?: string;
   key?: string;
 }
 
@@ -400,18 +407,22 @@ export async function importWorkspaceAttachments({
   if (workspace == null) {
     return outcomes;
   }
+  const folder = getConversationAttachmentsFolder(deps.conversationId);
   const target: ImportTarget = {
     context,
     workspaceId: workspace.workspaceId,
     ...(workspace.workspaceInstanceId
       ? { workspaceInstanceId: workspace.workspaceInstanceId }
       : {}),
+    ...(folder == null ? {} : { folder }),
     ...(deps.conversationId && deps.conversationId !== Constants.NEW_CONVO
       ? { key: getWorkspaceAttachmentTargetKey(context, deps.conversationId) }
       : {}),
   };
   const ordered = [...candidates].sort(compareCandidates);
-  const recordedNames = ordered.map((candidate) => getRecordedName(candidate.file, target.key));
+  const recordedNames = ordered.map((candidate) =>
+    getRecordedName(candidate.file, target.key, target.folder),
+  );
   const taken = new Set(
     recordedNames.flatMap((name) => (name == null ? [] : [name.toLowerCase()])),
   );
@@ -459,9 +470,13 @@ function getAttachmentBaseName(file: TFile): string {
 }
 
 /** The name an earlier turn copied this file under, kept so its path never moves. */
-function getRecordedName(file: TFile, key: string | undefined): string | undefined {
+function getRecordedName(
+  file: TFile,
+  key: string | undefined,
+  folder: string | undefined,
+): string | undefined {
   const path = key ? file.metadata?.workspaceImports?.targets?.[key]?.path : undefined;
-  const prefix = `${WORKSPACE_ATTACHMENTS_DIRECTORY}/`;
+  const prefix = `${WORKSPACE_ATTACHMENTS_DIRECTORY}/${folder == null ? '' : `${folder}/`}`;
   if (path == null || !path.startsWith(prefix) || path.slice(prefix.length).includes('/')) {
     return undefined;
   }
@@ -537,7 +552,9 @@ async function importOne({
           target,
           deps,
           signal,
-          path: `${WORKSPACE_ATTACHMENTS_DIRECTORY}/${attemptName}`,
+          path: `${WORKSPACE_ATTACHMENTS_DIRECTORY}${
+            target.folder == null ? '' : `/${target.folder}`
+          }/${attemptName}`,
           source,
           digest,
         });
@@ -665,6 +682,23 @@ async function persistImport({
       getSafeErrorMetadata(error),
     );
   }
+}
+
+/** The conversation subfolder under {@link WORKSPACE_ATTACHMENTS_DIRECTORY}, when its id can name
+ *  one. A new conversation, or an id that is not a single portable segment, copies at the folder
+ *  root instead — the folder's `.gitignore` covers both. */
+function getConversationAttachmentsFolder(
+  conversationId: string | null | undefined,
+): string | undefined {
+  if (
+    conversationId == null ||
+    conversationId === Constants.NEW_CONVO ||
+    !CONVERSATION_FOLDER_PATTERN.test(conversationId) ||
+    RESERVED_WINDOWS_NAME.test(conversationId)
+  ) {
+    return undefined;
+  }
+  return conversationId;
 }
 
 /** Rules that ignore every entry of the folder they sit in. */
@@ -965,7 +999,7 @@ export function createWorkspaceAttachmentPrimer({
 
 /**
  * For agents on an attached workspace, copies the chat's own attachments into
- * `.librechat/attachments/` before the model runs and replaces the code-file note with
+ * `.snotra/attachments/<conversation>/` before the model runs and replaces the code-file note with
  * where they are. Agents that cannot receive them get a note saying so instead of a path
  * only programmatic Bash could open. The whole phase is bounded; whatever is unfinished
  * falls back to that note, and the copy is retried next turn.
