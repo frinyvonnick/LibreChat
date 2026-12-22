@@ -3144,6 +3144,59 @@ describe('ToolService - Action Capability Gating', () => {
       }
     });
 
+    /** Fork (snotra): a stateful subagent of a file-sharing run called a non-code tool
+     *  (file_search on a project file) and got "The shared-file execution environment
+     *  changed during this run.", because the route was resolved without the capabilities. */
+    it.each([Tools.file_search, `search_mcp_server`])(
+      'keeps the shared stateful route of a file-sharing subagent when it calls %s',
+      async (toolName) => {
+        const capabilities = [
+          AgentCapabilities.tools,
+          AgentCapabilities.file_search,
+          AgentCapabilities.execute_code,
+          AgentCapabilities.stateful_code_sessions,
+        ];
+        const req = createMockReq(capabilities);
+        req.body = { conversationId: 'conversation-1' };
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+        process.env.LIBRECHAT_CODE_BASEURL = 'http://code-default.test/v1';
+        process.env.LIBRECHAT_CODE_BASEURL_STATEFUL = 'http://code-stateful.test/v1';
+        const sharedSessionKey = 'a'.repeat(64);
+        const runFileCodeExecutionContext = {
+          baseUrl: 'http://code-stateful.test/v1',
+          codeSessionKey: sharedSessionKey,
+          executionProfile: 'stateful',
+          runtimeSessionHint: sharedSessionKey,
+          statefulSessions: true,
+        };
+
+        try {
+          const result = await loadToolsForExecution({
+            req,
+            res: {},
+            agent: {
+              id: 'files-specialist',
+              tools: [Tools.execute_code, Tools.file_search],
+              stateful_code_sessions: true,
+              stateful_code_environment: 'conversation',
+            },
+            toolNames: [toolName],
+            actionsEnabled: false,
+            runFileCodeExecutionContext,
+          });
+
+          expect(result.configurable.codeExecutionContext).toMatchObject({
+            executionProfile: 'stateful',
+            codeSessionKey: sharedSessionKey,
+            runtimeSessionHint: sharedSessionKey,
+          });
+        } finally {
+          delete process.env.LIBRECHAT_CODE_BASEURL;
+          delete process.env.LIBRECHAT_CODE_BASEURL_STATEFUL;
+        }
+      },
+    );
+
     it.each(['read_file', 'create_file', 'edit_file'])(
       'resolves stateful routing for standalone %s with the controller conversation ID',
       async (toolName) => {
