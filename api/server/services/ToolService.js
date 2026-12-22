@@ -1472,6 +1472,9 @@ async function loadToolDefinitionsWrapper({
 
   const mcpSignIns = endMCPSignInLoad({
     loaded: toolDefinitions,
+    /** Snotra: tools reach the turn only with the next message, so waiting for the user gains
+     *  nothing and holds the turn; the prompt is shown and the agent goes on. */
+    waitForSignIn: false,
     attended: signInAttended,
     prompted: pendingOAuthServers,
     signInOnCall: oauthDeferral.signInOnCall,

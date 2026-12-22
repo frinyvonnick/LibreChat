@@ -407,6 +407,21 @@ describe('registerMCPSignInTools', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('tells the model the user is asked, and not to ask again in the turn', async () => {
+    const reload = jest.fn(async () => load([]));
+    const { toolDefinitions } = registerMCPSignInTools({
+      signIns: [{ serverName: 'Notes', attended: { signIn: async () => 'prompted', reload } }],
+      toolDefinitions: [],
+      toolRegistry: undefined,
+      canAddTools: false,
+    });
+    const { content } = await getMCPSignInRunner(toolDefinitions![0])!.run(call);
+    expect(content).toContain('The user is asked to sign in to "Notes"');
+    expect(content).toContain('next message');
+    expect(content).toContain('Do not call this tool again in this turn');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('names the tools a sign-in may bring, only when someone can sign in', () => {
     const options = {
       toolDefinitions: [],

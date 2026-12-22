@@ -17,7 +17,14 @@ import { detachOnAbort } from '~/utils/promises';
 import { isMCPAllPlaceholder } from './utils';
 
 /** How a sign-in the model asked for ended. Each has one fixed sentence. */
-export type MCPSignInOutcome = 'signed_in' | 'declined' | 'timed_out' | 'failed' | 'unattended';
+/** `prompted`: Snotra, the prompt is up and the turn goes on without waiting for the user. */
+export type MCPSignInOutcome =
+  | 'signed_in'
+  | 'prompted'
+  | 'declined'
+  | 'timed_out'
+  | 'failed'
+  | 'unattended';
 
 /** The tool call a sign-in is made for: its prompt is shown with that call. */
 export interface MCPSignInCall extends OAuthPromptCall {
@@ -88,6 +95,8 @@ const attendedText = (server: string): string =>
   `The "${server}" MCP server is attached to you, but the user has not signed in to it, so its tools are not listed. Calling this interrupts the user with a sign-in request; once they have signed in, the server's tools become available. Call it when the user asks for something stored in that server or asks for a change there. Do not call it for writing, planning or questions you can answer from the conversation, your own knowledge or your other tools, even if the server could add to the answer.`;
 
 const FAILURE_TEXT: Record<Exclude<MCPSignInOutcome, 'signed_in'>, (server: string) => string> = {
+  prompted: (server) =>
+    `The user is asked to sign in to "${server}" with the button shown under this call. Its tools become available with the user's next message, once they have signed in. Do not call this tool again in this turn: finish your answer by telling the user to sign in, then to send the request again.`,
   declined: (server) =>
     `The user declined to sign in to "${server}". Its tools are not available. Continue without them.`,
   timed_out: (server) =>
@@ -189,6 +198,8 @@ async function readFailure(
 }
 
 export interface MCPSignInConnection {
+  /** Snotra: starts the sign-in and returns at once, without waiting for the user. */
+  returnOnOAuth?: boolean;
   signal: AbortSignal;
   oauthStart: OAuthStartHandler;
   oauthEnd: () => Promise<void>;
@@ -218,6 +229,11 @@ export interface CreateMCPSignInsParams {
   ) => Promise<{ success?: boolean; oauthRequired?: boolean } | null | undefined>;
   /** Loads the agent's selected tools of one server it is now connected to. */
   reload: (serverName: string) => Promise<MCPSignInReload>;
+  /**
+   * Snotra: false shows the prompt and answers `prompted` without waiting for the user, for a
+   * runtime that cannot add tools to the running turn anyway. Upstream waits (the default).
+   */
+  waitForSignIn?: boolean;
 }
 
 /** Sign-ins already asked for, by run, then server. */
@@ -241,6 +257,7 @@ export function createMCPSignIns({
   findPending,
   connect,
   reload,
+  waitForSignIn = true,
 }: CreateMCPSignInsParams): MCPSignIn[] {
   if (!attended) return unattendedMCPSignIns(servers);
   const shared = (context && asked.get(context)) ?? new Map<string, Promise<MCPSignInOutcome>>();
@@ -287,6 +304,29 @@ export function createMCPSignIns({
         throw error;
       }
     };
+    if (!waitForSignIn) {
+      /** The prompt stays up after the turn: the provider's callback completes the sign-in. */
+      try {
+        const pending = await findPending(serverName);
+        if (pending) {
+          await oauthStart(pending.authURL, pending.options);
+          return 'prompted';
+        }
+        const result = await connect(serverName, {
+          signal: guard.signal,
+          oauthStart,
+          oauthEnd: async () => undefined,
+          returnOnOAuth: true,
+        });
+        if (result?.success === true && result.oauthRequired !== true) return 'signed_in';
+      } catch (error) {
+        if (!refused && !call.signal?.aborted)
+          transport.logger?.warn('[MCP OAuth] Sign-in tool failed', getSafeErrorMetadata(error));
+      }
+      call.signal?.throwIfAborted();
+      if (refused) return 'unattended';
+      return shown ? 'prompted' : 'failed';
+    }
     try {
       const result = await prompt.run(async () => {
         const pending = await findPending(serverName);
@@ -340,7 +380,7 @@ export function createMCPSignIns({
 /** What a reconnect that waits for the user's sign-in adds to the caller's own options. */
 export interface MCPSignInReconnect extends MCPSignInConnection {
   serverName: string;
-  returnOnOAuth: false;
+  returnOnOAuth: boolean;
   connectionTimeout: number;
 }
 
@@ -358,14 +398,14 @@ export function createMCPSignInConnect<
   /** Keeps the tools the connection lists, for the load that follows. */
   remember: (serverName: string, tools: LCAvailableTools | null | undefined) => void;
 }): (serverName: string, connection: MCPSignInConnection) => Promise<Result | null | undefined> {
-  return async (serverName, { signal, oauthStart, oauthEnd }) => {
+  return async (serverName, { signal, oauthStart, oauthEnd, returnOnOAuth = false }) => {
     const result = await reinit({
       ...options,
       signal,
       serverName,
       oauthStart,
       oauthEnd,
-      returnOnOAuth: false,
+      returnOnOAuth,
       connectionTimeout: Time.TWO_MINUTES,
     });
     remember(serverName, result?.availableTools);

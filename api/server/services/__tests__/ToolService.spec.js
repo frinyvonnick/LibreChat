@@ -2234,7 +2234,8 @@ describe('ToolService - Action Capability Gating', () => {
         expect(result.toolDefinitions.map(({ name }) => name)).toEqual([otherTool, mcpTool]);
       });
 
-      it('lets an on_use turn start at once, then signs in and loads only that server', async () => {
+      /** Snotra: the sign-in tool shows its prompt and never waits for the user. */
+      it('lets an on_use turn start at once, then shows the sign-in with the call', async () => {
         setUp({ oauthPrompt: 'on_use', signsIn: 1 });
         const result = await load();
         expect(waited()).toBe(0);
@@ -2242,24 +2243,22 @@ describe('ToolService - Action Capability Gating', () => {
         expect(result.mcpSignIns).toEqual([{ serverName, attended: expect.any(Object) }]);
 
         const { attended } = result.mcpSignIns[0];
-        await expect(attended.signIn(call)).resolves.toBe('signed_in');
+        await expect(attended.signIn(call)).resolves.toBe('prompted');
         expect(oauthSteps()).toEqual([
           expect.objectContaining({
             runId: 'run_1',
             id: `step_oauth_login_${serverName}:oauth:call_1`,
           }),
         ]);
-        const { toolDefinitions } = await attended.reload();
-        expect(toolDefinitions.map(({ name }) => name)).toEqual([mcpTool]);
-        expect(mockLoadToolDefinitions.mock.calls.at(-1)[0].tools).toEqual([mcpTool]);
+        expect(waited()).toBe(0);
       });
 
       it('can ask again after the prompt at the start of the turn went unanswered', async () => {
         setUp({ signsIn: 2 });
         const result = await load();
         expect(waited()).toBe(1);
-        await expect(result.mcpSignIns[0].attended.signIn(call)).resolves.toBe('signed_in');
-        expect(waited()).toBe(2);
+        await expect(result.mcpSignIns[0].attended.signIn(call)).resolves.toBe('prompted');
+        expect(waited()).toBe(1);
       });
 
       it('runs an agent whose only server needs a sign-in, with the sign-in tool alone', async () => {
@@ -2320,6 +2319,61 @@ describe('ToolService - Action Capability Gating', () => {
             .map((tool) => [toolKey(tool), { defer_loading: true }]),
         ),
       };
+
+      it('shows the sign-in prompt and hands the turn back without waiting', async () => {
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+        mockResolveConfigServers.mockResolvedValue({
+          [serverName]: {
+            type: 'streamable-http',
+            url: 'https://yvonnickfrin.page/mcp',
+            requiresOAuth: true,
+            oauthPrompt: 'on_use',
+          },
+        });
+        mockGetMCPServerTools.mockResolvedValue(null);
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementation(async ({ userId }, deps) => {
+          await deps.getOrFetchMCPServerTools(userId, serverName);
+          return {
+            toolDefinitions: [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: 0 },
+          };
+        });
+        /** A reconnect that waits for the sign-in never ends here: nobody signs in. */
+        reinitMCPServer.mockImplementation(async ({ returnOnOAuth, oauthStart }) => {
+          await oauthStart('https://yvonnickfrin.page/oauth/authorize');
+          if (returnOnOAuth === false) return new Promise(() => {});
+          return { availableTools: null, oauthRequired: true, failureReason: 'oauth_required' };
+        });
+        const result = await loadAgentTools({
+          req: createMockReq(capabilities),
+          res: { writableEnded: false, on: jest.fn() },
+          agent,
+          definitionsOnly: true,
+        });
+        const call = { toolCallId: 'call_1', stepId: 'step_1', runId: 'run_1' };
+        const steps = () =>
+          mockSendEvent.mock.calls
+            .map(([, event]) => event)
+            .filter((event) => String(event.data?.id ?? '').includes(':oauth:call_1'));
+
+        const outcome = await Promise.race([
+          result.mcpSignIns[0].attended.signIn(call),
+          new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1000)),
+        ]);
+
+        expect(outcome).toBe('prompted');
+        expect(reinitMCPServer).not.toHaveBeenCalledWith(
+          expect.objectContaining({ returnOnOAuth: false }),
+        );
+        /** The prompt stays up for the user to follow after the turn. */
+        expect(steps().map(({ event }) => event)).toEqual(['on_run_step', 'on_run_step_delta']);
+        /** A second call in the turn answers at once, without a second prompt. */
+        await expect(result.mcpSignIns[0].attended.signIn(call)).resolves.toBe('prompted');
+        expect(steps()).toHaveLength(2);
+      });
 
       it('refreshes a stale cached list for a user already signed in', async () => {
         const entry = (tool) => ({
