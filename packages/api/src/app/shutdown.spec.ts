@@ -5,6 +5,10 @@ import {
   isShutdownInProgress,
   registerShutdownTask,
   getClusterShutdownBudgetMs,
+  getRemainingShutdownMs,
+  getShutdownSettings,
+  healthHandler,
+  readShutdownSettings,
   __resetShutdownStateForTests,
 } from './shutdown';
 
@@ -452,5 +456,146 @@ describe('setupGracefulShutdown', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('readShutdownSettings', () => {
+  it('keeps the upstream behaviour when nothing is set', () => {
+    expect(readShutdownSettings({})).toEqual({
+      timeoutMs: 60_000,
+      unrouteDelayMs: 0,
+      generationGraceMs: 0,
+    });
+  });
+
+  it('reads the timeout, the unroute delay and the generation grace from the environment', () => {
+    expect(
+      readShutdownSettings({
+        SHUTDOWN_TIMEOUT_MS: '270000',
+        SHUTDOWN_UNROUTE_DELAY_MS: '20000',
+        SHUTDOWN_GENERATION_GRACE_MS: '240000',
+      }),
+    ).toEqual({ timeoutMs: 270_000, unrouteDelayMs: 20_000, generationGraceMs: 240_000 });
+  });
+
+  it('refuses a delay and a grace that leave no time before the forced exit', () => {
+    expect(() =>
+      readShutdownSettings({
+        SHUTDOWN_TIMEOUT_MS: '270000',
+        SHUTDOWN_UNROUTE_DELAY_MS: '20000',
+        SHUTDOWN_GENERATION_GRACE_MS: '250000',
+      }),
+    ).toThrow(/SHUTDOWN_GENERATION_GRACE_MS/);
+  });
+
+  it('refuses a value out of range or not an integer, instead of falling back silently', () => {
+    expect(() => readShutdownSettings({ SHUTDOWN_TIMEOUT_MS: '0' })).toThrow(/SHUTDOWN_TIMEOUT_MS/);
+    expect(() => readShutdownSettings({ SHUTDOWN_TIMEOUT_MS: '3600001' })).toThrow(
+      /SHUTDOWN_TIMEOUT_MS/,
+    );
+    expect(() => readShutdownSettings({ SHUTDOWN_TIMEOUT_MS: '30s' })).toThrow(
+      /SHUTDOWN_TIMEOUT_MS/,
+    );
+    expect(() => readShutdownSettings({ SHUTDOWN_UNROUTE_DELAY_MS: '-1' })).toThrow(
+      /SHUTDOWN_UNROUTE_DELAY_MS/,
+    );
+  });
+
+  it('refuses an unroute delay that leaves no time before the forced exit', () => {
+    expect(() =>
+      readShutdownSettings({ SHUTDOWN_TIMEOUT_MS: '20000', SHUTDOWN_UNROUTE_DELAY_MS: '20000' }),
+    ).toThrow(/SHUTDOWN_UNROUTE_DELAY_MS/);
+  });
+});
+
+describe('graceful shutdown behind a load balancer', () => {
+  let server: http.Server;
+  let exitSpy: jest.SpyInstance;
+  const savedEnvironment = { ...process.env };
+
+  beforeEach(() => {
+    server = http.createServer();
+    Object.defineProperty(server, 'listening', { value: true, configurable: true });
+    exitSpy = jest.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    process.removeAllListeners('SIGTERM');
+    __resetShutdownStateForTests();
+  });
+
+  afterEach(() => {
+    process.removeAllListeners('SIGTERM');
+    exitSpy.mockRestore();
+    process.env = { ...savedEnvironment };
+    __resetShutdownStateForTests();
+    jest.useRealTimers();
+  });
+
+  const respondHealth = () => {
+    const response = { statusCode: 0, body: '' };
+    const res = {
+      status(code: number) {
+        response.statusCode = code;
+        return res;
+      },
+      send(body: string) {
+        response.body = body;
+        return res;
+      },
+    };
+    healthHandler({} as never, res as never);
+    return response;
+  };
+
+  it('answers /health 200 until shutdown starts, then 503', () => {
+    jest.useFakeTimers();
+    jest.spyOn(server, 'close').mockImplementation(() => server);
+    setupGracefulShutdown(server);
+    expect(respondHealth().statusCode).toBe(200);
+    triggerSignal('SIGTERM');
+    expect(respondHealth().statusCode).toBe(503);
+  });
+
+  it('keeps serving during the unroute delay: no close, no pre-drain task, until it ends', async () => {
+    jest.useFakeTimers();
+    process.env.SHUTDOWN_UNROUTE_DELAY_MS = '20000';
+    const calls: string[] = [];
+    const closeSpy = jest.spyOn(server, 'close').mockImplementation(() => {
+      calls.push('server.close');
+      return server;
+    });
+    registerShutdownTask('prepare', () => void calls.push('pre-drain'), { phase: 'pre-drain' });
+    setupGracefulShutdown(server);
+    triggerSignal('SIGTERM');
+    await jest.advanceTimersByTimeAsync(19_999);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(respondHealth().statusCode).toBe(503);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(calls).toEqual(['server.close', 'pre-drain']);
+  });
+
+  it('forces the exit at SHUTDOWN_TIMEOUT_MS, counted from the signal', async () => {
+    jest.useFakeTimers();
+    process.env.SHUTDOWN_TIMEOUT_MS = '270000';
+    process.env.SHUTDOWN_UNROUTE_DELAY_MS = '20000';
+    jest.spyOn(server, 'close').mockImplementation(() => server);
+    setupGracefulShutdown(server);
+    triggerSignal('SIGTERM');
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(getRemainingShutdownMs()).toBe(210_000);
+    await jest.advanceTimersByTimeAsync(210_000);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  it('exposes the settings read at setup, for the generation grace task', () => {
+    process.env.SHUTDOWN_TIMEOUT_MS = '270000';
+    process.env.SHUTDOWN_GENERATION_GRACE_MS = '240000';
+    setupGracefulShutdown(server);
+    expect(getShutdownSettings().generationGraceMs).toBe(240_000);
+  });
+
+  it('refuses to start with an invalid setting', () => {
+    process.env.SHUTDOWN_TIMEOUT_MS = 'abc';
+    expect(() => setupGracefulShutdown(server)).toThrow(/SHUTDOWN_TIMEOUT_MS/);
   });
 });

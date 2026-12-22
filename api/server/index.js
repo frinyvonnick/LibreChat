@@ -52,6 +52,8 @@ const {
   requestContextMiddleware,
   registerShutdownTask,
   getRemainingShutdownMs,
+  getShutdownSettings,
+  healthHandler,
   registerBackgroundTaskShutdown,
   configureServerTimeouts,
   createReadinessHandler,
@@ -171,6 +173,21 @@ const configureGenerationStreams = () => {
     }),
   );
   GenerationJobManager.initialize();
+  // Snotra: before stopping them, let the generations of this process finish for
+  // SHUTDOWN_GENERATION_GRACE_MS (0 by default), new ones being refused. Higher priority runs first.
+  registerShutdownTask(
+    'generation job manager grace',
+    () => {
+      const { generationGraceMs } = getShutdownSettings();
+      return generationGraceMs > 0
+        ? GenerationJobManager.waitForOwnedJobsToFinish(generationGraceMs).then(() => undefined)
+        : undefined;
+    },
+    {
+      phase: 'pre-drain',
+      priority: 200,
+    },
+  );
   // Stop active generations and close their SSE streams while the HTTP server drains.
   registerShutdownTask(
     'generation job manager prepare',
@@ -373,7 +390,7 @@ const startServer = async () => {
     res.send(updatedIndexHtml);
   };
 
-  app.get('/health', (_req, res) => res.status(200).send('OK'));
+  app.get('/health', healthHandler);
   app.get('/livez', (_req, res) => res.status(200).send('OK'));
   app.get(
     '/readyz',

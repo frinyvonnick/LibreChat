@@ -956,6 +956,8 @@ class GenerationJobManagerClass {
 
   /** Rejects new jobs once graceful shutdown has started. */
   private shuttingDown = false;
+  /** Set by `waitForOwnedJobsToFinish`: new jobs are refused, running ones keep their streams. */
+  private refusingNewJobs = false;
 
   /**
    * Provider executions this process has begun and not yet drained, awaited during shutdown so
@@ -1120,6 +1122,7 @@ class GenerationJobManagerClass {
       typeof services.jobStore.flushPendingAppends === 'function';
     this._cleanupOnComplete = services.cleanupOnComplete ?? true;
     this.shuttingDown = false;
+    this.refusingNewJobs = false;
     this.syncRunningJobMetrics();
 
     logger.info(
@@ -2551,7 +2554,7 @@ class GenerationJobManagerClass {
     conversationId?: string,
     options: CreateGenerationJobOptions = {},
   ): Promise<t.GenerationJob> {
-    if (this.shuttingDown) {
+    if (this.shuttingDown || this.refusingNewJobs) {
       throw new Error(SHUTTING_DOWN_ERROR);
     }
     if (typeof userId !== 'string' || userId.length === 0) {
@@ -10066,6 +10069,27 @@ class GenerationJobManagerClass {
       }
     }
     this.syncRunningJobMetrics();
+  }
+
+  /**
+   * Refuse new jobs, leave running ones and their streams alone, and wait until this process
+   * owns no job or `budgetMs` ends. Resolves whether every owned job finished in time. Runs
+   * before `prepareForShutdown`, so a rolling update lets running answers finish.
+   */
+  async waitForOwnedJobsToFinish(budgetMs: number, pollMs = 1_000): Promise<boolean> {
+    this.refusingNewJobs = true;
+    const deadline = Date.now() + Math.max(0, budgetMs);
+    while (this.ownedJobs.size > 0) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        logger.warn(
+          `[GenerationJobManager] ${this.ownedJobs.size} generation(s) still running at the end of the shutdown grace`,
+        );
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
+    }
+    return true;
   }
 
   /**

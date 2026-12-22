@@ -1,7 +1,9 @@
 import { logger } from '@librechat/data-schemas';
+import type { Request, Response } from 'express';
 import type { Server } from 'http';
 
-const SHUTDOWN_TIMEOUT_MS = 60_000;
+const DEFAULT_SHUTDOWN_TIMEOUT_MS = 60_000;
+const MAX_SHUTDOWN_TIMEOUT_MS = 3_600_000;
 const SIGNALS: NodeJS.Signals[] = ['SIGTERM', 'SIGINT', 'SIGQUIT', 'SIGHUP'];
 
 export type ShutdownPhase = 'pre-drain' | 'post-drain';
@@ -19,6 +21,74 @@ type ShutdownTask = {
   registrationOrder: number;
 };
 
+export type ShutdownSettings = {
+  /** Forced exit, counted from the signal. `SHUTDOWN_TIMEOUT_MS`, 60 000 by default. */
+  timeoutMs: number;
+  /** Time spent serving normally after the signal, while /health answers 503, so that a load
+   *  balancer stops routing to this instance before it closes. `SHUTDOWN_UNROUTE_DELAY_MS`, 0 by
+   *  default (upstream behaviour). */
+  unrouteDelayMs: number;
+  /** Time left to running generations before they are stopped, new ones being refused.
+   *  `SHUTDOWN_GENERATION_GRACE_MS`, 0 by default (upstream behaviour). */
+  generationGraceMs: number;
+};
+
+function readMilliseconds(
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  defaultValue: number,
+  minimum: number,
+): number {
+  const raw = environment[name];
+  if (raw === undefined || raw === '') {
+    return defaultValue;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${name} must be an integer number of milliseconds`);
+  }
+  const value = Number(raw);
+  if (value < minimum || value > MAX_SHUTDOWN_TIMEOUT_MS) {
+    throw new Error(`${name} must be between ${minimum} and ${MAX_SHUTDOWN_TIMEOUT_MS}`);
+  }
+  return value;
+}
+
+/** Shutdown settings read from the environment; an invalid value throws rather than falling back. */
+export function readShutdownSettings(environment: NodeJS.ProcessEnv): ShutdownSettings {
+  const timeoutMs = readMilliseconds(
+    environment,
+    'SHUTDOWN_TIMEOUT_MS',
+    DEFAULT_SHUTDOWN_TIMEOUT_MS,
+    1,
+  );
+  const unrouteDelayMs = readMilliseconds(environment, 'SHUTDOWN_UNROUTE_DELAY_MS', 0, 0);
+  if (unrouteDelayMs > 0 && unrouteDelayMs >= timeoutMs) {
+    throw new Error('SHUTDOWN_UNROUTE_DELAY_MS must be shorter than SHUTDOWN_TIMEOUT_MS');
+  }
+  const generationGraceMs = readMilliseconds(environment, 'SHUTDOWN_GENERATION_GRACE_MS', 0, 0);
+  if (generationGraceMs > 0 && unrouteDelayMs + generationGraceMs >= timeoutMs) {
+    throw new Error(
+      'SHUTDOWN_UNROUTE_DELAY_MS plus SHUTDOWN_GENERATION_GRACE_MS must be shorter than SHUTDOWN_TIMEOUT_MS',
+    );
+  }
+  return { timeoutMs, unrouteDelayMs, generationGraceMs };
+}
+
+/** The settings read by `setupGracefulShutdown`. */
+export function getShutdownSettings(): ShutdownSettings {
+  return settings;
+}
+
+/** `/health`: 200 while serving, 503 once shutdown has started, so the instance leaves rotation. */
+export function healthHandler(_req: Request, res: Response): void {
+  if (isShuttingDown) {
+    res.status(503).send('SHUTTING_DOWN');
+    return;
+  }
+  res.status(200).send('OK');
+}
+
+let settings: ShutdownSettings = readShutdownSettings({});
 const tasks: ShutdownTask[] = [];
 let nextRegistrationOrder = 0;
 let isShuttingDown = false;
@@ -71,7 +141,7 @@ export function getRemainingShutdownMs(): number | null {
   if (shutdownStartedAt == null) {
     return null;
   }
-  return Math.max(0, SHUTDOWN_TIMEOUT_MS - (Date.now() - shutdownStartedAt));
+  return Math.max(0, settings.timeoutMs - (Date.now() - shutdownStartedAt));
 }
 
 export function getClusterShutdownBudgetMs({
@@ -107,6 +177,7 @@ export function isShutdownInProgress(): boolean {
  * not finish in time.
  */
 export function setupGracefulShutdown(server: Server): void {
+  settings = readShutdownSettings(process.env);
   httpServer = server;
   for (const signal of SIGNALS) {
     process.on(signal, () => {
@@ -125,6 +196,7 @@ export function __resetShutdownStateForTests(): void {
   shutdownController = new AbortController();
   shutdownStartedAt = null;
   httpServer = null;
+  settings = readShutdownSettings({});
   /** A drain that never settles leaves this armed. It is `unref`'d, so it does
    *  not hold the process open — but it does fire if anything else keeps the
    *  process alive past the timeout, exiting a suite that had long since moved
@@ -171,16 +243,25 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
   /** Owned locally so a late `finally` from a superseded drain cannot clear the
    *  safety net belonging to a shutdown that started after it. */
+  const { timeoutMs, unrouteDelayMs } = settings;
   const forceExit = setTimeout(() => {
-    logger.warn(`Graceful shutdown exceeded ${SHUTDOWN_TIMEOUT_MS}ms, forcing exit`);
+    logger.warn(`Graceful shutdown exceeded ${timeoutMs}ms, forcing exit`);
     process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS);
+  }, timeoutMs);
   forceExit.unref();
   forceExitTimer = forceExit;
 
   let exitCode = 0;
 
   try {
+    if (unrouteDelayMs > 0) {
+      // Keep accepting and serving while /health answers 503: the load balancer drops this
+      // instance from rotation before the listen socket closes, so no request is refused.
+      logger.info(
+        `Serving ${unrouteDelayMs}ms more while the load balancer unroutes this instance`,
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, unrouteDelayMs));
+    }
     const serverClosePromise = closeHttpServer().catch((err) => {
       logger.error('Error closing HTTP server during graceful shutdown:', err);
       exitCode = 1;

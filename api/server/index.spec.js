@@ -232,6 +232,22 @@ describe('Startup readiness wiring', () => {
     }
   });
 
+  it('answers /health from the shutdown state, so a stopping instance leaves rotation', () => {
+    expect(source).toContain("app.get('/health', healthHandler);");
+    expect(source).not.toContain("app.get('/health', (_req, res) => res.status(200).send('OK'));");
+  });
+
+  it('lets running generations finish before the shutdown stops them', () => {
+    const graceIndex = source.indexOf("'generation job manager grace'");
+    const prepareIndex = source.indexOf("'generation job manager prepare'");
+    expect(graceIndex).toBeGreaterThan(-1);
+    expect(graceIndex).toBeLessThan(prepareIndex);
+    expect(source).toContain('GenerationJobManager.waitForOwnedJobsToFinish(generationGraceMs)');
+    expect(source).toMatch(
+      /'generation job manager grace',[\s\S]{0,400}phase: 'pre-drain',\s*priority: 200/,
+    );
+  });
+
   it('mounts the chat-start readiness gate before agent routes', () => {
     const readinessGateIndex = source.indexOf(
       "app.use('/api/agents/chat', rejectChatStartsUntilReady);",
