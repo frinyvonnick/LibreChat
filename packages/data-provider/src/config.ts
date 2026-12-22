@@ -4079,6 +4079,8 @@ export function supportsConversationTitleOwnership(config?: {
 export type TStartupConfig = {
   /** Fork (snotra): host of the canvas-drop MCP server, under which its pages live. */
   canvasDropPageBaseHost?: string;
+  /** Fork (snotra): `endpoints.agents.goal` is set, so the `/` menu lists `/goal`. */
+  goalEnabled?: boolean;
   conversationTitleOwnershipVersion?: typeof CONVERSATION_TITLE_OWNERSHIP_VERSION;
   appTitle: string;
   socialLogins?: string[];

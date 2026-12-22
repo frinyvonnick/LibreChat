@@ -42,8 +42,10 @@ jest.mock('~/store', () => ({
 }));
 
 const mockRecordUsage = jest.fn();
+const mockStartupConfig = { current: {} as { goalEnabled?: boolean } };
 jest.mock('~/data-provider', () => ({
   useRecordPromptUsage: () => ({ mutate: mockRecordUsage }),
+  useGetStartupConfig: () => ({ data: mockStartupConfig.current }),
 }));
 
 const mockPromptGroupsContext = jest.fn();
@@ -51,7 +53,9 @@ const mockPromptGroupsContext = jest.fn();
  *  the id, and a draft chat's keys on the composer draft token instead of
  *  this object, so the mock just needs to return a stable reference until a
  *  test swaps it for a different id. */
-const mockConversation = { current: { conversationId: 'convo-1' as string | undefined } };
+const mockConversation: { current: { conversationId?: string; endpoint?: string } } = {
+  current: { conversationId: 'convo-1', endpoint: 'agents' },
+};
 jest.mock('~/Providers', () => ({
   usePromptGroupsContext: () => mockPromptGroupsContext(),
   useChatContext: () => ({ conversation: mockConversation.current }),
@@ -139,7 +143,8 @@ beforeEach(() => {
   );
   document.body.innerHTML = '';
   mockShowPromptsPopover.current = true;
-  mockConversation.current = { conversationId: 'convo-1' };
+  mockConversation.current = { conversationId: 'convo-1', endpoint: 'agents' };
+  mockStartupConfig.current = {};
   mockDraftToken.current = Symbol('new-conversation-draft');
   getDefaultStore().set(navigationGenerationAtom, 0);
   mockPromptGroupsContext.mockReturnValue({
@@ -263,6 +268,48 @@ describe('PromptsCommand keyboard navigation', () => {
        no-match query has to be cleared or the popover reopens still filtered. */
     fireEvent.keyDown(input, { key: 'Enter' });
     expect((getInput() as HTMLInputElement).value).toBe('');
+  });
+});
+
+/** Fork (snotra): `/goal` is typed, not saved as a prompt; the menu lists it so people find it. */
+describe('PromptsCommand /goal entry', () => {
+  it('lists /goal first in an agent chat when the deployment turns goals on', () => {
+    mockStartupConfig.current = { goalEnabled: true };
+    renderCommand();
+
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(3);
+    expect(options[0]).toHaveTextContent('/goal');
+    expect(options[0]).toHaveTextContent('com_ui_goal_command_description');
+  });
+
+  it('writes /goal in the composer on pick, without sending anything', () => {
+    mockStartupConfig.current = { goalEnabled: true };
+    const submitPrompt = jest.fn();
+    const textAreaRef = makeTextarea('/');
+    renderPromptsCommand(textAreaRef, submitPrompt);
+    /* jsdom has no `execCommand`: the insert takes its fallback, as in a browser without it. */
+    Object.assign(document, { queryCommandSupported: () => false });
+
+    fireEvent.click(screen.getByText('/goal'));
+
+    expect(textAreaRef.current?.value).toBe('/goal ');
+    expect(document.activeElement).toBe(textAreaRef.current);
+    expect(submitPrompt).not.toHaveBeenCalled();
+    expect(mockRecordUsage).not.toHaveBeenCalled();
+    Reflect.deleteProperty(document, 'queryCommandSupported');
+  });
+
+  it.each([
+    ['goals are off', {}, 'agents'],
+    ['the chat is not with an agent', { goalEnabled: true }, 'openAI'],
+  ])('does not list /goal when %s', (_label, startupConfig, endpoint) => {
+    mockStartupConfig.current = startupConfig;
+    mockConversation.current = { conversationId: 'convo-1', endpoint };
+    renderCommand();
+
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.queryByText('/goal')).toBeNull();
   });
 });
 

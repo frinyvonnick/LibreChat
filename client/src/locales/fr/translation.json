@@ -1508,6 +1508,7 @@
   "com_user_message": "Vous",
   "com_ui_feedback_tag_other_issue": "Autre",
   "com_ui_goal_active": "Objectif actif",
+  "com_ui_goal_command_description": "Relancer l’agent jusqu’à ce qu’une condition soit remplie",
   "com_ui_goal_dismiss": "Fermer",
   "com_ui_goal_relaunch": "↻ Objectif — relance {{0}}/{{1}} : {{2}}",
   "com_ui_goal_relaunches": "relance {{0}}/{{1}}",

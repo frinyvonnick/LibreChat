@@ -1,16 +1,26 @@
 import { useState, useEffect, useMemo, memo, useCallback } from 'react';
 import { useToastContext } from '@librechat/client';
 import { useSetRecoilState, useRecoilValue } from 'recoil';
+import { isAgentsEndpoint } from 'librechat-data-provider';
 import { PromptsPopover } from '@librechat/chat/components';
 import type { TPromptGroup } from 'librechat-data-provider';
 import type { PromptOption } from '~/common';
-import { detectVariables, isExternalPromptGroup, getPromptResolveErrorMessage } from '~/utils';
+import {
+  detectVariables,
+  insertTextAtCursor,
+  isExternalPromptGroup,
+  getPromptResolveErrorMessage,
+} from '~/utils';
 import { activateCatalog, useLocalize, usePromptContentResolver } from '~/hooks';
+import { useRecordPromptUsage, useGetStartupConfig } from '~/data-provider';
 import useChatScopedRequest from '~/hooks/Prompts/useChatScopedRequest';
-import { useRecordPromptUsage } from '~/data-provider';
+import { usePromptGroupsContext, useChatContext } from '~/Providers';
 import { VariableDialog } from '~/components/Prompts';
-import { usePromptGroupsContext } from '~/Providers';
 import store from '~/store';
+
+/** Fork (snotra): `/goal` is a command typed in the composer, not a saved prompt. */
+const GOAL_COMMAND_ID = 'snotra-goal-command';
+const GOAL_COMMAND = '/goal';
 
 const PopoverContainer = memo(
   ({
@@ -81,11 +91,37 @@ function PromptsCommand({
     setVariableDialogOpen(false);
   });
 
-  const prompts = useMemo(() => data?.promptGroups, [data]);
+  const { data: startupConfig } = useGetStartupConfig();
+  const { conversation } = useChatContext();
+  const goalEnabled =
+    startupConfig?.goalEnabled === true && isAgentsEndpoint(conversation?.endpoint);
+  const goalDescription = localize('com_ui_goal_command_description');
+
+  const prompts = useMemo(() => {
+    const saved = data?.promptGroups ?? [];
+    if (!goalEnabled) {
+      return saved;
+    }
+    const goalOption: PromptOption = {
+      id: GOAL_COMMAND_ID,
+      type: 'prompt',
+      label: GOAL_COMMAND,
+      value: GOAL_COMMAND,
+      description: goalDescription,
+    };
+    return [goalOption, ...saved];
+  }, [data, goalEnabled, goalDescription]);
   const promptsMap = useMemo(() => data?.promptsMap, [data]);
 
   const handleSelect = useCallback(
     async (mention: PromptOption, e?: React.KeyboardEvent<HTMLInputElement>) => {
+      /** The person writes the condition after `/goal`; nothing is sent yet. */
+      if (mention.id === GOAL_COMMAND_ID) {
+        if (textAreaRef.current) {
+          insertTextAtCursor(textAreaRef.current, `${GOAL_COMMAND} `);
+        }
+        return;
+      }
       const group = promptsMap?.[mention.id];
       if (!group) {
         return;
@@ -186,7 +222,7 @@ function PromptsCommand({
       <PromptsPopover
         textAreaRef={textAreaRef}
         placeholder={localize('com_ui_command_usage_placeholder')}
-        prompts={prompts ?? []}
+        prompts={prompts}
         isLoading={isLoading === true}
         onOpenChange={handleOpenChange}
         onSelectPrompt={handleSelect}

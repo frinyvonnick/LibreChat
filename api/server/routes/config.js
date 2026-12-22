@@ -206,6 +206,14 @@ function buildCanvasDropPayload(appConfig) {
   return host ? { canvasDropPageBaseHost: host } : {};
 }
 
+/**
+ * Fork (snotra): `/goal` is on when `librechat.yaml` sets `endpoints.agents.goal`; the client
+ * then lists it in its `/` menu. Absent otherwise.
+ */
+function buildGoalPayload(appConfig) {
+  return appConfig?.endpoints?.agents?.goal != null ? { goalEnabled: true } : {};
+}
+
 function buildWebSearchConfig(appConfig) {
   const ws = appConfig?.webSearch;
   if (!ws) {
@@ -360,6 +368,7 @@ router.get('/', async function (req, res) {
       compactionEnabled: appConfig?.summarization?.enabled !== false,
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       ...buildCanvasDropPayload(appConfig), // fork (snotra)
+      ...buildGoalPayload(appConfig), // fork (snotra)
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,
