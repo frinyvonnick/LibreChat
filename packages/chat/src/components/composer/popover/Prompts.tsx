@@ -21,6 +21,9 @@ export interface PromptsPopoverProps<T extends CommandOption> {
   onSelectPrompt: (prompt: T, event?: KeyboardEvent<HTMLInputElement>) => void;
   /** Hides the popover. */
   onClose: () => void;
+  /** Enter on the search: the host may take `/<search>` as a command line it runs itself (it
+   *  returns true), before any pick or dismiss; the popover then closes and drops the `/`. */
+  onSubmitCommand?: (text: string) => boolean;
 }
 
 /** The `/` popover: filters the user's prompts and hands the pick to the host, which resolves
@@ -33,6 +36,7 @@ export default function PromptsPopover<T extends CommandOption>({
   onOpenChange,
   onSelectPrompt,
   onClose,
+  onSubmitCommand,
 }: PromptsPopoverProps<T>): React.JSX.Element {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -67,20 +71,40 @@ export default function PromptsPopover<T extends CommandOption>({
     openChangeRef.current?.(open);
   }, [open, setSearchValue]);
 
-  const handleSelect = (prompt: CommandOption, e?: KeyboardEvent<HTMLInputElement>) => {
-    if (e?.key === 'Enter') {
-      e.preventDefault();
-    }
+  const close = () => {
     setSearchValue('');
     setOpen(false);
     onClose();
     if (textAreaRef.current) {
       removeCharIfLast(textAreaRef.current, COMMAND_CHAR);
     }
+  };
+
+  /** True when the host ran the search as a command line: nothing else happens. */
+  const submitCommand = (e?: KeyboardEvent<HTMLInputElement>) => {
+    if (e?.key !== 'Enter' || onSubmitCommand?.(`${COMMAND_CHAR}${searchValue}`) !== true) {
+      return false;
+    }
+    e.preventDefault();
+    close();
+    return true;
+  };
+
+  const handleSelect = (prompt: CommandOption, e?: KeyboardEvent<HTMLInputElement>) => {
+    if (submitCommand(e)) {
+      return;
+    }
+    if (e?.key === 'Enter') {
+      e.preventDefault();
+    }
+    close();
     onSelectPrompt(prompt as T, e);
   };
 
   const handleDismiss = (reason: CommandDismissReason, e?: KeyboardEvent<HTMLInputElement>) => {
+    if (reason === 'commit' && submitCommand(e)) {
+      return;
+    }
     if (reason === 'commit') {
       e?.preventDefault();
     }

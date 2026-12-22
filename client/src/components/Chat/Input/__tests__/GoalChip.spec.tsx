@@ -170,4 +170,58 @@ describe('useGoalCommand', () => {
       expect(mockShowToast).toHaveBeenCalledWith({ status: 'info', message: 'com_ui_goal_none' }),
     );
   });
+
+  it.each([
+    ['active', 'com_ui_goal_active'],
+    ['paused', 'com_ui_goal_status_paused'],
+    ['waiting_for_human', 'com_ui_goal_status_waiting_for_human'],
+    ['met', 'com_ui_goal_status_met'],
+    ['impossible', 'com_ui_goal_status_impossible'],
+    ['budget_exhausted', 'com_ui_goal_status_budget_exhausted'],
+  ] as const)('answers /goal on a %s goal with its state and condition', async (status, label) => {
+    jest.spyOn(dataService, 'getConversationGoal').mockResolvedValue({ goal: goal({ status }) });
+    mockShowToast.mockClear();
+    const { result } = renderHook(() => useGoalCommand('convo-1'), { wrapper: wrapper() });
+
+    await act(async () => {
+      result.current('/goal');
+    });
+
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenCalledWith({
+        status: 'info',
+        message: `com_ui_goal_summary(${label},all tests pass)`,
+      }),
+    );
+  });
+
+  it('says the goal is stopped on /goal clear, or how to set one when there is none', async () => {
+    const clearGoal = jest
+      .spyOn(dataService, 'clearConversationGoal')
+      .mockResolvedValueOnce({ goal: goal({ status: 'cleared' }) })
+      .mockResolvedValueOnce({ goal: null });
+    mockShowToast.mockClear();
+    const { result } = renderHook(() => useGoalCommand('convo-1'), { wrapper: wrapper() });
+
+    await act(async () => {
+      result.current('/goal clear');
+    });
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenLastCalledWith({
+        status: 'info',
+        message: 'com_ui_goal_cleared(all tests pass)',
+      }),
+    );
+
+    await act(async () => {
+      result.current('/goal clear');
+    });
+    await waitFor(() =>
+      expect(mockShowToast).toHaveBeenLastCalledWith({
+        status: 'info',
+        message: 'com_ui_goal_none',
+      }),
+    );
+    expect(clearGoal).toHaveBeenCalledTimes(2);
+  });
 });

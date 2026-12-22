@@ -37,9 +37,22 @@ function useClearConversationGoal(conversationId: string) {
   });
 }
 
+const STATUS_KEYS: Record<
+  Exclude<TConversationGoal['status'], 'active' | 'cleared'>,
+  TranslationKeys
+> = {
+  met: 'com_ui_goal_status_met',
+  impossible: 'com_ui_goal_status_impossible',
+  waiting_for_human: 'com_ui_goal_status_waiting_for_human',
+  budget_exhausted: 'com_ui_goal_status_budget_exhausted',
+  paused: 'com_ui_goal_status_paused',
+};
+
 /** `/goal` and `/goal clear` typed in the composer: read or stop the goal here
- * instead of sending them. Returns true when the text was such a command. With
- * no goal to show, a toast says how to set one, so the command never vanishes. */
+ * instead of sending them. Returns true when the text was such a command. Each
+ * answers with a toast, since the chip alone may not change: `/goal` names the
+ * goal's state and condition, `/goal clear` says it stopped, and with no goal a
+ * toast says how to set one. */
 export function useGoalCommand(conversationId: string): (text: string) => boolean {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -51,43 +64,48 @@ export function useGoalCommand(conversationId: string): (text: string) => boolea
       if (command == null || command.kind === 'set') {
         return false;
       }
-      const showHowToSet = () =>
-        showToast({ status: 'info', message: localize('com_ui_goal_none') });
+      const show = (message: string) => showToast({ status: 'info', message });
+      const showHowToSet = () => show(localize('com_ui_goal_none'));
       if (!hasConversation(conversationId)) {
         showHowToSet();
         return true;
       }
       if (command.kind === 'clear') {
-        clear.mutate();
-      } else {
-        void queryClient
-          .fetchQuery({
-            queryKey: conversationGoalQueryKey(conversationId),
-            queryFn: () => dataService.getConversationGoal(conversationId),
-          })
+        void clear
+          .mutateAsync()
           .then((response) => {
-            if (response?.goal == null || response.goal.status === 'cleared') {
+            if (response?.goal == null) {
               showHowToSet();
+              return;
             }
+            show(localize('com_ui_goal_cleared', { 0: response.goal.condition }));
           })
           .catch(() => undefined);
+        return true;
       }
+      void queryClient
+        .fetchQuery({
+          queryKey: conversationGoalQueryKey(conversationId),
+          queryFn: () => dataService.getConversationGoal(conversationId),
+        })
+        .then((response) => {
+          const goal = response?.goal;
+          if (goal == null || goal.status === 'cleared') {
+            showHowToSet();
+            return;
+          }
+          const label =
+            goal.status === 'active'
+              ? localize('com_ui_goal_active')
+              : localize(STATUS_KEYS[goal.status]);
+          show(localize('com_ui_goal_summary', { 0: label, 1: goal.condition }));
+        })
+        .catch(() => undefined);
       return true;
     },
     [conversationId, clear, queryClient, showToast, localize],
   );
 }
-
-const STATUS_KEYS: Record<
-  Exclude<TConversationGoal['status'], 'active' | 'cleared'>,
-  TranslationKeys
-> = {
-  met: 'com_ui_goal_status_met',
-  impossible: 'com_ui_goal_status_impossible',
-  waiting_for_human: 'com_ui_goal_status_waiting_for_human',
-  budget_exhausted: 'com_ui_goal_status_budget_exhausted',
-  paused: 'com_ui_goal_status_paused',
-};
 
 /** The conversation's `/goal` above the composer: the active goal with its
  * relaunches and a Stop button, or the line saying how it ended. */
