@@ -133,6 +133,7 @@ export type TitleConfig = Pick<
   | 'titleMethod'
   | 'titlePrompt'
   | 'titlePromptTemplate'
+  | 'titleAddParams'
 >;
 
 /**
@@ -168,6 +169,7 @@ export function resolveTitleConfig({
     titleMethod: pick('titleMethod'),
     titlePrompt: pick('titlePrompt'),
     titlePromptTemplate: pick('titlePromptTemplate'),
+    titleAddParams: pick('titleAddParams'),
   };
 }
 

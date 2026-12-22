@@ -265,6 +265,26 @@ describe('tenant-scoped custom endpoints', () => {
   });
 });
 
+describe('title request fields', () => {
+  const endpoint = {
+    name: 'Box',
+    apiKey: 'test-key',
+    baseURL: 'https://box.example',
+    models: { default: ['test-model'] },
+  };
+
+  it('keeps the request fields written for titles alone, on a custom endpoint and on all', () => {
+    const titleAddParams = { chat_template_kwargs: { enable_thinking: false } };
+    const parsed = configSchema.parse({
+      version: '1.2.1',
+      endpoints: { all: { titleAddParams }, custom: [{ ...endpoint, titleAddParams }] },
+    });
+    expect(parsed.endpoints?.custom?.[0].titleAddParams).toEqual(titleAddParams);
+    expect(parsed.endpoints?.all?.titleAddParams).toEqual(titleAddParams);
+    expect(endpointSchema.safeParse({ ...endpoint, titleAddParams: 'off' }).success).toBe(false);
+  });
+});
+
 describe('agent model response timeouts', () => {
   it('ships finite defaults and accepts explicit overrides including disabled timeouts', () => {
     expect(agentsEndpointSchema.parse({})).toMatchObject({

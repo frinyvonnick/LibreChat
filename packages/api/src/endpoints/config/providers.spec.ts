@@ -370,4 +370,30 @@ describe('resolveTitleConfig', () => {
       }),
     ).toEqual({ titlePrompt: 'Named prompt', titleMethod: 'functions' });
   });
+
+  it('reads the title request fields of the custom endpoint, behind `all`', () => {
+    const titleAddParams = { chat_template_kwargs: { enable_thinking: false } };
+    const gateway = {
+      name: 'Gateway',
+      baseURL: 'https://gateway.example/v1',
+      apiKey: 'gateway-key',
+      titleAddParams,
+    };
+    const appConfig = withEndpoints({ [EModelEndpoint.custom]: [gateway] });
+    const { customEndpointConfig } = getProviderConfig({ provider: 'Gateway', appConfig });
+
+    expect(
+      resolveTitleConfig({ appConfig, endpoint: 'Gateway', customEndpointConfig }).titleAddParams,
+    ).toEqual(titleAddParams);
+
+    const allAddParams = { reasoning_effort: 'none' };
+    const withAll = withEndpoints({
+      all: { titleAddParams: allAddParams },
+      [EModelEndpoint.custom]: [gateway],
+    });
+    expect(
+      resolveTitleConfig({ appConfig: withAll, endpoint: 'Gateway', customEndpointConfig })
+        .titleAddParams,
+    ).toEqual(allAddParams);
+  });
 });
