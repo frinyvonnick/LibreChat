@@ -6,6 +6,7 @@ import {
   parseGoalCommand,
 } from 'librechat-data-provider';
 import type {
+  AgentTriggerDeliveryMethods,
   AppConfig,
   ConversationGoalMethods,
   ConversationGoalStatus,
@@ -21,7 +22,7 @@ import type { AgentTriggerEnqueueOptions } from '../triggers/delivery';
 import type { QueuedTurnPrecedenceMethods } from '../precedence';
 import type { GoalTurnOutcome } from './rules';
 import { buildGoalTranscript, createCustomEndpointGoalCompletion, evaluateGoal } from './evaluator';
-
+import { BACKGROUND_TOOL_COMPLETION_SOURCE } from '../backgroundCompletionWakeup';
 import { createAgentTriggerEnvelope } from '../triggers/envelope';
 import { decideGoalByRules, readGoalTurnFacts } from './rules';
 import { AgentTriggerExecutionError } from '../triggers/host';
@@ -35,6 +36,9 @@ const MESSAGE_SELECT = 'messageId parentMessageId isCreatedByUser text content c
 const TRANSCRIPT_MESSAGE_LIMIT = 40;
 /** Seconds before a relaunch that waits on a running or paused turn checks again. */
 const PARENT_BUSY_RETRY_AFTER_SECONDS = '5';
+/** Seconds before a relaunch that waits on a background command checks again;
+ * such a command runs for minutes, its wake-up opens the next turn. */
+const BACKGROUND_TOOL_RETRY_AFTER_SECONDS = '15';
 
 /** Statuses a new turn of the person brings back to `active`. */
 const RESUMABLE: ReadonlySet<ConversationGoalStatus> = new Set(['paused', 'waiting_for_human']);
@@ -59,6 +63,7 @@ export interface ConversationGoalServiceDeps {
     'getConversationGoal' | 'startConversationGoal' | 'updateConversationGoal'
   > &
     Pick<MessageMethods, 'getMessages'> &
+    Partial<Pick<AgentTriggerDeliveryMethods, 'listPendingAgentBackgroundToolCompletions'>> &
     QueuedTurnPrecedenceMethods;
   enqueue: (
     envelope: unknown,
@@ -358,6 +363,30 @@ export function createConversationGoalService(
     return updated;
   }
 
+  /** A command the agent left running in the background wakes it on its own
+   * reply when it ends, and that turn's end judges the goal: relaunching before
+   * would only have the agent wait. A failed read is not proof of absence. */
+  async function isBackgroundToolPending(userId: string, conversationId: string) {
+    const list = methods.listPendingAgentBackgroundToolCompletions;
+    if (list == null) {
+      return false;
+    }
+    try {
+      const pending = await list({
+        user: userId,
+        conversationId,
+        sourceId: BACKGROUND_TOOL_COMPLETION_SOURCE,
+      });
+      return pending.completions.length > 0;
+    } catch (error) {
+      logger.warn('[goal] Background commands cannot be read; the relaunch waits', {
+        conversationId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return true;
+    }
+  }
+
   async function prepareContinue(
     envelope: AgentContinueTriggerEnvelope,
     context: AgentTriggerDispatchContext,
@@ -383,6 +412,17 @@ export function createConversationGoalService(
         retryable: true,
         status: 409,
         retryAfter: PARENT_BUSY_RETRY_AFTER_SECONDS,
+        deferWithoutAttempt: true,
+      });
+    }
+    if (await isBackgroundToolPending(userId, conversationId)) {
+      throw new AgentTriggerExecutionError('The goal waits for a background command to finish.', {
+        mode: 'continue',
+        certainty: 'definite',
+        code: 'BACKGROUND_TOOL_PENDING',
+        retryable: true,
+        status: 409,
+        retryAfter: BACKGROUND_TOOL_RETRY_AFTER_SECONDS,
         deferWithoutAttempt: true,
       });
     }

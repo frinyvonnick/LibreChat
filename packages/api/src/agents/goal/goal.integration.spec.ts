@@ -7,13 +7,20 @@
  */
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { createMethods, createModels } from '@librechat/data-schemas';
+import {
+  createMethods,
+  createModels,
+  AGENT_TRIGGER_WORKER_CAPABILITY_BACKGROUND_COMPLETION_BATCH_V3,
+} from '@librechat/data-schemas';
 import type { IConversationGoal } from '@librechat/data-schemas';
 import type { AgentContinueTriggerEnvelope } from '../triggers/envelope';
 import type { GoalTurnOutcome } from './rules';
 import { AgentTriggerExecutionError, createAgentTriggerExecutionHost } from '../triggers/host';
+import { BACKGROUND_TOOL_COMPLETION_SOURCE } from '../backgroundCompletionWakeup';
 import { createConversationGoalService, GOAL_CONTINUE_SOURCE } from './service';
 import { createAgentContinuationResolver } from '../triggers/continuation';
+import { prepareAgentTriggerDelivery } from '../triggers/delivery';
+import { createAgentTriggerEnvelope } from '../triggers/envelope';
 
 let mongo: MongoMemoryServer;
 let methods: ReturnType<typeof createMethods>;
@@ -32,7 +39,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all(
-    ['ConversationGoal', 'Message'].map((name) => mongoose.models[name].deleteMany({})),
+    ['ConversationGoal', 'Message', 'AgentTriggerDelivery', 'AgentTriggerLaneSequence'].map(
+      (name) => mongoose.models[name].deleteMany({}),
+    ),
   );
 });
 
@@ -201,6 +210,54 @@ function bench(options: {
       });
       return runTurn(text, last?.messageId ?? null);
     },
+    /** The agent's last reply left a command running in the background: its
+     * completion delivery waits in the durable queue, as the bash tool leaves it. */
+    startBackground: async (taskId: string) => {
+      const [reply] = await methods.getMessages(
+        { user: userId, conversationId, isCreatedByUser: false },
+        'messageId',
+        { sort: { createdAt: -1 }, limit: 1 },
+      );
+      const row = prepareAgentTriggerDelivery(
+        createAgentTriggerEnvelope({
+          mode: 'continue',
+          requestId: taskId,
+          deliveryId: taskId,
+          receivedAt: Date.now(),
+          principal: { id: userId },
+          event: {
+            id: taskId,
+            type: 'background-tool.completion',
+            occurredAt: Date.now(),
+            source: { id: BACKGROUND_TOOL_COMPLETION_SOURCE, type: 'internal' },
+            payload: { taskId, toolCallId: taskId, toolName: 'bash' },
+          },
+          target: { conversationId, parentMessageId: reply.messageId, agentId },
+          input: 'background command finished',
+        }),
+        {
+          orderingKey: taskId,
+          requiredWorkerCapability: AGENT_TRIGGER_WORKER_CAPABILITY_BACKGROUND_COMPLETION_BATCH_V3,
+        },
+      );
+      await methods.enqueueAgentTriggerDelivery(row);
+      return row.deliveryKey;
+    },
+    /** The command ends: its wake-up is delivered and opens a turn on the reply. */
+    wakeUp: async (deliveryKey: string) => {
+      await methods.retireAgentTriggerDelivery({
+        deliveryKey,
+        sourceId: BACKGROUND_TOOL_COMPLETION_SOURCE,
+        settledAt: new Date(),
+        reason: 'delivered by the bench',
+      });
+      const [reply] = await methods.getMessages(
+        { user: userId, conversationId, isCreatedByUser: false },
+        'messageId',
+        { sort: { createdAt: -1 }, limit: 1 },
+      );
+      return runTurn('background command finished', reply.messageId);
+    },
     /** The person accepts the open card: resume.js ends the paused turn. */
     approve: async () => {
       if (pending == null) {
@@ -316,6 +373,25 @@ describe('/goal behaviour bench', () => {
     await expect(b.drain()).resolves.toBe('empty');
     expect(b.turnTexts).toHaveLength(2);
     expect(await b.goal()).toMatchObject({ status: 'met' });
+  });
+
+  it('does not relaunch while a background command of the agent runs; its wake-up judges the goal', async () => {
+    const b = bench({
+      replies: [{ content: [toolCall('bash')] }, { content: [toolCall('bash')] }],
+      verdicts: [verdict('not_yet', 'the tests still run'), verdict('met', 'all green')],
+    });
+    await b.say('/goal all tests pass');
+    const deliveryKey = await b.startBackground('task-tests');
+    expect(b.queue).toHaveLength(1);
+
+    await expect(b.drain()).resolves.toBe('waiting');
+    expect(b.turnTexts).toHaveLength(1);
+
+    await b.wakeUp(deliveryKey);
+    await expect(b.drain()).resolves.toBe('empty');
+
+    expect(b.turnTexts).toEqual(['/goal all tests pass', 'background command finished']);
+    expect(await b.goal()).toMatchObject({ status: 'met', pendingRelaunch: null });
   });
 
   it('stops when the relaunch budget is used up', async () => {
