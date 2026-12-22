@@ -117,6 +117,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `3f08bdad5` feat(snotra): show the active /goal above the composer, with its relaunches
 - `c1cab4efd` test(snotra): bench /goal against real Mongo and the trigger host
 - `4aebef4ab` feat(snotra): let the /goal evaluator send its own request fields
+- `820159bec` feat(snotra): list /goal in the / menu when the deployment turns goals on
 
 ## 3. QA
 
@@ -959,7 +960,8 @@ atteint, le serveur ouvre seul un tour neuf (source interne `goal-continue` de l
 déclencheurs). Réglage : `endpoints.agents.goal` du yaml ; sans ce bloc, rien ne change.
 
 Test de comportement extérieur, à jouer par un agent en navigateur, avec un évaluateur joignable :
-dans une conversation avec un agent enregistré qui a un outil (Coder), taper
+dans une conversation avec un agent enregistré qui a un outil (Coder), taper `/` : `/goal`
+apparaît en tête du menu ; le choisir écrit `/goal ` dans le champ sans rien envoyer. Taper
 `/goal le fichier goal-test.txt contient « fini »` et envoyer. Constater que le message part comme
 un message ordinaire, puis qu'au-dessus du champ de saisie une pastille « Objectif actif » montre la
 condition, « relance 1/N » et une raison ; qu'un message « ↻ Objectif — relance 1/N : … » apparaît
@@ -1040,6 +1042,14 @@ Commit : `d848b57fd`, `3f08bdad5`, `c1cab4efd` — Test : [`packages/api/src/age
 - Alors rien ne part au modèle : le serveur répond l'objectif, et la pastille se relit
 
 Commit : `d848b57fd`, `3f08bdad5` — Test : [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« answers /goal with the goal of the conversation and starts no turn » ; « lets /goal <condition>, other text and a deployment without goals through ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« reads /goal alone as a status request and /goal clear as a stop » ; « leaves any other text alone »)
+
+#### Scénario : `/goal` se trouve dans le menu « / »
+
+- Étant donné `endpoints.agents.goal` dans le yaml et une conversation avec un agent
+- Quand la personne tape `/`
+- Alors `/goal` apparaît en tête du menu avec ce qu'il fait ; le choisir écrit `/goal ` dans le champ, sans rien envoyer. Sans le bloc du yaml, ou hors d'un agent, le menu ne le montre pas
+
+Commit : `820159bec` — Test : [`api/server/routes/__tests__/config.goal.spec.js`](api/server/routes/__tests__/config.goal.spec.js) (« tells a signed-in person that /goal is on when the yaml sets endpoints.agents.goal » ; « says nothing of /goal without the yaml block, nor before sign-in ») ; [`client/src/components/Chat/Input/__tests__/PromptsCommand.spec.tsx`](client/src/components/Chat/Input/__tests__/PromptsCommand.spec.tsx) (« lists /goal first in an agent chat when the deployment turns goals on » ; « writes /goal in the composer on pick, without sending anything »)
 
 #### Scénario : l'état de l'objectif se voit au-dessus du champ
 
