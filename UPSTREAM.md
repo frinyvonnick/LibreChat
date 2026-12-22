@@ -133,6 +133,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `2d25f7e22` fix(snotra): run /goal typed in the / menu and answer every /goal with a toast
 - `61f39a81c` feat(snotra): unfold the /goal chip on click to read it whole
 - `50100d329` feat(snotra): record a /goal when its turn starts and show it at once
+- `6a0830ba7` feat(snotra): summarize before pruning and hold the prune cut
 
 ## 3. QA
 
@@ -639,6 +640,45 @@ Commit : `482b72250` — Test : [`packages/api/src/agents/__tests__/run-summariz
 - Et une installation (`npm ci`) échoue si une nouvelle version de `@librechat/agents` ne contient plus le code à corriger ([`scripts/snotra-patch-agents.mts`](scripts/snotra-patch-agents.mts), lancé par le `postinstall`)
 
 Commit : `8a7f172ec` — Test : [`packages/api/src/agents/__tests__/summarization-prefix.test.ts`](packages/api/src/agents/__tests__/summarization-prefix.test.ts) (« starts the summarization request with the messages of the request before it »)
+Amont : même idée que [LibreChat-AI/agents#808](https://github.com/LibreChat-AI/agents/issues/808) (ouvert) ; [LibreChat-AI/agents#844](https://github.com/LibreChat-AI/agents/pull/844) (PR ouverte) passe les messages élagués au résumé sous le nom `prunedMessages`, sans garder le préfixe. À la montée d'une version qui fusionne #844, ce patch se compare à elle.
+
+#### Scénario : le résumé part avant que les plus vieux messages sortent de la requête
+
+- Étant donné `summarization.trigger` réglé à `token_ratio` (0,8 pour Snotra) et une conversation qui atteint ce seuil sans dépasser la fenêtre
+- Quand l'agent fait son pas suivant
+- Alors la requête de résumé part avant toute requête élaguée, commence par les messages de la requête d'avant, et les cinq requêtes qui suivent gardent le même début (le résumé et les derniers tours)
+
+Commit : `6a0830ba7` — Test : [`packages/api/src/agents/__tests__/compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« summarizes before any pruned request, from the prefix of the request before it, then keeps the new start »)
+
+Amont : [LibreChat-AI/agents#796](https://github.com/LibreChat-AI/agents/issues/796) (ouvert, aucun correctif fusionné en 4.2.35).
+
+#### Scénario : un très long dernier tour se résume aussi
+
+- Étant donné une conversation dont le dernier tour porte des centaines d'appels d'outils
+- Quand l'agent la résume
+- Alors la partie résumée descend dans ce dernier tour : la requête qui suit le résumé n'a plus ses premiers résultats d'outils et compte moins de la moitié des messages
+
+Commit : `6a0830ba7` — Test : [`packages/api/src/agents/__tests__/compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« summarizes the old part of a very long last turn »)
+
+#### Scénario : quand le résumé échoue, la coupe ne glisse plus
+
+- Étant donné une conversation qui dépasse la fenêtre et un résumé qui échoue avant l'envoi
+- Quand l'agent enchaîne les pas
+- Alors la coupe descend une fois jusqu'au niveau bas (60 % du budget) et toutes les requêtes suivantes commencent au même message, jusqu'à ce que le budget soit de nouveau atteint
+- Et chaque échec du résumé, puis chaque pas sauté au plafond d'essais, laisse une ligne `warn` qui nomme sa cause (`errorCode`)
+
+Commit : `6a0830ba7` — Test : [`packages/api/src/agents/__tests__/compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« keeps the cut still when the summary fails, and says why at warn »)
+
+Amont : [LibreChat-AI/agents#640](https://github.com/LibreChat-AI/agents/pull/640) (PR ouverte : garder l'historique quand le résumé échoue, déjà le comportement de 4.2.21) ; la coupe qui glisse n'a ni ticket ni correctif amont.
+
+#### Scénario : un résumé sans rien à résumer se dit
+
+- Étant donné une conversation que les derniers tours gardés couvrent en entier
+- Quand le seuil du résumé est atteint
+- Alors aucune requête de résumé ne part, et une ligne `warn` le dit avec `errorCode: "nothing_to_summarize"`
+- Et une installation (`npm ci`) échoue si un des patchs ne trouve pas son code une fois, en nommant le patch
+
+Commit : `6a0830ba7` — Test : [`packages/api/src/agents/__tests__/compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« says at warn why it did not summarize when the recent turns cover everything ») ; [`scripts/snotra-patch-agents.test.mts`](scripts/snotra-patch-agents.test.mts) (« refuses, naming the patch, when the code it changes is missing »)
 
 ### Fonctionnalité : un agent enregistré n'écrit de skills que s'il y est autorisé
 
