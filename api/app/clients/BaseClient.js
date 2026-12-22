@@ -1920,9 +1920,18 @@ class BaseClient {
     const contextSeen = new Set();
     const attachmentsProcessed =
       this.options.attachments && !(this.options.attachments instanceof Promise);
+    /** Files sent with an earlier message can come back with this turn's files (a code file
+     *  is listed again at every turn): they stay on their own message, so the next request
+     *  starts with the previous one. */
+    const currentRequestFileIds = Array.isArray(this.options.currentRequestFileIds)
+      ? new Set(this.options.currentRequestFileIds)
+      : undefined;
     if (attachmentsProcessed) {
       for (const attachment of this.options.attachments) {
-        if (attachment?.file_id) {
+        if (
+          attachment?.file_id &&
+          (!currentRequestFileIds || currentRequestFileIds.has(attachment.file_id))
+        ) {
           contextSeen.add(attachment.file_id);
         }
       }

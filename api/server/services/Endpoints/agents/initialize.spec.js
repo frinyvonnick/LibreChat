@@ -928,11 +928,14 @@ describe('initializeClient — processAgent ACL gate', () => {
     const edges = [{ from: PRIMARY_ID, to: AUTHORIZED_ID, edgeType: 'handoff' }];
     const requestAttachment = { file_id: 'request_file', filename: 'request.txt' };
     const primaryContextAttachment = { file_id: 'primary_context', filename: 'primary.txt' };
+    /** Sent with an earlier message, listed again as a code file. */
+    const codeSpaceAttachment = { file_id: 'earlier_file', filename: 'earlier.png' };
     const handoffContextAttachment = { file_id: 'handoff_context', filename: 'handoff.txt' };
     const primaryConfig = {
       ...makePrimaryConfig(edges),
       attachments: [primaryContextAttachment, requestAttachment],
-      requestAttachments: [requestAttachment],
+      requestAttachments: [requestAttachment, codeSpaceAttachment],
+      currentRequestAttachments: [requestAttachment],
       agentContextAttachments: [primaryContextAttachment],
     };
     const handoffConfig = {
@@ -961,7 +964,8 @@ describe('initializeClient — processAgent ACL gate', () => {
     expect(mockInitializeAgent).toHaveBeenCalledTimes(2);
     expect(agentClientArgs.agent.edges).toHaveLength(1);
     expect(agentClientArgs.agent.edges[0].to).toBe(AUTHORIZED_ID);
-    expect(agentClientArgs.attachments).toEqual([requestAttachment]);
+    expect(agentClientArgs.attachments).toEqual([requestAttachment, codeSpaceAttachment]);
+    expect(agentClientArgs.currentRequestFileIds).toEqual(['request_file']);
     expect(agentClientArgs.agentContextAttachmentsByAgentId.get(PRIMARY_ID)).toEqual([
       primaryContextAttachment,
     ]);

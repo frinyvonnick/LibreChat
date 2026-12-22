@@ -38,6 +38,15 @@ jest.mock('@librechat/api', () => ({
   maybePrewarmCodeSandbox: jest.fn(),
 }));
 
+jest.mock('~/server/services/Files/images/encode', () => ({
+  encodeAndFormat: jest.fn(async (_req, files) => ({
+    files,
+    image_urls: files.map((file) => ({
+      type: 'image_url',
+      image_url: { url: `data:${file.type};base64,${file.file_id}` },
+    })),
+  })),
+}));
 jest.mock('~/server/services/Config', () => ({ getMCPServerTools: jest.fn() }));
 jest.mock('~/server/services/MCP', () => ({
   resolveConfigServers: jest.fn().mockResolvedValue({}),
@@ -325,6 +334,73 @@ describe('AgentClient dynamic system tail', () => {
     ]);
     expect(secondMessages.at(-2)).toContain('at 10:00');
     expect(secondMessages.at(-1)).toBe('third question');
+  });
+
+  it('leaves an image sent on an earlier turn on its message, so the next turn starts with the previous one', async () => {
+    const { getFiles } = require('~/models');
+    /** Copied into the code space when it was sent: `getUserCodeFiles` brings it back with
+     *  the files of every later turn. */
+    const image = {
+      user: 'user-123',
+      file_id: 'image-1',
+      filename: 'photo.png',
+      filepath: '/uploads/photo.png',
+      type: 'image/png',
+      bytes: 128,
+      source: 'local',
+      llmDeliveryPath: 'provider',
+      codeEnvRef: { kind: 'user', id: 'session-1', storage_session_id: 'storage-1' },
+    };
+    getFiles.mockResolvedValue([image]);
+    /** Fresh rows for each turn, as the database gives them. */
+    const withImage = () => {
+      const stored = rows();
+      stored[2].files = [{ file_id: image.file_id }];
+      return stored;
+    };
+    const snapshot = (message) => ({ type: message.getType(), content: message.content });
+
+    const first = makeClient('Qwen4-35B-A3B');
+    first.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 8, 0);
+    first.options.resendFiles = true;
+    first.options.attachments = [image];
+    first.options.currentRequestFileIds = [image.file_id];
+    const firstInput = await runTurn(first, withImage());
+    const firstMessages = firstInput.messages.map(snapshot);
+    const metadata = first.buildResponseMetadata();
+    mockCreateRun.mockClear();
+
+    const second = makeClient('Qwen4-35B-A3B');
+    second.options.req.turnStartedAt = Date.UTC(2026, 11, 15, 9, 0);
+    second.options.resendFiles = true;
+    second.options.attachments = [image];
+    second.options.currentRequestFileIds = [];
+    const storedRows = [
+      ...withImage(),
+      {
+        messageId: 'a2',
+        parentMessageId: 'u2',
+        sender: 'Agent',
+        isCreatedByUser: false,
+        content: [{ type: ContentTypes.TEXT, text: 'second answer' }],
+        metadata,
+      },
+      {
+        messageId: 'u3',
+        parentMessageId: 'a2',
+        sender: 'User',
+        text: 'third question',
+        isCreatedByUser: true,
+      },
+    ];
+    const secondInput = await runTurn(second, storedRows, 'u3');
+    getFiles.mockReset();
+
+    const secondMessages = secondInput.messages.map(snapshot);
+    expect(JSON.stringify(firstMessages.at(-1))).toContain('image-1');
+    expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages);
+    expect(JSON.stringify(secondMessages.at(-1))).not.toContain('image-1');
+    expect(contentText(secondInput.messages.at(-1))).toBe('third question');
   });
 
   it('keeps the tail in the system instructions of the native OpenAI endpoint', async () => {

@@ -2490,7 +2490,14 @@ class AgentClient extends BaseClient {
       files: [...modelBoundFileContexts],
     });
     const requestAttachmentsSource = this.options.attachments;
-    const requestAttachments = requestAttachmentsSource ? await requestAttachmentsSource : [];
+    /** A file already sent with its own earlier message (`addPreviousAttachments`) is not
+     *  attached again to the latest one. */
+    const placedHistoricalFileIds = collectFileIds(
+      Object.values(this.message_file_map ?? {}).flat(),
+    );
+    const requestAttachments = (
+      requestAttachmentsSource ? await requestAttachmentsSource : []
+    ).filter((file) => !placedHistoricalFileIds.has(file?.file_id));
     const modelBoundRequestAttachments =
       this.getModelBoundAttachmentsForEndpoint(requestAttachments);
     const retainedHistoricalFileContexts =
