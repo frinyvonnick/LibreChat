@@ -2377,6 +2377,9 @@ export const agentsEndpointSchema = baseEndpointSchema
               .max(200_000)
               .optional()
               .default(DEFAULT_GOAL_TRANSCRIPT_MAX_CHARS),
+            /** Request fields for the evaluator call alone, sent over the endpoint's own
+             *  `addParams`: where a reasoning model is told to answer without thinking. */
+            addParams: addParamsSchema.optional(),
           }),
           maxRelaunches: z
             .number()

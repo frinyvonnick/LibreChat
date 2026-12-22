@@ -142,6 +142,43 @@ describe('createCustomEndpointGoalCompletion', () => {
     });
   });
 
+  it('sends the evaluator own addParams over those of the endpoint, never over its fixed fields', async () => {
+    const fetch = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"met"}' } }] }), {
+          status: 200,
+        }),
+    );
+    const complete = createCustomEndpointGoalCompletion({
+      appConfig: appConfig as never,
+      evaluator: {
+        endpoint: 'Box',
+        model: 'qwen',
+        maxOutputTokens: 300,
+        timeoutMs: 5_000,
+        addParams: {
+          chat_template_kwargs: { enable_thinking: false },
+          dry_multiplier: 0,
+          model: 'other',
+          max_tokens: 9,
+          stream: true,
+        },
+      },
+      fetch,
+    });
+
+    await complete({ system: 's', user: 'u' });
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      chat_template_kwargs: { enable_thinking: false },
+      dry_multiplier: 0,
+      model: 'qwen',
+      max_tokens: 300,
+      temperature: 0,
+      stream: false,
+    });
+  });
+
   it('fails on an unknown endpoint and on an error status', async () => {
     const unknown = createCustomEndpointGoalCompletion({
       appConfig: appConfig as never,

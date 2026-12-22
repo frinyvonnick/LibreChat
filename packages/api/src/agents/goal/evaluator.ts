@@ -163,6 +163,8 @@ export interface GoalEvaluatorSettings {
   model: string;
   maxOutputTokens: number;
   timeoutMs: number;
+  /** Request fields for this call alone, e.g. the one that turns the model's reasoning off. */
+  addParams?: Record<string, unknown>;
 }
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -170,7 +172,8 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /**
  * Calls a custom endpoint of `endpoints.custom` (an OpenAI-compatible server
  * whose key and address the server holds) for one chat completion. The
- * endpoint's headers and `addParams` go with the request, as for its chats.
+ * endpoint's headers and `addParams` go with the request, as for its chats;
+ * the evaluator's own `addParams` go over them.
  */
 export function createCustomEndpointGoalCompletion({
   appConfig,
@@ -208,6 +211,7 @@ export function createCustomEndpointGoalCompletion({
       },
       body: JSON.stringify({
         ...(endpoint.addParams ?? {}),
+        ...(evaluator.addParams ?? {}),
         model: evaluator.model,
         max_tokens: evaluator.maxOutputTokens,
         temperature: 0,

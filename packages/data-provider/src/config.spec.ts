@@ -1575,6 +1575,25 @@ describe('agent goal config', () => {
     });
   });
 
+  it('keeps the request fields written for the evaluator alone', () => {
+    const addParams = { chat_template_kwargs: { enable_thinking: false } };
+    const parsed = configSchema.parse({
+      version: '1.0',
+      endpoints: {
+        agents: { goal: { evaluator: { endpoint: 'e', model: 'm', addParams } } },
+      },
+    });
+    expect(parsed.endpoints?.agents?.goal?.evaluator.addParams).toEqual(addParams);
+    expect(
+      configSchema.safeParse({
+        version: '1.0',
+        endpoints: {
+          agents: { goal: { evaluator: { endpoint: 'e', model: 'm', addParams: 'off' } } },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it('refuses a goal without an evaluator model or with a budget out of bounds', () => {
     for (const goal of [
       {},
