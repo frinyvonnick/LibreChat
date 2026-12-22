@@ -99,11 +99,16 @@ async function signInDuringTurn(page: Page, answer: 'approve' | 'deny', expected
   }
 }
 
-test('the model signs the user in and uses the server in the same turn @scenario:mcp-sign-in-tool-adds-tools-to-the-turn', async ({
+/** Snotra: `@librechat/agents` 4.2.21 cannot add tools to a running turn. */
+test("the model signs the user in and is told the server's tools come with the next message @scenario:mcp-sign-in-tool-next-message", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await signInDuringTurn(page, 'approve', /E2E sign-in tool passed .+: E2E OAuth MCP ready/);
+  await signInDuringTurn(
+    page,
+    'approve',
+    /E2E sign-in ended .+: Signed in to .+ Its tools become available with the user's next message/,
+  );
 });
 
 test('a refused sign-in is reported to the model, which goes on without the server @scenario:mcp-sign-in-tool-refused', async ({
