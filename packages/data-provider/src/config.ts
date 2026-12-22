@@ -4468,6 +4468,8 @@ export const transactionsSchema = z.object({
 });
 
 export const DEFAULT_MEMORY_MAX_INPUT_TOKENS = 12000;
+/** Snotra: each tool result or tool call the memory agent reads is shortened to this many characters. */
+export const DEFAULT_MEMORY_MAX_TOOL_RESULT_CHARS = 2000;
 
 export const memorySchema = z.object({
   disabled: z.boolean().optional(),
@@ -4475,6 +4477,12 @@ export const memorySchema = z.object({
   tokenLimit: z.number().optional(),
   charLimit: z.number().optional().default(10000),
   maxInputTokens: z.number().int().positive().optional().default(DEFAULT_MEMORY_MAX_INPUT_TOKENS),
+  maxToolResultChars: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .default(DEFAULT_MEMORY_MAX_TOOL_RESULT_CHARS),
   personalize: z.boolean().default(true),
   messageWindowSize: z.number().optional().default(5),
   agent: z

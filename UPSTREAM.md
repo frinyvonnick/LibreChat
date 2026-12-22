@@ -121,6 +121,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `aa16b25b1` feat(snotra): let conversation titles send their own request fields
 - `482b72250` feat(snotra): keep a compaction summary at the same place on the next run
 - `8a7f172ec` feat(snotra): summarize the unpruned history to keep the request prefix
+- `7c5d3ae20` fix(snotra): shorten tool results before the memory agent and cut at a message
 
 ## 3. QA
 
@@ -1096,6 +1097,32 @@ Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Messages/Content/__
 - Alors l'appel du titre porte ces champs dans le corps de la requête, par-dessus les `addParams` de l'endpoint, sans changer le modèle ; les conversations de l'endpoint ne les reçoivent pas ; le bloc `endpoints.all` peut les donner aussi, et gagne comme pour les autres réglages de titre
 
 Commit : `aa16b25b1` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« sends the title request fields of a custom endpoint with the title call alone ») ; [`packages/api/src/endpoints/config/providers.spec.ts`](packages/api/src/endpoints/config/providers.spec.ts) (« reads the title request fields of the custom endpoint, behind `all` ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« keeps the request fields written for titles alone, on a custom endpoint and on all »)
+
+### Fonctionnalité : l'agent de mémoire lit les mots de la personne, pas une page d'outil
+
+#### Scénario : un gros résultat d'outil dans la fenêtre
+
+- Étant donné une fenêtre de mémoire où un outil a rendu une page de 60 000 caractères et où l'IA a écrit un fichier par un appel d'outil
+- Quand l'agent de mémoire reçoit la fenêtre
+- Alors chaque résultat d'outil et les arguments de chaque appel d'outil sont ramenés à `memory.maxToolResultChars` caractères (2000 par défaut), début et fin gardés autour d'un marqueur de coupe ; l'entrée commence par `# Current Chat:` et le dernier message de la personne est entier
+
+Commit : `7c5d3ae20` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« should shorten each tool result and tool call to maxToolResultChars (2000 by default) » ; « should honour a configured maxToolResultChars ») ; [`packages/data-provider/src/memoryConfig.spec.ts`](packages/data-provider/src/memoryConfig.spec.ts) (« defaults to 2000 characters » ; « rejects a value that is not a positive integer »)
+
+#### Scénario : une fenêtre encore trop longue
+
+- Étant donné une fenêtre qui dépasse `memory.maxInputTokens` une fois les résultats d'outil ramenés
+- Quand l'agent de mémoire reçoit la fenêtre
+- Alors les plus anciens messages partent entiers ; l'entrée commence par `# Current Chat:` puis le marqueur d'omission, et chaque message gardé commence par son auteur (`Human:`, `AI:`, `Tool:`)
+
+Commit : `7c5d3ae20` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« should cut memory input at a message boundary and restore the header after the cut »)
+
+#### Scénario : un document collé plus long que le plafond
+
+- Étant donné un dernier message de la personne qui dépasse seul `memory.maxInputTokens`
+- Quand l'agent de mémoire reçoit la fenêtre
+- Alors il reçoit l'en-tête, le marqueur d'omission, le préfixe `Human:` et la fin du message, sous le plafond
+
+Commit : `7c5d3ae20` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« should keep the author and the end of a last message that alone exceeds the cap »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 

@@ -1725,6 +1725,8 @@ endpoints:
 #   tokenLimit: 10000
 #   # (optional) Maximum tokens from recent chat sent to the memory agent before truncation
 #   maxInputTokens: 12000
+#   # (optional) Characters kept from each tool result or tool call the memory agent reads
+#   maxToolResultChars: 2000
 #   # (optional) Enable personalization features (defaults to true if memory is configured)
 #   # When false, users will not see the Personalization tab in settings
 #   personalize: true
