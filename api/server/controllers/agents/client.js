@@ -3120,16 +3120,22 @@ class AgentClient extends BaseClient {
           modelBoundMemoryContexts.add(partitionMemories.withoutKeys);
           agentMemoryContexts.push(partitionMemories.withoutKeys);
         }
-        const agentMemoryContext = formatMemoryContext(
-          agentHasMemory ? partitionMemories?.withKeys : partitionMemories?.withoutKeys,
-          { announceEmpty: agentHasMemory || memoryAgentEnabled },
-        );
+        const announceMemory = agentHasMemory || memoryAgentEnabled;
+        const partitionMemoryText = agentHasMemory
+          ? partitionMemories?.withKeys
+          : partitionMemories?.withoutKeys;
+        /** A failed read (`readFailed`, no text) keeps the introduction, as the resumed turn
+         *  does (`resumeCompletion`): the system message must not move with the store. */
+        const memoryReadFailed = partitionMemories != null && partitionMemoryText == null;
+        const agentMemoryContext = memoryReadFailed
+          ? formatMemoryContext('', { announceEmpty: announceMemory })
+          : formatMemoryContext(partitionMemoryText, { announceEmpty: announceMemory });
         if (agentMemoryContext) {
           agentRunContextParts.push(agentMemoryContext);
           /** Announced even for an empty store, it is the same at every turn: it stays in the
            *  system message when the tail moves (tail.ts). Otherwise it appears with the first
            *  memory, so it moves with the memories and the system message does not change. */
-          if (agentHasMemory || memoryAgentEnabled) {
+          if (announceMemory) {
             agent.fixedInstructions = [...(agent.fixedInstructions ?? []), memoryInstructions];
           }
         }
@@ -3323,13 +3329,11 @@ class AgentClient extends BaseClient {
     }
   }
 
-  /**
-   * @returns {Promise<{ withKeys?: string; withoutKeys?: string } | undefined>}
-   */
-  async useMemory() {
+  /** The gates of `useMemory`, without reading the store: whether memory serves this user. */
+  async hasMemoryAccess() {
     const user = this.options.req.user;
     if (user.personalization?.memories === false) {
-      return;
+      return false;
     }
     const hasAccess = await checkAccess({
       user,
@@ -3342,13 +3346,21 @@ class AgentClient extends BaseClient {
       logger.debug(
         `[api/server/controllers/agents/client.js #useMemory] User ${user.id} does not have USE permission for memories`,
       );
+      return false;
+    }
+    const memoryConfig = this.options.req.config?.memory;
+    return memoryConfig != null && memoryConfig.disabled !== true;
+  }
+
+  /**
+   * @returns {Promise<{ withKeys?: string; withoutKeys?: string } | undefined>}
+   */
+  async useMemory() {
+    if (!(await this.hasMemoryAccess())) {
       return;
     }
     const appConfig = this.options.req.config;
     const memoryConfig = appConfig.memory;
-    if (!memoryConfig || memoryConfig.disabled === true) {
-      return;
-    }
 
     const userId = this.options.req.user.id + '';
     /** Memory partition of the primary agent; undefined = shared personal pool */
@@ -5745,6 +5757,8 @@ class AgentClient extends BaseClient {
         attachments: resumeAttachmentTelemetryFiles,
         countRepeatedExtractedText: true,
       };
+      const resumeMemoryAgentEnabled = isMemoryAgentEnabled(this.options.req.config?.memory);
+      let resumeMemoryAccess;
       await Promise.all(
         agents
           .filter((agent) => agent?.id)
@@ -5752,6 +5766,17 @@ class AgentClient extends BaseClient {
             agent.instructions = agent.instructions?.trim() || undefined;
             agent.additional_instructions = agent.additional_instructions?.trim() || undefined;
             const scopedContext = resumeScopedContext.get(agent.id);
+            /** The paused turn kept the memory introduction in its system message (see
+             *  `buildMessages`); its memories are in the tail the checkpoint replays. Without it
+             *  here, the system message would differ and the server would re-read everything. */
+            let resumeMemoryIntroduction;
+            if (resumeMemoryAgentEnabled || agentHasInlineMemoryTools(agent)) {
+              resumeMemoryAccess ??= this.hasMemoryAccess();
+              if (await resumeMemoryAccess) {
+                resumeMemoryIntroduction = memoryInstructions;
+                agent.fixedInstructions = [...(agent.fixedInstructions ?? []), memoryInstructions];
+              }
+            }
             await applyContextToAgent({
               agent,
               agentId: agent.id,
@@ -5759,7 +5784,9 @@ class AgentClient extends BaseClient {
               mcpManager: resumeMcpManager,
               configServers: resumeConfigServers,
               user: this.options.req.user,
-              sharedRunContext: scopedContext ?? '',
+              sharedRunContext: [resumeMemoryIntroduction, scopedContext]
+                .filter(Boolean)
+                .join('\n\n'),
               ephemeralAgent:
                 agent === this.options.agent ? this.options.req.body.ephemeralAgent : undefined,
             });

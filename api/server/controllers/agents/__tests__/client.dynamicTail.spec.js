@@ -415,5 +415,65 @@ describe('AgentClient dynamic system tail', () => {
 
       expect(input.agents[0].additional_instructions).toContain(MEMORY_TAIL);
     });
+
+    it('gives the resumed turn the system instructions of the paused one, memory instructions included', async () => {
+      const { checkAccess } = require('@librechat/api');
+      checkAccess.mockResolvedValue(true);
+      const paused = makeClient('Qwen4-35B-A3B');
+      paused.options.req.config.memory = {};
+      paused.options.agent.additional_instructions = undefined;
+      paused.options.agent.memoryToolsRegistered = true;
+      paused.memoryContextPromise = Promise.resolve({
+        withKeys: '1. Lives in Nantes.',
+        withoutKeys: '1. Lives in Nantes.',
+      });
+      const pausedInput = await runTurn(paused);
+      const pausedMessages = pausedInput.messages;
+      const pausedAgent = pausedInput.agents[0];
+      mockCreateRun.mockClear();
+
+      const client = makeClient('Qwen4-35B-A3B');
+      client.options.req.config.memory = {};
+      client.options.agent.additional_instructions = undefined;
+      client.options.agent.memoryToolsRegistered = true;
+      const job = await GenerationJobManager.createJob('convo-123', 'user-123', 'convo-123');
+      client.jobCreatedAt = job.createdAt;
+      getAgentCheckpointer.mockResolvedValue({
+        getTuple: jest.fn().mockResolvedValue({
+          checkpoint: { channel_values: { messages: pausedMessages } },
+        }),
+      });
+      mockCreateRun.mockResolvedValueOnce({
+        Graph: null,
+        resume: jest.fn().mockResolvedValue(),
+        processStream: jest.fn().mockResolvedValue(),
+        getCalibrationRatio: jest.fn(() => 0),
+        getInterrupt: jest.fn(() => undefined),
+      });
+      await client.resumeCompletion({ resumeValue: { answer: 'staging' } });
+      getAgentCheckpointer.mockReset();
+      checkAccess.mockReset();
+      const resumedAgent = mockCreateRun.mock.calls[0][0].agents[0];
+
+      expect(pausedAgent.additional_instructions).toContain('Persistent memory is available');
+      expect(resumedAgent.instructions).toBe(pausedAgent.instructions);
+      expect(resumedAgent.additional_instructions).toBe(pausedAgent.additional_instructions);
+    });
+  });
+
+  it('keeps the memory instructions in the system message when the memory read fails', async () => {
+    const { memoryInstructions } = jest.requireActual('@librechat/api');
+    const client = makeClient('Qwen4-35B-A3B');
+    client.options.agent.additional_instructions = undefined;
+    client.options.agent.memoryToolsRegistered = true;
+    client.memoryContextPromise = Promise.resolve({
+      withKeys: undefined,
+      withoutKeys: undefined,
+      readFailed: true,
+    });
+
+    const input = await runTurn(client);
+
+    expect(input.agents[0].additional_instructions).toBe(memoryInstructions);
   });
 });
