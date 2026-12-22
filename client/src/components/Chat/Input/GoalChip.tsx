@@ -27,6 +27,20 @@ function useConversationGoal(conversationId: string) {
   });
 }
 
+/** The condition of a `/goal <condition>` just sent: the chip shows it while its
+ * turn runs, before the server's goal is read back (the conversation may not
+ * even exist yet). Any other message sent clears it. */
+const pendingGoalQueryKey = [QueryKeys.conversationGoal, 'pending'] as const;
+
+function usePendingGoal() {
+  return useQuery<string | null>({
+    queryKey: pendingGoalQueryKey,
+    queryFn: () => null,
+    enabled: false,
+    initialData: null,
+  });
+}
+
 function useClearConversationGoal(conversationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -61,6 +75,10 @@ export function useGoalCommand(conversationId: string): (text: string) => boolea
   return useCallback(
     (text: string) => {
       const command = parseGoalCommand(text);
+      queryClient.setQueryData(
+        pendingGoalQueryKey,
+        command?.kind === 'set' ? command.condition : null,
+      );
       if (command == null || command.kind === 'set') {
         return false;
       }
@@ -117,7 +135,9 @@ export default function GoalChip({
   isSubmitting: boolean;
 }) {
   const localize = useLocalize();
+  const queryClient = useQueryClient();
   const { data, refetch } = useConversationGoal(conversationId);
+  const { data: pendingCondition } = usePendingGoal();
   const clear = useClearConversationGoal(conversationId);
   /** A long condition or reason is cut to one line; a click shows it whole. */
   const [expanded, setExpanded] = useState(false);
@@ -125,14 +145,31 @@ export default function GoalChip({
   /** The goal is set and judged at the end of a turn. */
   const wasSubmitting = useRef(isSubmitting);
   useEffect(() => {
-    if (wasSubmitting.current && !isSubmitting && hasConversation(conversationId)) {
-      void refetch();
+    if (wasSubmitting.current && !isSubmitting) {
+      queryClient.setQueryData(pendingGoalQueryKey, null);
+      if (hasConversation(conversationId)) {
+        void refetch();
+      }
     }
     wasSubmitting.current = isSubmitting;
-  }, [isSubmitting, conversationId, refetch]);
+  }, [isSubmitting, conversationId, refetch, queryClient]);
 
-  const goal = data?.goal;
-  if (!hasConversation(conversationId) || goal == null || goal.status === 'cleared') {
+  const serverGoal = hasConversation(conversationId) ? data?.goal : undefined;
+  const shownByServer =
+    serverGoal?.status === 'active' && serverGoal.condition === pendingCondition;
+  const goal: TConversationGoal | null | undefined =
+    isSubmitting && pendingCondition != null && !shownByServer
+      ? {
+          conversationId,
+          condition: pendingCondition,
+          status: 'active',
+          startedAt: '',
+          relaunches: 0,
+          pendingRelaunch: null,
+          lastVerdict: null,
+        }
+      : serverGoal;
+  if (goal == null || goal.status === 'cleared') {
     return null;
   }
   const active = goal.status === 'active';

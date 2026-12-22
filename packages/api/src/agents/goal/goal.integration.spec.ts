@@ -147,6 +147,14 @@ function bench(options: {
       isCreatedByUser: true,
       text,
     });
+    /** request.js `onStart`: the turn has its conversation and message. */
+    await service.handleTurnStart({
+      appConfig: appConfig as never,
+      userId,
+      conversationId,
+      agentId,
+      userText: text,
+    });
     const responseMessageId = `reply-${sequence + 1}`;
     if (reply.waitsForApproval) {
       jobs.set(conversationId, { status: 'requires_action' });
@@ -392,6 +400,47 @@ describe('/goal behaviour bench', () => {
 
     expect(b.turnTexts).toEqual(['/goal all tests pass', 'background command finished']);
     expect(await b.goal()).toMatchObject({ status: 'met', pendingRelaunch: null });
+  });
+
+  it('records the goal as soon as its turn starts, then judges it when the turn ends', async () => {
+    const b = bench({
+      replies: [
+        { content: [toolCall('bash')], waitsForApproval: true },
+        { content: [toolCall('bash')] },
+      ],
+      verdicts: [verdict('not_yet', 'tests fail'), verdict('met', 'all green')],
+    });
+
+    await b.say('/goal all tests pass');
+
+    const started = await b.goal();
+    expect(started).toMatchObject({ condition: 'all tests pass', status: 'active', relaunches: 0 });
+    expect(b.evaluations).toHaveLength(0);
+
+    await b.approve();
+    expect(await b.goal()).toMatchObject({
+      status: 'active',
+      relaunches: 1,
+      startedAt: started?.startedAt,
+      lastVerdict: { verdict: 'not_yet', reason: 'tests fail' },
+    });
+    await expect(b.drain()).resolves.toBe('empty');
+    expect(await b.goal()).toMatchObject({ status: 'met' });
+  });
+
+  it('keeps a goal cleared during its first turn cleared when that turn ends', async () => {
+    const b = bench({
+      replies: [{ content: [toolCall('bash')], waitsForApproval: true }],
+      verdicts: [],
+    });
+    await b.say('/goal all tests pass');
+    await b.clear();
+
+    await b.approve();
+
+    expect(await b.goal()).toMatchObject({ status: 'cleared', pendingRelaunch: null });
+    expect(b.queue).toHaveLength(0);
+    expect(b.evaluations).toHaveLength(0);
   });
 
   it('stops when the relaunch budget is used up', async () => {

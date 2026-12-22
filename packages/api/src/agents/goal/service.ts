@@ -75,6 +75,15 @@ export interface ConversationGoalServiceDeps {
   now?: () => number;
 }
 
+/** What a turn knows when it starts: its conversation and the person's text. */
+export interface GoalTurnStart {
+  appConfig?: AppConfig;
+  userId: string;
+  conversationId: string;
+  agentId?: string;
+  userText: unknown;
+}
+
 export interface GoalTurnEnd {
   appConfig?: AppConfig;
   userId: string;
@@ -130,6 +139,7 @@ function definite(
 }
 
 export interface ConversationGoalService {
+  handleTurnStart(turn: GoalTurnStart): Promise<IConversationGoal | null>;
   handleTurnEnd(turn: GoalTurnEnd): Promise<IConversationGoal | null>;
   prepareContinue(
     envelope: AgentContinueTriggerEnvelope,
@@ -176,24 +186,64 @@ export function createConversationGoalService(
       { status: 'active', relaunches: goal.relaunches },
     );
 
+  function startGoal(turn: GoalTurnStart, config: ConversationGoalConfig, condition: string) {
+    return methods.startConversationGoal({
+      user: turn.userId,
+      conversationId: turn.conversationId,
+      agentId: turn.agentId,
+      condition,
+      startedAt: new Date(now()),
+      budget: {
+        maxRelaunches: config.maxRelaunches,
+        maxDurationMs: config.maxDurationMs,
+        maxTurnsWithoutTool: config.maxTurnsWithoutTool,
+      },
+    });
+  }
+
+  /** `/goal <condition>` is recorded as soon as its turn starts, so the chip and
+   * `/goal` show it during that first turn. Never throws: the turn's end starts
+   * the goal anyway. */
+  async function handleTurnStart(turn: GoalTurnStart): Promise<IConversationGoal | null> {
+    const config = goalConfig(turn.appConfig);
+    const command = parseGoalCommand(turn.userText);
+    if (config == null || command?.kind !== 'set') {
+      return null;
+    }
+    try {
+      return await startGoal(turn, config, command.condition);
+    } catch (error) {
+      logger.error('[goal] The goal could not be recorded at the start of its turn', error);
+      return null;
+    }
+  }
+
   async function readActiveGoal(
     turn: GoalTurnEnd,
     config: ConversationGoalConfig,
   ): Promise<IConversationGoal | null> {
     const command = parseGoalCommand(turn.userText);
     if (command?.kind === 'set') {
-      return methods.startConversationGoal({
-        user: turn.userId,
-        conversationId: turn.conversationId,
-        agentId: turn.agentId,
-        condition: command.condition,
-        startedAt: new Date(now()),
-        budget: {
-          maxRelaunches: config.maxRelaunches,
-          maxDurationMs: config.maxDurationMs,
-          maxTurnsWithoutTool: config.maxTurnsWithoutTool,
-        },
-      });
+      /** The same goal, recorded at the start of this turn and never judged since. */
+      const started = await methods.getConversationGoal(turn.userId, turn.conversationId);
+      if (
+        started?.status === 'active' &&
+        started.condition === command.condition &&
+        started.relaunches === 0 &&
+        started.lastVerdict == null
+      ) {
+        return started;
+      }
+      /** Cleared during this, its first turn: a new send of `/goal` starts it
+       * again at its own turn start, so this one stays cleared. */
+      if (
+        started?.status === 'cleared' &&
+        started.condition === command.condition &&
+        started.relaunches === 0
+      ) {
+        return null;
+      }
+      return startGoal(turn, config, command.condition);
     }
     if (command?.kind === 'clear') {
       await clearGoal(turn.userId, turn.conversationId);
@@ -491,5 +541,5 @@ export function createConversationGoalService(
     });
   }
 
-  return { handleTurnEnd, prepareContinue, getGoal, clearGoal };
+  return { handleTurnStart, handleTurnEnd, prepareContinue, getGoal, clearGoal };
 }

@@ -95,6 +95,47 @@ describe('GoalChip', () => {
     expect(screen.getByText(reason)).not.toHaveClass('truncate');
   });
 
+  it('shows the goal as soon as /goal <condition> is sent, then what the server says', async () => {
+    function Composer({ id, isSubmitting }: { id: string; isSubmitting: boolean }) {
+      const run = useGoalCommand(id);
+      return (
+        <>
+          <button
+            type="button"
+            aria-label="send goal"
+            onClick={() => run('/goal all tests pass')}
+          />
+          <button type="button" aria-label="send text" onClick={() => run('hello')} />
+          <GoalChip conversationId={id} isSubmitting={isSubmitting} />
+        </>
+      );
+    }
+    getGoal.mockResolvedValue({ goal: null });
+    const { rerender } = render(<Composer id="new" isSubmitting={false} />, {
+      wrapper: wrapper(),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'send goal' }));
+    rerender(<Composer id="new" isSubmitting={true} />);
+    expect(screen.getByText('all tests pass')).toBeInTheDocument();
+    expect(screen.getByText('com_ui_goal_active')).toBeInTheDocument();
+
+    /* The server created the conversation; its goal is not read back yet. */
+    rerender(<Composer id="convo-9" isSubmitting={true} />);
+    await waitFor(() => expect(getGoal).toHaveBeenCalledWith('convo-9'));
+    expect(screen.getByText('all tests pass')).toBeInTheDocument();
+
+    getGoal.mockResolvedValue({ goal: goal({ conversationId: 'convo-9', status: 'met' }) });
+    rerender(<Composer id="convo-9" isSubmitting={false} />);
+    expect(await screen.findByText('com_ui_goal_status_met')).toBeInTheDocument();
+
+    getGoal.mockResolvedValue({ goal: null });
+    fireEvent.click(screen.getByRole('button', { name: 'send text' }));
+    rerender(<Composer id="convo-10" isSubmitting={true} />);
+    await waitFor(() => expect(getGoal).toHaveBeenCalledWith('convo-10'));
+    expect(screen.queryByText('all tests pass')).not.toBeInTheDocument();
+  });
+
   it('shows how a finished goal ended, with its reason', async () => {
     getGoal.mockResolvedValue({
       goal: goal({
