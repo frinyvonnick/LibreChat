@@ -167,6 +167,7 @@ describe('run file SDK bridge', () => {
       expect(input?.graphTools?.map((tool) => tool.name)).toEqual([
         'list_run_files',
         'publish_artifact',
+        'read_run_file', // Fork (snotra) read-run-file.
       ]);
     }
     const signal = new AbortController().signal;
@@ -221,6 +222,7 @@ describe('run file SDK bridge', () => {
         expect(input?.graphTools?.map((entry) => entry.name)).toEqual([
           'list_run_files',
           'publish_artifact',
+          'read_run_file', // Fork (snotra) read-run-file.
         ]);
       }
     },
@@ -259,6 +261,7 @@ describe('run file SDK bridge', () => {
       expect(member.graphTools?.map((entry) => entry.name)).toEqual([
         'list_run_files',
         'publish_artifact',
+        'read_run_file', // Fork (snotra) read-run-file.
       ]);
     }
   });

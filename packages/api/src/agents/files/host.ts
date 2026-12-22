@@ -90,6 +90,7 @@ export function createRunFileHost<TContext extends RunFileToolContext>({
   publish,
   emit,
   audit,
+  readContent,
   provisioning,
 }: {
   req: ServerRequest;
@@ -106,6 +107,7 @@ export function createRunFileHost<TContext extends RunFileToolContext>({
   publish: RunFileSessionDeps['publish'];
   emit: RunFileSessionDeps['emit'];
   audit?: RunFileSessionDeps['audit'];
+  readContent?: RunFileSessionDeps['readContent'];
   provisioning: Pick<
     ProvisionCallbackDeps,
     | 'fileStorage'
@@ -182,6 +184,7 @@ export function createRunFileHost<TContext extends RunFileToolContext>({
     publish,
     emit,
     audit,
+    readContent,
     validateMessages,
     encodeMessages,
     prepareAgent: async ({ actor, files, revision, sessionKey, signal }) => {

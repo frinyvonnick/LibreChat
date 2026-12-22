@@ -21,7 +21,8 @@
 
 const http = require('http');
 const busboy = require('busboy');
-const { randomUUID } = require('crypto');
+const { randomUUID, createHash } = require('crypto');
+const XLSX = require('xlsx');
 const { keepIdleConnections } = require('./keepalive');
 
 const PORT = parseInt(process.env.E2E_CODE_API_PORT || '8790', 10);
@@ -227,6 +228,34 @@ function handleRunFileVersion(body, res, label, operation) {
   });
 }
 
+/**
+ * Fork (snotra) read-run-file: `E2E_RUN_FILE_WORKBOOK:<label>:<formula|literal|csv>` writes a spending file.
+ * B2:B13 hold twelve monthly amounts; B14 holds `=SUM(B2:B13)` with its cached value, or the
+ * number 1234.5 typed in. The CSV holds the same rows as text.
+ */
+function workbookFixture(label, kind) {
+  const rows = [
+    ['mois', 'montant'],
+    ...Array.from({ length: 12 }, (_, i) => [`m${i + 1}`, (i + 1) * 10]),
+  ];
+  if (kind === 'csv') {
+    return {
+      name: `depenses-${label}.csv`,
+      content: Buffer.from(`${rows.map((row) => row.join(',')).join('\n')}\n`),
+    };
+  }
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet.A14 = { t: 's', v: 'Total' };
+  sheet.B14 = kind === 'formula' ? { t: 'n', f: 'SUM(B2:B13)', v: 780 } : { t: 'n', v: 1234.5 };
+  sheet['!ref'] = 'A1:B14';
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Depenses');
+  return {
+    name: `depenses-${label}.xlsx`,
+    content: XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }),
+  };
+}
+
 async function handleExec(req, res) {
   const body = await readJson(req);
   execs.push({
@@ -242,6 +271,24 @@ async function handleExec(req, res) {
   );
   if (versionMarker) {
     handleRunFileVersion(body, res, versionMarker[1], versionMarker[2]);
+    return;
+  }
+  const workbookMarker = body.code?.match(
+    /E2E_RUN_FILE_WORKBOOK:([A-Za-z0-9-]+):(formula|literal|csv)/,
+  );
+  if (workbookMarker) {
+    const [, label, kind] = workbookMarker;
+    const sessionId = `e2e-run-file-read-${label}`;
+    const fileId = `e2e-workbook-${label}`;
+    const { name, content } = workbookFixture(label, kind);
+    generated.set(`${sessionId}/${fileId}`, { name, content });
+    sessions.set(sessionId, [{ fileId, filename: name }]);
+    sendJson(res, 200, {
+      session_id: sessionId,
+      stdout: `Created ${name}\n`,
+      stderr: '',
+      files: [{ id: fileId, name }],
+    });
     return;
   }
   const runFileLabel = body.code?.match(/E2E_RUN_FILE_ARTIFACT:([A-Za-z0-9-]+)/)?.[1];
@@ -282,6 +329,16 @@ const server = http.createServer((req, res) => {
 
     if (pathname === '/__debug/uploads' && req.method === 'GET') {
       sendJson(res, 200, { uploads, execs, failedUploadAttempts });
+      return;
+    }
+
+    /** Fork (snotra) read-run-file: the SHA-256 of a generated file, to prove a later read changed nothing. */
+    if (pathname === '/__debug/generated' && req.method === 'GET') {
+      const name = url.searchParams.get('name');
+      const file = [...generated.values()].find((candidate) => candidate.name === name);
+      sendJson(res, file ? 200 : 404, {
+        sha256: file ? createHash('sha256').update(file.content).digest('hex') : null,
+      });
       return;
     }
 

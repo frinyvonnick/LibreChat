@@ -1,11 +1,16 @@
 import { read, utils, SSF } from 'xlsx';
 import { readFile, stat } from 'node:fs/promises';
 import { workbookToText, SPREADSHEET_LIMITS, SpreadsheetLimitError } from './workbook';
+import { workbookCellsText, WorkbookRequestError } from './workbook-cells';
 import { assertSafeZipSize, ZipBombError } from './zipSafety';
 
-export type SpreadsheetReply = { ok: true; text: string } | { ok: false; limited: boolean };
+/** Fork (snotra) read-run-file: `message` names a refused cell request (sheet, range). */
+export type SpreadsheetReply =
+  | { ok: true; text: string }
+  | { ok: false; limited: boolean; message?: string };
 
-async function run(filePath: string): Promise<void> {
+/** Fork (snotra) read-run-file: a second argument, a JSON cell request, asks for cells. */
+async function run(filePath: string, cellRequest?: string): Promise<void> {
   let reply: SpreadsheetReply;
   try {
     if ((await stat(filePath)).size > SPREADSHEET_LIMITS.inputBytes) {
@@ -44,14 +49,21 @@ async function run(filePath: string): Promise<void> {
       cellHTML: false,
       dense: false,
     });
-    reply = { ok: true, text: workbookToText(workbook, utils, SSF.format) };
+    reply = {
+      ok: true,
+      text:
+        cellRequest == null
+          ? workbookToText(workbook, utils, SSF.format)
+          : workbookCellsText(workbook, utils, cellRequest),
+    };
   } catch (error) {
     reply = {
       ok: false,
       limited: error instanceof SpreadsheetLimitError || error instanceof ZipBombError,
+      ...(error instanceof WorkbookRequestError ? { message: error.message } : {}),
     };
   }
   process.send?.(reply, () => process.disconnect());
 }
 
-void run(process.argv[2]);
+void run(process.argv[2], process.argv[3]);

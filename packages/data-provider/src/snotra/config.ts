@@ -9,8 +9,63 @@ import { snotraShutdownSchema } from './shutdown';
  * key to this object. Strict, so a misspelled key fails at load instead of being dropped.
  * Read on the server from `appConfig.config.snotra`; librechat.yaml alone sets it.
  */
+/** Feature read-run-file: bytes `read_run_file` reads from storage at most, 15 MiB. */
+export const RUN_FILE_READ_DEFAULT_MAX_BYTES = 15_728_640;
+/** Feature read-run-file: non-empty spreadsheet cells returned at most. */
+export const RUN_FILE_READ_DEFAULT_MAX_CELLS = 500;
+/** Feature read-run-file: text lines returned at most. */
+export const RUN_FILE_READ_DEFAULT_MAX_LINES = 400;
+/** Feature read-run-file: characters of the whole answer at most, its envelope included. */
+export const RUN_FILE_READ_DEFAULT_MAX_OUTPUT_CHARS = 60_000;
+/** The highest `maxBytes` an install may set, 100 MiB. */
+const RUN_FILE_READ_MAX_BYTES_CEILING = 104_857_600;
+/** The highest `maxCells` and `maxLines` an install may set. */
+const RUN_FILE_READ_ITEMS_CEILING = 10_000;
+/** The answer envelope alone takes a few hundred characters: below this, nothing fits. */
+const RUN_FILE_READ_MIN_OUTPUT_CHARS = 1_000;
+/** The highest `maxOutputChars` an install may set. */
+const RUN_FILE_READ_MAX_OUTPUT_CHARS_CEILING = 1_000_000;
+
+/** `snotra.runFiles.readLimits`: the caps of `read_run_file`, each with its named default. */
+export const runFileReadLimitsSchema = z
+  .object({
+    maxBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(RUN_FILE_READ_MAX_BYTES_CEILING)
+      .default(RUN_FILE_READ_DEFAULT_MAX_BYTES),
+    maxCells: z
+      .number()
+      .int()
+      .min(1)
+      .max(RUN_FILE_READ_ITEMS_CEILING)
+      .default(RUN_FILE_READ_DEFAULT_MAX_CELLS),
+    maxLines: z
+      .number()
+      .int()
+      .min(1)
+      .max(RUN_FILE_READ_ITEMS_CEILING)
+      .default(RUN_FILE_READ_DEFAULT_MAX_LINES),
+    maxOutputChars: z
+      .number()
+      .int()
+      .min(RUN_FILE_READ_MIN_OUTPUT_CHARS)
+      .max(RUN_FILE_READ_MAX_OUTPUT_CHARS_CEILING)
+      .default(RUN_FILE_READ_DEFAULT_MAX_OUTPUT_CHARS),
+  })
+  .strict();
+
+export type TRunFileReadLimits = z.infer<typeof runFileReadLimitsSchema>;
+
+/** `snotra.runFiles`: the files agents share during a run. */
+export const snotraRunFilesSchema = z
+  .object({ readLimits: runFileReadLimitsSchema.optional() })
+  .strict();
+
 export const snotraConfigSchema = z
   .object({
+    runFiles: snotraRunFilesSchema.optional(),
     shutdown: snotraShutdownSchema.optional(),
   })
   .strict();

@@ -10,6 +10,7 @@ import type { ToolEndCallback } from '~/agents/handlers';
 import { createRunArtifactSnapshotAdapter } from '~/files/code/snapshot';
 import { createRunArtifactPublisher } from '~/files/code/publication';
 import { createRunFileSnapshotStore } from './snapshots';
+import { createRunFileContentReader } from './read-tool';
 import { createRunFileMessageEncoder } from './encode';
 import { createRunFileHost } from './host';
 
@@ -156,6 +157,8 @@ export function createChatRunFileBindings<TContext extends RunFileToolContext>({
       signal?.throwIfAborted();
       return file;
     },
+    // Fork (snotra) read-run-file.
+    readContent: createRunFileContentReader({ req, getStrategyFunctions }),
     emit: async (file) => {
       if (!emitted.has(file.file_id)) {
         artifactPromises.push(Promise.resolve(file));

@@ -7,13 +7,17 @@ import type { ChildProcess } from 'node:child_process';
 import type { SpreadsheetReply } from './spreadsheet-worker';
 import { SPREADSHEET_LIMITS, SpreadsheetLimitError } from './workbook';
 import { SpreadsheetBusyError } from '../upload/errors';
+import { WorkbookRequestError } from './workbook-cells';
 
 /** No queue or in-process fallback: read() shares neither the API heap nor its event loop. */
-export function createSpreadsheetParser(
-  workerPath: string,
-): (filePath: string, configured?: Partial<SpreadsheetParsing>) => Promise<string> {
+export function createSpreadsheetParser(workerPath: string): (
+  filePath: string,
+  configured?: Partial<SpreadsheetParsing>,
+  /** Fork (snotra) read-run-file: a cell request for the worker. */
+  workerArgs?: string[],
+) => Promise<string> {
   let active = 0;
-  return async (filePath, configured): Promise<string> => {
+  return async (filePath, configured, workerArgs): Promise<string> => {
     const parsed = spreadsheetParsingSchema.safeParse(configured ?? {});
     if (!parsed.success) throw new Error('Spreadsheet processing configuration is invalid.');
     const limits = parsed.data;
@@ -25,7 +29,7 @@ export function createSpreadsheetParser(
       const deadline = performance.now() + limits.timeoutMs;
       let worker: ChildProcess;
       try {
-        worker = fork(workerPath, [filePath], {
+        worker = fork(workerPath, [filePath, ...(workerArgs ?? [])], {
           // Worker-thread resourceLimits are overridden by the parent's V8 flags.
           execArgv: [
             `--max-old-space-size=${SPREADSHEET_LIMITS.heapMb}`,
@@ -66,6 +70,9 @@ export function createSpreadsheetParser(
         worker.once('message', (reply: SpreadsheetReply) => {
           if (performance.now() >= deadline) {
             void finish(new SpreadsheetLimitError());
+          } else if (!reply.ok && reply.message != null) {
+            // Fork (snotra) read-run-file: a refused cell request, by name.
+            void finish(new WorkbookRequestError(reply.message));
           } else if (!reply.ok) {
             void finish(
               reply.limited

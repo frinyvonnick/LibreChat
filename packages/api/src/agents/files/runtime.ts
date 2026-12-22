@@ -3,6 +3,7 @@ import * as agentsSdk from '@librechat/agents';
 import { tool } from '@librechat/agents/langchain/tools';
 import type { GenericTool, LCTool, SubagentExecutionContext } from '@librechat/agents';
 import type { RunFileSession } from './session';
+import { createReadRunFileTool } from './read-tool';
 
 export const LIST_RUN_FILES_TOOL = 'list_run_files';
 export const PUBLISH_ARTIFACT_TOOL = 'publish_artifact';
@@ -83,5 +84,6 @@ export function createRunFileTools(
         .strict(),
     },
   );
-  return [list, publish];
+  // Fork (snotra) read-run-file.
+  return [list, publish, createReadRunFileTool(session, agentId, runSignal)];
 }

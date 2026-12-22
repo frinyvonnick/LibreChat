@@ -88,7 +88,7 @@ export interface RunFileStore<TArtifact extends RunArtifact> {
 }
 
 export interface RunFileAudit {
-  action: 'inherit' | 'publish' | 'expire' | 'cleanup_failed';
+  action: 'inherit' | 'publish' | 'expire' | 'cleanup_failed' | 'read'; // Fork (snotra): read.
   scope: RunFileScope;
   executionId: string;
   agentId?: string;

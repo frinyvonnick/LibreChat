@@ -13,6 +13,7 @@ import type {
   RunFileReadMode,
 } from './manifest';
 import type { RunArtifactDescriptor } from '~/files/code/publication';
+import type { RunFileReadRequest, RunFileReadResult } from './read';
 import type { RunFileSnapshotStore } from './snapshots';
 import type { RunFileMessageEncoder } from './encode';
 import { createRunFileManifest, describeRunFiles } from './manifest';
@@ -90,7 +91,16 @@ export interface RunFileSessionDeps {
   emit: (
     file: TFile & { messageId: string; toolCallId?: string; agentId: string },
   ) => Promise<void>;
+  /** Fork (snotra) read-run-file: reads an authorized file, writing nothing. */
+  readContent?: (
+    file: TFile,
+    request: RunFileReadRequest,
+    signal: AbortSignal,
+  ) => Promise<RunFileReadResult>;
 }
+
+/** Fork (snotra) read-run-file: one answer for an unknown file and a foreign one. */
+export const RUN_FILE_NOT_FOUND = 'File not found.';
 
 export interface CapturedRunArtifact {
   session_id?: string;
@@ -160,6 +170,16 @@ export interface RunFileSession {
     signal: AbortSignal,
     mode?: RunFileReadMode,
   ) => Promise<void>;
+  /**
+   * Fork (snotra) read-run-file: a file this execution may read (input or publication).
+   * Optional, so upstream's session fixtures need not know it.
+   */
+  read?: (
+    agentId: string,
+    context: SubagentExecutionContext | undefined,
+    request: RunFileReadRequest,
+    signal: AbortSignal,
+  ) => Promise<RunFileReadResult>;
   actorFor: (agentId: string, context?: SubagentExecutionContext) => RunFileActor;
   close: () => Promise<void>;
   isActive: () => boolean;
@@ -557,6 +577,29 @@ export function createRunFileSession(deps: RunFileSessionDeps): RunFileSession {
     });
   }
 
+  async function read(
+    agentId: string,
+    context: SubagentExecutionContext | undefined,
+    request: RunFileReadRequest,
+    signal: AbortSignal,
+  ): Promise<RunFileReadResult> {
+    const actor = actorFor(agentId, context);
+    const readSignal = AbortSignal.any([lifetime.signal, signal]);
+    const file = (await manifest!.getFiles(actor, readSignal)).find(
+      (candidate) => candidate.file_id === request.file_id,
+    );
+    if (file == null) throw new Error(RUN_FILE_NOT_FOUND);
+    if (deps.readContent == null) throw new Error('Reading run files is not available here.');
+    deps.audit?.({
+      action: 'read',
+      scope: scope!,
+      executionId: actor.executionId,
+      agentId,
+      fileIds: [file.file_id],
+    });
+    return deps.readContent(file, request, readSignal);
+  }
+
   function endRun(): void {
     void close();
   }
@@ -591,6 +634,7 @@ export function createRunFileSession(deps: RunFileSessionDeps): RunFileSession {
     withCodeExecution,
     publish,
     prepareTools,
+    read,
     actorFor,
     close,
     isActive: () => manifest != null,

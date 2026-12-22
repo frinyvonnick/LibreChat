@@ -18,10 +18,17 @@ const { AIMessageChunk } = require('@langchain/core/messages');
 const { tryBindReplay } = require('./model-replay');
 const { runFileDeliveryResponses } = require('./run-files-model');
 const { createRunFileLifecycleResponses } = require('./run-files-lifecycle-model');
+const { createRunFileReadResponses } = require('./run-file-read-model');
 const subagentHistory = require('../fixtures/subagent-history.cjs');
 const { calculatorInput } = require('../fixtures/calculator.cjs');
 
 const runFileLifecycle = createRunFileLifecycleResponses({
+  findLastToolMessage,
+  getContentText,
+  messageType,
+});
+/** Fork (snotra) read-run-file: the `read_run_file` scenario. */
+const runFileRead = createRunFileReadResponses({
   findLastToolMessage,
   getContentText,
   messageType,
@@ -4432,6 +4439,9 @@ function resolveResponses({ graph, messages, text, toolNames, conversationId }) 
   const lifecycle = runFileLifecycle.responsesForText(text);
   if (lifecycle) return lifecycle;
 
+  const runFileReading = runFileRead.responsesForText(text);
+  if (runFileReading) return runFileReading;
+
   const runFileDelivery = runFileDeliveryResponses(text);
   if (runFileDelivery) return runFileDelivery;
 
@@ -4927,10 +4937,13 @@ module.exports = function fakeModelHook(run, context) {
     toolCalls,
     thrownError,
     overrideSubagentModel:
-      overrideSubagentModel || runFileLifecycle.isFixtureAgents(context?.agents),
+      overrideSubagentModel ||
+      runFileLifecycle.isFixtureAgents(context?.agents) ||
+      runFileRead.isFixtureAgents(context?.agents),
     disableHumanInTheLoop,
     resolveInvocation: async (streamMessages, streamOptions, runManager) =>
       runFileLifecycle.resolveInvocation(streamMessages) ??
+      runFileRead.resolveInvocation(streamMessages) ??
       deferredHitlInvocationResponse({
         graph,
         messages: streamMessages,
