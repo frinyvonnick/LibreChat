@@ -348,14 +348,29 @@ describe('createMCPOAuthDeferral', () => {
       expect(pendingOAuthStarts.has('sheets')).toBe(false);
     });
 
-    it('queues no turn-start prompt for a cached catalog', async () => {
-      const { tracker, pendingOAuthServers } = createUndeferred();
+    it('withdraws a sign-in found pending for a cached catalog', async () => {
+      const { tracker, pendingOAuthServers, pendingOAuthStarts } = createUndeferred();
       pendingOAuthServers.delete('sheets');
-      const prompt = jest.fn().mockResolvedValue(true);
+      pendingOAuthStarts.delete('sheets');
+      const prompt = jest.fn(async () => {
+        pendingOAuthServers.add('sheets');
+        pendingOAuthStarts.set('sheets', { authURL: 'x' });
+        return true;
+      });
 
       await tracker.promptUnlessDeferred('sheets', onUseConfig, ownCatalog, prompt);
-      expect(prompt).not.toHaveBeenCalled();
+      expect(pendingOAuthServers.has('sheets')).toBe(false);
+      expect(pendingOAuthStarts.has('sheets')).toBe(false);
       expect(tracker.hasSignInDecision('sheets')).toBe(true);
+    });
+
+    it('leaves the server of a signed-in user undecided, so its cached list can refresh', async () => {
+      const { tracker, pendingOAuthServers } = createUndeferred();
+      pendingOAuthServers.delete('sheets');
+      const prompt = jest.fn().mockResolvedValue(false);
+
+      await tracker.promptUnlessDeferred('sheets', onUseConfig, ownCatalog, prompt);
+      expect(tracker.hasSignInDecision('sheets')).toBe(false);
     });
 
     it('keeps both for a server that keeps the default prompt', async () => {

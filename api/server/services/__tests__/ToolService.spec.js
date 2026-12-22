@@ -2294,7 +2294,7 @@ describe('ToolService - Action Capability Gating', () => {
       });
     });
 
-    describe('Snotra: the canvas-drop agent of a user who never signed in', () => {
+    describe('Snotra: the canvas-drop agent', () => {
       const serverName = 'canvas-drop';
       const toolKey = (tool) => `${tool}${Constants.mcp_delimiter}${serverName}`;
       const readTools = [
@@ -2320,6 +2320,54 @@ describe('ToolService - Action Capability Gating', () => {
             .map((tool) => [toolKey(tool), { defer_loading: true }]),
         ),
       };
+
+      it('refreshes a stale cached list for a user already signed in', async () => {
+        const entry = (tool) => ({
+          type: 'function',
+          function: { name: toolKey(tool), description: tool, parameters: {} },
+        });
+        /** Cached before `verify_canvas` joined the server. */
+        const cached = { [toolKey('list_canvases')]: entry('list_canvases') };
+        const current = { ...cached, [toolKey('verify_canvas')]: entry('verify_canvas') };
+        const selected = [toolKey('list_canvases'), toolKey('verify_canvas')];
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+        mockResolveConfigServers.mockResolvedValue({
+          [serverName]: {
+            type: 'streamable-http',
+            url: 'https://yvonnickfrin.page/mcp',
+            requiresOAuth: true,
+            oauthPrompt: 'on_use',
+          },
+        });
+        mockGetMCPServerTools.mockResolvedValue(cached);
+        /** No sign-in waiting: the user is signed in. */
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementation(async ({ userId, tools }, deps) => {
+          let found = await deps.getOrFetchMCPServerTools(userId, serverName);
+          if (tools.some((tool) => !found?.[tool])) {
+            found = (await deps.refreshMCPServerTools(userId, serverName)) ?? found;
+          }
+          const names = tools.filter((tool) => found?.[tool]);
+          return {
+            toolDefinitions: names.map((name) => ({ name })),
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: names.length },
+          };
+        });
+        reinitMCPServer.mockResolvedValue({ success: true, availableTools: current });
+
+        const result = await loadAgentTools({
+          req: createMockReq(capabilities),
+          res: { writableEnded: false, on: jest.fn() },
+          agent: { id: 'agent_snotra', tools: selected },
+          definitionsOnly: true,
+        });
+
+        expect(reinitMCPServer).toHaveBeenCalledWith(expect.objectContaining({ forceNew: true }));
+        expect(result.toolDefinitions.map(({ name }) => name)).toEqual(selected);
+        expect(result.mcpSignIns).toEqual([]);
+      });
 
       it('starts the turn at once and offers the tool that asks for the sign-in', async () => {
         mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));

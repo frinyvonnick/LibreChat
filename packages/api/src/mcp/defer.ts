@@ -244,15 +244,20 @@ export function createMCPOAuthDeferral({
   };
   return {
     promptUnlessDeferred: async (serverName, serverConfig, catalog, prompt) => {
-      /**
-       * Snotra: an `on_use` server is not asked for at turn start either when its cached tools
-       * do not qualify; a call to one of them asks for the sign-in, as any MCP call does.
-       */
-      if (qualifies(serverName, serverConfig, catalog) || signsInOnCall(serverConfig)) {
+      if (qualifies(serverName, serverConfig, catalog)) {
         deferred.add(serverName);
         return;
       }
       await prompt();
+      /**
+       * Snotra: a sign-in found pending for an `on_use` server is not asked for at turn start
+       * either when its cached tools do not qualify; a call to one of them asks for it, as any
+       * MCP call does. With none pending the user is signed in: the server stays undecided, so
+       * a stale cached list can still be refreshed.
+       */
+      if (signsInOnCall(serverConfig) && pendingOAuthServers.has(serverName)) {
+        withdrawPrompt(serverName);
+      }
     },
     deferSignIn,
     resolveReconnectTools: (serverName, serverConfig, availableTools) => {
