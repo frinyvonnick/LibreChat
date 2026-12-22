@@ -138,6 +138,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `8511ff36b` test(snotra): build the /goal relaunch of the client test with its rules
 - `150a40c13` ci(snotra): write the LibreChat tag into Snotra's brand/Dockerfile
 - `989532a8b` feat(snotra): let a rolling update finish running answers
+- `d68cc96a2` fix(snotra): keep /goal turns away from the memory agent
 
 ## 3. QA
 
@@ -1115,6 +1116,14 @@ Commit : `4aebef4ab` — Test : [`packages/api/src/agents/goal/evaluator.spec.ts
 - Alors l'objectif passe à « arrêté », la relance en file tombe sans ouvrir de tour, et `/goal clear` ne part pas au modèle ; un message dit « Objectif retiré : <condition> », ou comment poser un objectif s'il n'y en a pas
 
 Commit : `d848b57fd`, `3f08bdad5`, `c1cab4efd`, `2d25f7e22` — Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« says the goal is stopped on /goal clear, or how to set one when there is none ») ; [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« drops the queued relaunch once the person clears the goal ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« clears the goal on /goal clear ») ; [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows the active goal, its relaunches and its last verdict, with a Stop button » ; « handles /goal and /goal clear without sending them, and lets a condition through »)
+
+#### Scénario : un objectif n'est pas un souvenir
+
+- Étant donné la mémoire automatique en marche, des souvenirs déjà enregistrés et `endpoints.agents.goal` dans le yaml
+- Quand la personne pose `/goal <condition>`, puis que l'objectif est relancé
+- Alors l'agent de mémoire ne tourne ni sur le tour qui pose l'objectif ni sur une relance : aucun souvenir n'est écrit, réécrit ou supprimé pendant ces tours, et le panneau des mémoires ne cite pas la condition. Un message ordinaire, ou `/goal` sans le bloc du yaml, passe toujours par l'agent de mémoire
+
+Commit : `d68cc96a2` — Test : [`api/server/controllers/agents/__tests__/client.goalMemory.spec.js`](api/server/controllers/agents/__tests__/client.goalMemory.spec.js) (« does not run the memory agent on the turn that sets a goal » ; « does not run the memory agent on a goal relaunch » ; « runs the memory agent on an ordinary message » ; « runs the memory agent on /goal text when the deployment has no goal block »)
 
 #### Scénario : `/goal` seul lit l'objectif sans ouvrir de tour
 
