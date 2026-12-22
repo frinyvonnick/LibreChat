@@ -143,6 +143,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `f364bd712` 🗝️ feat: Let the Model Ask for an MCP Server's Sign-In (#20298)
 - `be682a914` test(snotra): start the canvas-drop agent's turn without a sign-in catalog
 - `83c277458` fix(snotra): never ask for an on_use server's sign-in at turn start
+- `8495895d3` test(snotra): expect the next-message reply of the sign-in tool in E2E
 
 ## 3. QA
 
@@ -1363,7 +1364,7 @@ Commit : `f364bd712`, `be682a914` — Test : [`api/server/services/__tests__/Too
 - Quand elle demande « Liste mes pages canvas-drop »
 - Alors l'agent appelle l'outil de connexion, le bouton de connexion s'affiche sous cet appel, et une fois connectée l'agent répond que les outils de canvas-drop viennent avec le message suivant
 
-Commit : `f364bd712` — Test : [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« shows the prompt with the call that asked and closes it once the user is back » ; « leaves the server's tools to the user's next message once they signed in ») ; [`packages/api/src/mcp/signin.spec.ts`](packages/api/src/mcp/signin.spec.ts) (« points to the next message where the running agent cannot take tools »)
+Commit : `f364bd712`, `8495895d3` — Test : [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« shows the prompt with the call that asked and closes it once the user is back » ; « leaves the server's tools to the user's next message once they signed in ») ; [`packages/api/src/mcp/signin.spec.ts`](packages/api/src/mcp/signin.spec.ts) (« points to the next message where the running agent cannot take tools ») ; [`e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts`](e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts) (« the model signs the user in and is told the server's tools come with the next message », non joué ici)
 
 #### Scénario : la personne refuse ou ne revient pas
 
