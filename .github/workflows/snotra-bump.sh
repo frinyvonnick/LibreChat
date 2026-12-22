@@ -60,8 +60,9 @@ load_target() {
   require SNOTRA_TARGET
   case "$SNOTRA_TARGET" in
     librechat)
-      target_file=librechat/docker-compose.yml
-      line_pattern='^([[:space:]]*LIBRECHAT_IMAGE_TAG:[[:space:]]*)([^[:space:]]+)([[:space:]]*)$'
+      # LibreChat is a Coolify application built from brand/Dockerfile (rolling updates).
+      target_file=librechat/brand/Dockerfile
+      line_pattern='^(ARG[[:space:]]+LIBRECHAT_IMAGE_TAG=)([^[:space:]]+)([[:space:]]*)$'
       tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+-snotra-([0-9a-f]{12})$'
       guarding_tests=(
         librechat/librechat-base-image.test.mjs

@@ -143,7 +143,7 @@ jobs:
           docker buildx imagetools inspect "${GHCR_IMAGE}:${IMAGE_TAG}"
 
   # Puts the image just built and inspected into production: writes its tag into
-  # LIBRECHAT_IMAGE_TAG of Snotra's librechat/docker-compose.yml on main, which Coolify
+  # ARG LIBRECHAT_IMAGE_TAG of Snotra's librechat/brand/Dockerfile on main, which Coolify
   # redeploys, then waits until production serves this commit; red if it never does.
   # A pushed commit that needs a hand-made Snotra change carries the line
   # `Snotra-Deploy: manual`, and this job leaves Snotra alone. The steps live in

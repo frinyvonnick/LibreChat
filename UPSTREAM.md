@@ -206,7 +206,7 @@ Commit : `e6043aef5`, `34c32c16b` — Test : [`.github/workflows/tests/refuse-ex
 
 - Étant donné une image construite et inspectée par le workflow
 - Quand le job « Bump Snotra » tourne
-- Alors `main` du dépôt Snotra reçoit un commit du robot qui ne change que `LIBRECHAT_IMAGE_TAG` de `librechat/docker-compose.yml`, après les tests de Snotra qui gardent cette ligne, et le job attend que `/api/config` de la production serve ce commit, branche `snotra` ; sinon il est rouge
+- Alors `main` du dépôt Snotra reçoit un commit du robot qui ne change que la ligne `ARG LIBRECHAT_IMAGE_TAG=` de `librechat/brand/Dockerfile` (LibreChat est une application Coolify construite depuis ce Dockerfile), après les tests de Snotra qui gardent cette ligne, et le job attend que `/api/config` de la production serve ce commit, branche `snotra` ; sinon il est rouge
 
 Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« LibreChat: one line, one commit on main » ; « LibreChat: waits until the new commit is served » ; « LibreChat: another branch is not the build » ; « LibreChat: still the old commit at the deadline fails » ; « an unreadable answer is never success, nor echoed ») ; poussée vers Snotra et redéploiement : aucun test (seule preuve : l'exécution sur GitHub)
 

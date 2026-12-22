@@ -30,10 +30,11 @@ chmod +x "$work_dir/bin/gh" "$work_dir/bin/curl"
 # A fresh bare "Snotra" whose main names the old images; prints its path.
 make_snotra() {
   local seed="$work_dir/seed" bare="$work_dir/snotra-$RANDOM$RANDOM.git" test_file
-  rm -rf "$seed" && mkdir -p "$seed/librechat" "$seed/canvas-drop" "$seed/scripts"
-  printf '%s\n' 'services:' '  librechat:' '    build:' '      args:' \
-    '        LIBRECHAT_VERSION: v0.8.9' "        LIBRECHAT_IMAGE_TAG: v0.8.9-snotra-$old_commit" \
-    > "$seed/librechat/docker-compose.yml"
+  rm -rf "$seed" && mkdir -p "$seed/librechat/brand" "$seed/canvas-drop" "$seed/scripts"
+  # Snotra builds LibreChat from brand/Dockerfile (Coolify application, build pack Dockerfile).
+  printf '%s\n' '# ARG LIBRECHAT_IMAGE_TAG=v0.8.9-snotra-000000000000 in a comment' 'ARG LIBRECHAT_VERSION=v0.8.9' \
+    "ARG LIBRECHAT_IMAGE_TAG=v0.8.9-snotra-$old_commit" 'FROM ghcr.io/frinyvonnick/librechat-api:${LIBRECHAT_IMAGE_TAG}' \
+    > "$seed/librechat/brand/Dockerfile"
   printf '%s\n' '# FROM ghcr.io/frinyvonnick/canvas-drop:snotra-000000000000 in a comment' \
     "FROM ghcr.io/frinyvonnick/canvas-drop:snotra-$old_commit" 'HEALTHCHECK NONE' \
     > "$seed/canvas-drop/Dockerfile"
@@ -105,13 +106,13 @@ play_bump() {
 check_bump_commit() {
   local bare=$1 target=$2 file tag
   tag=$(image_tag_of "$target")
-  [[ $target == librechat ]] && file=librechat/docker-compose.yml || file=canvas-drop/Dockerfile
+  [[ $target == librechat ]] && file=librechat/brand/Dockerfile || file=canvas-drop/Dockerfile
   [[ "$(git -C "$bare" log -1 --format=%ae main)" == snotra-image-bump@users.noreply.github.com ]] &&
     [[ "$(git -C "$bare" log -1 --format=%s main)" == "chore($target): servir l'image du fork $tag" ]] &&
     [[ "$(git -C "$bare" diff --numstat main~1 main)" == "1"$'\t'"1"$'\t'"$file" ]] &&
     # Snotra's commit-msg hook refuses a line over 100 characters.
     ! git -C "$bare" log -1 --format=%B main | grep -q '.\{101\}' &&
-    git -C "$bare" show main:"$file" | grep -qx "\(        LIBRECHAT_IMAGE_TAG: \|FROM ghcr.io/frinyvonnick/canvas-drop:\)$tag"
+    git -C "$bare" show main:"$file" | grep -qx "\(ARG LIBRECHAT_IMAGE_TAG=\|FROM ghcr.io/frinyvonnick/canvas-drop:\)$tag"
 }
 
 # play_skip <name> <messages> <expected output>
