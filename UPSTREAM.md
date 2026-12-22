@@ -116,6 +116,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `d848b57fd` feat(snotra): keep an agent working toward a /goal across turns
 - `3f08bdad5` feat(snotra): show the active /goal above the composer, with its relaunches
 - `c1cab4efd` test(snotra): bench /goal against real Mongo and the trigger host
+- `4aebef4ab` feat(snotra): let the /goal evaluator send its own request fields
 
 ## 3. QA
 
@@ -1015,6 +1016,14 @@ Commit : `d848b57fd` — Test : [`packages/api/src/agents/goal/service.spec.ts`]
 - Alors un seul appel `chat/completions` part vers cet endpoint, avec ses en-têtes et `addParams`, la condition et la fin de la transcription (raisonnement exclu, outils tronqués)
 
 Commit : `d848b57fd` — Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« posts one chat completion to the configured endpoint and returns its text » ; « keeps the end of the conversation within the cap, tools included » ; « gives the model the condition and the transcript in a fresh context »)
+
+#### Scénario : l'évaluateur envoie ses propres champs de requête
+
+- Étant donné `endpoints.agents.goal.evaluator.addParams`, par exemple le champ qui coupe le raisonnement du modèle
+- Quand un tour finit
+- Alors l'appel de l'évaluateur porte ces champs, par-dessus les `addParams` de l'endpoint, sans changer `model`, `max_tokens`, `temperature`, `stream` ni `messages` ; les conversations de l'endpoint ne les reçoivent pas
+
+Commit : `4aebef4ab` — Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« sends the evaluator own addParams over those of the endpoint, never over its fixed fields ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« keeps the request fields written for the evaluator alone »)
 
 #### Scénario : `/goal clear` et le bouton Arrêter
 
