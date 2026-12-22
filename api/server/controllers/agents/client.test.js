@@ -8653,11 +8653,11 @@ describe('AgentClient - titleConvo', () => {
       expect(processedMessage.content).not.toContain('Response 1');
     });
 
-    it('should cap memory input tokens and preserve recent content', async () => {
+    it('should cut memory input at a message boundary and restore the header after the cut', async () => {
       const { HumanMessage, AIMessage } = require('@librechat/agents/langchain/messages');
-      mockReq.config.memory.maxInputTokens = 12;
+      mockReq.config.memory.maxInputTokens = 60;
       const messages = [
-        new HumanMessage(`OLDER_CONTENT ${'a'.repeat(600)}`),
+        new HumanMessage(`OLDER_CONTENT ${'mot '.repeat(300)}`),
         new AIMessage('Intermediate response'),
         new HumanMessage('Please remember LATEST_MEMORY_MARKER'),
       ];
@@ -8665,11 +8665,91 @@ describe('AgentClient - titleConvo', () => {
       await client.runMemory(messages);
 
       expect(mockProcessMemory).toHaveBeenCalledTimes(1);
-      const processedMessage = mockProcessMemory.mock.calls[0][0][0];
+      const { content } = mockProcessMemory.mock.calls[0][0][0];
+      expect(content).not.toContain('OLDER_CONTENT');
+      expect(content).toBe(
+        '# Current Chat:\n\n[Earlier chat content omitted due to memory input limit]\n\n' +
+          'AI: Intermediate response\nHuman: Please remember LATEST_MEMORY_MARKER',
+      );
+      const { countTokens } = require('@librechat/api');
+      expect(await countTokens(content)).toBeLessThanOrEqual(60);
+    });
 
-      expect(processedMessage.content).toContain('LATEST_MEMORY_MARKER');
-      expect(processedMessage.content).not.toContain('OLDER_CONTENT');
-      expect(Math.ceil(processedMessage.content.length / 4)).toBeLessThanOrEqual(12);
+    it('should keep the author and the end of a last message that alone exceeds the cap', async () => {
+      const { HumanMessage, AIMessage } = require('@librechat/agents/langchain/messages');
+      mockReq.config.memory.maxInputTokens = 80;
+      const messages = [
+        new AIMessage('Earlier answer'),
+        new HumanMessage(`PASTED_START ${'texte '.repeat(400)} ma fille a 7 ans LAST_WORDS`),
+      ];
+
+      await client.runMemory(messages);
+
+      const { content } = mockProcessMemory.mock.calls[0][0][0];
+      expect(
+        content.startsWith(
+          '# Current Chat:\n\n[Earlier chat content omitted due to memory input limit]\n\nHuman: ',
+        ),
+      ).toBe(true);
+      expect(content).not.toContain('Earlier answer');
+      expect(content).not.toContain('PASTED_START');
+      expect(content.endsWith('ma fille a 7 ans LAST_WORDS')).toBe(true);
+      const { countTokens } = require('@librechat/api');
+      expect(await countTokens(content)).toBeLessThanOrEqual(80);
+    });
+
+    it('should shorten each tool result and tool call to maxToolResultChars (2000 by default)', async () => {
+      const {
+        HumanMessage,
+        AIMessage,
+        ToolMessage,
+      } = require('@librechat/agents/langchain/messages');
+      mockReq.config.memory.messageWindowSize = 5;
+      const pageText = `TOOL_START Je suis né à Lyon et je déteste le café. ${'page '.repeat(12000)}TOOL_END`;
+      const fileBody = `ARGS_START ${'ligne '.repeat(6000)}ARGS_END`;
+      const messages = [
+        new HumanMessage('Cherche la page et écris le fichier'),
+        new AIMessage({
+          content: '',
+          tool_calls: [{ id: 'call-1', name: 'write_file', args: { body: fileBody } }],
+        }),
+        new ToolMessage({ content: pageText, tool_call_id: 'call-1' }),
+        new AIMessage('Voici le résumé.'),
+        new HumanMessage('Retiens que ma fille a 7 ans'),
+      ];
+
+      await client.runMemory(messages);
+
+      const { content } = mockProcessMemory.mock.calls[0][0][0];
+      expect(content.startsWith('# Current Chat:\n\nHuman: Cherche la page')).toBe(true);
+      expect(content).not.toContain('Earlier chat content omitted');
+      expect(content).toContain(`[truncated: ${pageText.length} chars exceeded 2000 limit]`);
+      expect(content).toContain('TOOL_START');
+      expect(content).toContain('TOOL_END');
+      expect(content).toContain('ARGS_START');
+      expect(content).toContain('ARGS_END');
+      const toolLine = content.split('\n').find((line) => line.startsWith('Tool: '));
+      expect(toolLine).toBeDefined();
+      expect(content.length).toBeLessThan(6000);
+      expect(content.endsWith('AI: Voici le résumé.\nHuman: Retiens que ma fille a 7 ans')).toBe(
+        true,
+      );
+    });
+
+    it('should honour a configured maxToolResultChars', async () => {
+      const { HumanMessage, ToolMessage } = require('@librechat/agents/langchain/messages');
+      mockReq.config.memory.maxToolResultChars = 500;
+      const result = `RESULT ${'x'.repeat(5000)}`;
+      const messages = [
+        new ToolMessage({ content: result, tool_call_id: 'call-1' }),
+        new HumanMessage('Merci'),
+      ];
+
+      await client.runMemory(messages);
+
+      const { content } = mockProcessMemory.mock.calls[0][0][0];
+      expect(content).toContain(`[truncated: ${result.length} chars exceeded 500 limit]`);
+      expect(content.length).toBeLessThan(600);
     });
 
     it('should return early if processMemory is not set', async () => {

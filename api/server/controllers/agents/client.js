@@ -157,6 +157,7 @@ const {
   collectFileIds,
   dedupeDocumentNames,
   processTextWithTokenLimit,
+  truncateMiddle,
   logAgentMemorySnapshot,
   createAgentMemoryCallback,
   assertAgentAttachmentLimits,
@@ -253,6 +254,7 @@ const {
   removeNullishValues,
   stripLangChainTroubleshootingUrl,
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
+  DEFAULT_MEMORY_MAX_TOOL_RESULT_CHARS,
 } = require('librechat-data-provider');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
@@ -275,6 +277,81 @@ const loadAgent = (params) =>
   });
 
 const MEMORY_INPUT_CHARS_PER_TOKEN = 8;
+const MEMORY_INPUT_HEADER = '# Current Chat:\n\n';
+const MEMORY_INPUT_OMISSION = '[Earlier chat content omitted due to memory input limit]\n\n';
+
+/**
+ * Snotra: one memory-input line per message (`Human: …`, `AI: …`, `Tool: …`), with
+ * tool results and tool-call arguments shortened by `truncateMiddle`, so a page or
+ * a file read by a tool cannot crowd the user's own words out of the window.
+ * @param {BaseMessage} message
+ * @param {number} maxToolResultChars
+ * @returns {string}
+ */
+function formatMemoryInputLine(message, maxToolResultChars) {
+  const line = getBufferString([message]);
+  if (message.type === 'tool' && line.startsWith('Tool: ')) {
+    return `Tool: ${truncateMiddle(line.slice('Tool: '.length), maxToolResultChars)}`;
+  }
+  if (message.type === 'ai' && message.tool_calls?.length) {
+    const toolCalls = JSON.stringify(message.tool_calls);
+    if (line.endsWith(toolCalls)) {
+      return line.slice(0, -toolCalls.length) + truncateMiddle(toolCalls, maxToolResultChars);
+    }
+  }
+  return line;
+}
+
+/**
+ * Snotra: fits the memory input under `maxInputTokens` by dropping whole messages
+ * from the start, so every kept line keeps its author. The header and the omission
+ * marker are written after the cut. Only a last message that is alone over the cap
+ * is cut inside, keeping its author prefix and its end.
+ * @param {string[]} lines
+ * @param {number} maxInputTokens
+ * @returns {Promise<{ text: string, tokenCount: number, wasTruncated: boolean }>}
+ */
+async function fitMemoryInput(lines, maxInputTokens) {
+  const maxInputChars = maxInputTokens * MEMORY_INPUT_CHARS_PER_TOKEN;
+  let wasTruncated = false;
+  const boundedLines = lines.map((line) => {
+    if (line.length <= maxInputChars) {
+      return line;
+    }
+    wasTruncated = true;
+    const prefixLength = line.indexOf(': ') + 2;
+    return line.slice(0, prefixLength) + line.slice(-maxInputChars);
+  });
+  const build = (start) =>
+    MEMORY_INPUT_HEADER +
+    (wasTruncated || start > 0 ? MEMORY_INPUT_OMISSION : '') +
+    boundedLines.slice(start).join('\n');
+
+  let start = 0;
+  let text = build(start);
+  let tokenCount = await countTokens(text);
+  while (tokenCount > maxInputTokens && start < boundedLines.length - 1) {
+    start++;
+    text = build(start);
+    tokenCount = await countTokens(text);
+  }
+  if (tokenCount <= maxInputTokens || boundedLines.length === 0) {
+    return { text, tokenCount, wasTruncated: wasTruncated || start > 0 };
+  }
+
+  const lastLine = boundedLines[boundedLines.length - 1];
+  const prefixLength = lastLine.indexOf(': ') + 2;
+  const fixedPart = MEMORY_INPUT_HEADER + MEMORY_INPUT_OMISSION + lastLine.slice(0, prefixLength);
+  const fixedTokens = await countTokens(fixedPart);
+  const { text: tail } = await processTextWithTokenLimit({
+    text: lastLine.slice(prefixLength),
+    tokenLimit: Math.max(maxInputTokens - fixedTokens, 0),
+    tokenCountFn: (value) => countTokens(value),
+    preserve: 'end',
+  });
+  text = fixedPart + tail;
+  return { text, tokenCount: await countTokens(text), wasTruncated: true };
+}
 
 function normalizeEventActorContextMeta(contextMeta) {
   if (contextMeta == null) {
@@ -3674,7 +3751,16 @@ class AgentClient extends BaseClient {
       }
 
       const filteredMessages = messagesToProcess.map((msg) => this.filterImageUrls(msg));
-      const bufferString = getBufferString(filteredMessages);
+      const configuredMaxToolResultChars = Number.isFinite(memoryConfig?.maxToolResultChars)
+        ? Math.floor(memoryConfig.maxToolResultChars)
+        : undefined;
+      const maxToolResultChars =
+        configuredMaxToolResultChars != null && configuredMaxToolResultChars > 0
+          ? configuredMaxToolResultChars
+          : DEFAULT_MEMORY_MAX_TOOL_RESULT_CHARS;
+      const memoryLines = filteredMessages.map((message) =>
+        formatMemoryInputLine(message, maxToolResultChars),
+      );
       const configuredMaxInputTokens = Number.isFinite(memoryConfig?.maxInputTokens)
         ? Math.floor(memoryConfig.maxInputTokens)
         : undefined;
@@ -3682,34 +3768,19 @@ class AgentClient extends BaseClient {
         configuredMaxInputTokens != null && configuredMaxInputTokens > 0
           ? configuredMaxInputTokens
           : DEFAULT_MEMORY_MAX_INPUT_TOKENS;
-      const maxInputChars = maxInputTokens * MEMORY_INPUT_CHARS_PER_TOKEN;
-      const isCharTruncated = bufferString.length > maxInputChars;
-      const memoryInput = `# Current Chat:\n\n${
-        isCharTruncated
-          ? `[Earlier chat content omitted due to memory input limit]\n\n${bufferString.slice(
-              -maxInputChars,
-            )}`
-          : bufferString
-      }`;
       const {
         text: limitedMemoryInput,
         tokenCount,
         wasTruncated,
-      } = await processTextWithTokenLimit({
-        text: memoryInput,
-        tokenLimit: maxInputTokens,
-        tokenCountFn: (text) => countTokens(text),
-        preserve: 'end',
-      });
-      if (isCharTruncated || wasTruncated) {
+      } = await fitMemoryInput(memoryLines, maxInputTokens);
+      if (wasTruncated) {
         logger.warn('[MemoryAgent] Memory input truncated before processing', {
           tokenCount,
           messageId: this.responseMessageId,
           conversationId: this.conversationId,
           maxInputTokens,
           wasTruncated,
-          maxInputChars,
-          originalLength: bufferString.length,
+          originalLength: memoryLines.join('\n').length,
         });
       }
       const bufferMessage = new HumanMessage(limitedMemoryInput);
