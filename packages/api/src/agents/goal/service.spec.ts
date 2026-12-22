@@ -171,6 +171,7 @@ describe('conversation goal service: turn end', () => {
     });
     expect(envelope.input).toContain('relaunch 1/3: tests still fail');
     expect(envelope.input).toContain('all tests pass');
+    expect(envelope.input).toContain('2 tours de suite sans appeler d’outil');
   });
 
   it('ends the goal when the evaluator finds it met or impossible', async () => {

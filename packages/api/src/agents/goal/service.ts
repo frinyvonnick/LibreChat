@@ -334,6 +334,7 @@ export function createConversationGoalService(
             maxRelaunches: goal.budget.maxRelaunches,
             reason: evaluation.reason,
             condition: goal.condition,
+            maxTurnsWithoutTool: goal.budget.maxTurnsWithoutTool,
           }),
         }),
       );

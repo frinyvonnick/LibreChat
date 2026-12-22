@@ -1,6 +1,7 @@
 import {
   parseGoalCommand,
   formatGoalRelaunchInput,
+  formatGoalSetInput,
   parseGoalRelaunchInput,
   GOAL_RELAUNCH_PREFIX,
 } from './goal';
@@ -38,6 +39,7 @@ describe('relaunch input', () => {
       maxRelaunches: 50,
       reason: 'tests still fail',
       condition: 'all tests pass',
+      maxTurnsWithoutTool: 3,
     });
     expect(input.startsWith(`${GOAL_RELAUNCH_PREFIX} — relaunch 3/50: tests still fail\n`)).toBe(
       true,
@@ -56,6 +58,7 @@ describe('relaunch input', () => {
       maxRelaunches: 2,
       reason: 'line one\nline two',
       condition: 'c',
+      maxTurnsWithoutTool: 3,
     });
     expect(parseGoalRelaunchInput(input)?.reason).toBe('line one line two');
   });
@@ -69,8 +72,41 @@ describe('relaunch input', () => {
           maxRelaunches: 2,
           reason: 'r',
           condition: '/goal x',
+          maxTurnsWithoutTool: 3,
         }),
       ),
     ).toBeNull();
+  });
+});
+
+describe('what the agent is told about its goal', () => {
+  const expectRules = (input: string) => {
+    expect(input).toContain('évaluateur');
+    expect(input).toContain('preuve');
+    expect(input).toContain('ask_user_question');
+    expect(input).toContain('3 tours de suite sans appeler d’outil');
+    expect(input).not.toMatch(/Keep working/);
+  };
+
+  it('tells the agent, on the turn that sets the goal, how it will be judged, in French', () => {
+    const input = formatGoalSetInput({ condition: 'all tests pass', maxTurnsWithoutTool: 3 });
+    expect(input).toContain('all tests pass');
+    expect(input).not.toContain('/goal all tests pass');
+    expectRules(input);
+    expect(parseGoalCommand(input)).toBeNull();
+    expect(parseGoalRelaunchInput(input)).toBeNull();
+  });
+
+  it('repeats the rules in each relaunch, under the line the client shows', () => {
+    const input = formatGoalRelaunchInput({
+      relaunch: 1,
+      maxRelaunches: 50,
+      reason: 'deux tests échouent',
+      condition: 'all tests pass',
+      maxTurnsWithoutTool: 3,
+    });
+    expect(input).toContain('Continue vers l’objectif : all tests pass');
+    expectRules(input);
+    expect(parseGoalRelaunchInput(input)?.reason).toBe('deux tests échouent');
   });
 });
