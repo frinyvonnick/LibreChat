@@ -83,6 +83,29 @@ describe('evaluateGoal', () => {
     expect(request.user).toContain('[assistant] 2 tests fail');
   });
 
+  it('asks for the reason in French, and gives its own pauses in French', async () => {
+    const complete = jest.fn(async () => 'no json here');
+    const unreadable = await evaluateGoal({ condition: 'c', transcript: 't', complete });
+    const [request] = complete.mock.calls[0] as unknown as [{ system: string; user: string }];
+    expect(request.system).toContain('"reason": "<une phrase en français>"');
+    expect(request.system).toContain('Write the reason in French');
+    expect(unreadable).toEqual({
+      verdict: 'paused',
+      reason: 'La réponse de l’évaluateur n’est pas un objet JSON.',
+    });
+    expect(parseGoalEvaluation('{"verdict":"maybe","reason":"x"}').reason).toBe(
+      'La réponse de l’évaluateur n’a pas de verdict connu avec sa raison.',
+    );
+    const unreachable = await evaluateGoal({
+      condition: 'c',
+      transcript: 't',
+      complete: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+    });
+    expect(unreachable.reason).toBe('L’évaluateur est injoignable : connect ECONNREFUSED');
+  });
+
   it('pauses when the model cannot be reached', async () => {
     const result = await evaluateGoal({
       condition: 'c',
