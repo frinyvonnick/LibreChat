@@ -34,6 +34,8 @@ COPY packages/client/package*.json ./packages/client/
 COPY packages/chat/package*.json ./packages/chat/
 COPY client/package*.json ./client/
 COPY api/package*.json ./api/
+# Snotra: patches @librechat/agents from the root postinstall of npm ci.
+COPY scripts/snotra-patch-agents.mts ./scripts/snotra-patch-agents.mts
 
 # Install all dependencies for every build
 FROM base-min AS base

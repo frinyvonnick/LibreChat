@@ -120,6 +120,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `820159bec` feat(snotra): list /goal in the / menu when the deployment turns goals on
 - `aa16b25b1` feat(snotra): let conversation titles send their own request fields
 - `482b72250` feat(snotra): keep a compaction summary at the same place on the next run
+- `8a7f172ec` feat(snotra): summarize the unpruned history to keep the request prefix
 
 ## 3. QA
 
@@ -617,6 +618,15 @@ Commit : `27b449767` — Test : [`packages/chat/src/react/subagents/__tests__/ou
 - Alors la requête commence comme celles d'après le résumé : le résumé reste un message juste après le message système, au lieu de passer dans le message système
 
 Commit : `482b72250` — Test : [`packages/api/src/agents/__tests__/run-summarization.test.ts`](packages/api/src/agents/__tests__/run-summarization.test.ts) (« keeps a summary at the same place across runs (conversation_instructions set) »)
+
+#### Scénario : la requête de résumé commence comme la requête d'avant
+
+- Étant donné une conversation qui dépasse la fenêtre de l'agent, au point que les plus vieux messages sortent de la requête
+- Quand l'agent demande le résumé de la conversation
+- Alors la requête de résumé commence par les mêmes messages que la requête d'avant, les plus vieux compris, et la requête qui suit le résumé porte le résumé et le dernier message, sans les tours résumés
+- Et une installation (`npm ci`) échoue si une nouvelle version de `@librechat/agents` ne contient plus le code à corriger ([`scripts/snotra-patch-agents.mts`](scripts/snotra-patch-agents.mts), lancé par le `postinstall`)
+
+Commit : `8a7f172ec` — Test : [`packages/api/src/agents/__tests__/summarization-prefix.test.ts`](packages/api/src/agents/__tests__/summarization-prefix.test.ts) (« starts the summarization request with the messages of the request before it »)
 
 ### Fonctionnalité : un agent enregistré n'écrit de skills que s'il y est autorisé
 
