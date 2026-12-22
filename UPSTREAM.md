@@ -111,6 +111,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `b49e46198` feat(snotra): move an MCP App from the thread to the artifacts pane
 - `f164f7890` ci(snotra): write the new image tag into Snotra's main and wait for production
 - `398b6192c` fix(snotra): keep the memory introduction when a paused run resumes
+- `f5430c204` fix(snotra): leave an image sent earlier on its own message
 
 ## 3. QA
 
@@ -503,6 +504,14 @@ Commit : `7e8d32a88`, `c85cfd539` — Test : [`api/server/controllers/agents/__t
 - Alors sa requête commence par la dernière requête du tour précédent, la queue de chaque tour restant à sa place devant sa question
 
 Commit : `a50a9a6f3` — Test : [`packages/api/src/agents/toolRoundReplay.spec.ts`](packages/api/src/agents/toolRoundReplay.spec.ts) (« starts each turn with the last request of the previous one, tails included ») ; [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« starts the second of two turns with the messages of the first, tail included »)
+
+#### Scénario : une image envoyée plus tôt reste sur son message
+
+- Étant donné une image jointe à un message, copiée dans l'espace de code de l'agent
+- Quand la personne envoie un nouveau message, sans pièce jointe
+- Alors la requête commence par celle du tour précédent, image comprise sur son message d'origine, et le dernier message ne porte pas l'image
+
+Commit : `f5430c204` — Test : [`api/server/controllers/agents/__tests__/client.dynamicTail.spec.js`](api/server/controllers/agents/__tests__/client.dynamicTail.spec.js) (« leaves an image sent on an earlier turn on its message, so the next turn starts with the previous one ») ; [`api/server/services/Endpoints/agents/initialize.spec.js`](api/server/services/Endpoints/agents/initialize.spec.js) (« should initialize handoff agent and keep its edge when user has VIEW access », liste des fichiers de la requête)
 
 #### Scénario : le texte fixe reste fixe
 
