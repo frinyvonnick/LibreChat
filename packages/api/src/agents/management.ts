@@ -366,7 +366,7 @@ export type AgentManagementAccessDeps<T extends AgentAccessRecord> = Pick<
   AuthorizeAgentDeps<T, IUser>,
   'hasCapability' | 'checkPermission'
 > & {
-  getAgentWithVersionCount: (search: { id: string; tenantId: string }) => Promise<T | null>;
+  getAgentWithVersionCount: (search: { id: string; tenantId: string | null }) => Promise<T | null>;
 };
 
 /** Run `authorizeAgent` against the agent with this public ID in the caller's tenant. */
@@ -374,7 +374,7 @@ export function authorizeAgentManagementTarget<
   const Q extends AgentAccessRequirement,
   T extends AgentAccessRecord,
 >(
-  params: { user: IUser; tenantId: string; agentId: string; required: Q },
+  params: { user: IUser; tenantId: string | null; agentId: string; required: Q },
   deps: AgentManagementAccessDeps<T>,
 ): Promise<AuthorizeAgentResult<GrantedAgentAccess<Q>, T>> {
   const { user, tenantId, agentId, required } = params;

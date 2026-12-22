@@ -542,6 +542,24 @@ describe('Agent Management file handlers', () => {
     });
   });
 
+  it('lists files only in the tenantless partition for a user without tenant', async () => {
+    const deps = makeDeps();
+    const request = {
+      ...makeRequest({ id: 'agent-one' }),
+      user: { ...user, tenantId: undefined },
+    } as unknown as Request;
+
+    await createAgentManagementFileHandlers(deps).list(request, makeResponse());
+
+    expect(deps.getAgentWithVersionCount).toHaveBeenCalledWith({
+      id: 'agent-one',
+      tenantId: null,
+    });
+    expect(deps.getFiles).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null }), null, {
+      text: 0,
+    });
+  });
+
   it('unlinks a file from every purpose without deleting shared storage', async () => {
     const deps = makeDeps();
     const response = makeResponse();

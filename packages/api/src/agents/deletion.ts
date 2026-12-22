@@ -15,6 +15,7 @@ import {
   authorizeAgentManagementTarget,
   agentManagementDeleteResponseSchema,
 } from './management';
+import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 import { checkAccessWithRequestCache } from '../middleware/access';
 
 type AgentManagementRecord = AgentManagementProjectionSource & { _id: Types.ObjectId };
@@ -23,7 +24,7 @@ export interface AgentManagementDeleteDeps {
   getRoleByName: (roleName: string, fieldsToSelect?: string | string[]) => Promise<IRole | null>;
   getAgentWithVersionCount: (search: {
     id: string;
-    tenantId: string;
+    tenantId: string | null;
   }) => Promise<AgentManagementRecord | null>;
   checkPermission: (params: {
     userId: string;
@@ -33,7 +34,7 @@ export interface AgentManagementDeleteDeps {
     requiredPermission: PermissionBits;
   }) => Promise<boolean>;
   hasCapability: (user: IUser, capability: SystemCapability) => Promise<boolean>;
-  deleteAgent: (search: { id: string; tenantId: string }) => Promise<IAgent | null>;
+  deleteAgent: (search: { id: string; tenantId: string | null }) => Promise<IAgent | null>;
 }
 
 function sendError(res: Response, code: Parameters<typeof mapAgentManagementError>[0]) {
@@ -48,7 +49,7 @@ export function createAgentManagementDeleteHandler(
   return async function deleteAgent(req: Request, res: Response): Promise<Response> {
     try {
       const user = req.user as IUser | undefined;
-      if (!user?.id || !user.tenantId) {
+      if (!user?.id) {
         return sendError(res, 'permission_denied');
       }
 
@@ -64,14 +65,22 @@ export function createAgentManagementDeleteHandler(
       }
 
       const authorization = await authorizeAgentManagementTarget(
-        { user, tenantId: user.tenantId, agentId: req.params.id, required: 'DELETE' },
+        {
+          user,
+          tenantId: getAgentManagementTenantId(user),
+          agentId: req.params.id,
+          required: 'DELETE',
+        },
         deps,
       );
       if (!authorization.ok) {
         return sendError(res, toAgentManagementAccessCode(authorization.error.code));
       }
 
-      const deleted = await deps.deleteAgent({ id: req.params.id, tenantId: user.tenantId });
+      const deleted = await deps.deleteAgent({
+        id: req.params.id,
+        tenantId: getAgentManagementTenantId(user),
+      });
       if (!deleted) {
         return sendError(res, 'not_found');
       }

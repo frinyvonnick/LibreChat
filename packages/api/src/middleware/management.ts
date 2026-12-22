@@ -110,11 +110,15 @@ async function resolvePrincipal(
   deps: Pick<AgentManagementAuthDeps, 'findUser' | 'isPrincipalActive'>,
 ): Promise<PrincipalResolution> {
   return tenantStorage.run({ tenantId: binding.tenantId }, async () => {
-    const user = await deps.findUser({ _id: binding.userId, tenantId: binding.tenantId });
+    /** Snotra: a binding without tenant reaches only a user without tenant (`null` matches a
+     * null or missing field), and a binding with one never reaches a user without. */
+    const user = await deps.findUser({ _id: binding.userId, tenantId: binding.tenantId ?? null });
     if (!user) return { status: 'missing' };
 
     const userId = String(user._id);
-    if (userId !== binding.userId.toLowerCase() || user.tenantId !== binding.tenantId) {
+    const sameTenant =
+      binding.tenantId == null ? !user.tenantId : user.tenantId === binding.tenantId;
+    if (userId !== binding.userId.toLowerCase() || !sameTenant) {
       return { status: 'missing' };
     }
 

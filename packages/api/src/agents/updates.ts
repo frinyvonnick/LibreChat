@@ -57,6 +57,7 @@ import {
   isApprovedAgentConflictError,
 } from './errors';
 import { convertOcrToContextInPlace, mergeAgentOcrConversion } from './legacy';
+import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 import { notFound, checkAccessWithRequestCache } from '../middleware/access';
 import { agentUpdateSchema, omitUnchangedSubagents } from './validation';
 import { getRequestAgentAuthorization } from './access';
@@ -591,7 +592,7 @@ export interface AgentManagementUpdateDeps {
   getRoleByName: (roleName: string, fieldsToSelect?: string | string[]) => Promise<IRole | null>;
   getAgentWithVersionCount: (search: {
     id: string;
-    tenantId: string;
+    tenantId: string | null;
   }) => Promise<UpdatableAgent | null>;
   checkPermission: (params: {
     userId: string;
@@ -632,7 +633,7 @@ export function createAgentManagementUpdateHandler(
   return async function update(req: Request, res: Response): Promise<Response> {
     try {
       const user = req.user as IUser | undefined;
-      if (!user?.id || !user.tenantId) {
+      if (!user?.id) {
         return sendError(res, 'permission_denied');
       }
 
@@ -648,7 +649,12 @@ export function createAgentManagementUpdateHandler(
       }
 
       const authorization = await authorizeAgentManagementTarget(
-        { user, tenantId: user.tenantId, agentId: req.params.id, required: 'EDIT' },
+        {
+          user,
+          tenantId: getAgentManagementTenantId(user),
+          agentId: req.params.id,
+          required: 'EDIT',
+        },
         deps,
       );
       if (!authorization.ok) {

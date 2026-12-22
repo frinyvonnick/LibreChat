@@ -16,6 +16,7 @@ import {
   toAgentManagementAccessCode,
   authorizeAgentManagementTarget,
 } from './management';
+import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 import { checkAccessWithRequestCache } from '../middleware/access';
 
 type AgentUploadPurpose =
@@ -109,10 +110,10 @@ export interface AgentManagementFileDeps {
   getRoleByName: (roleName: string, fieldsToSelect?: string | string[]) => Promise<IRole | null>;
   getAgentWithVersionCount: (search: {
     id: string;
-    tenantId: string;
+    tenantId: string | null;
   }) => Promise<AgentManagementFileAgent | null>;
   getFiles: (
-    filter: { file_id: { $in: string[] }; tenantId: string },
+    filter: { file_id: { $in: string[] }; tenantId: string | null },
     sort?: null,
     projection?: Record<string, 0 | 1>,
   ) => Promise<AgentManagementFileRecord[] | null>;
@@ -298,7 +299,7 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
     Request,
     {
       agent: AgentManagementFileAgent;
-      tenantId: string;
+      tenantId: string | null;
       uploadConfig: AgentUploadConfig;
     }
   >();
@@ -306,7 +307,7 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
 
   async function getAuthorizedAgent(req: Request, permissions: Permissions[]) {
     const user = req.user as IUser | undefined;
-    if (!user?.id || !user.tenantId) {
+    if (!user?.id) {
       return { allowed: false as const, code: 'permission_denied' as const };
     }
 
@@ -315,7 +316,12 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
     }
 
     const authorization = await authorizeAgentManagementTarget(
-      { user, tenantId: user.tenantId, agentId: req.params.id, required: 'EDIT' },
+      {
+        user,
+        tenantId: getAgentManagementTenantId(user),
+        agentId: req.params.id,
+        required: 'EDIT',
+      },
       deps,
     );
     if (!authorization.ok) {
@@ -325,7 +331,7 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
       };
     }
     const { agent } = authorization.value;
-    return { allowed: true as const, agent, user, tenantId: user.tenantId };
+    return { allowed: true as const, agent, user, tenantId: getAgentManagementTenantId(user) };
   }
 
   async function authorizeUpload(
@@ -384,7 +390,7 @@ export function createAgentManagementFileHandlers(deps: AgentManagementFileDeps)
   async function isWithinAggregateLimits(
     req: Request,
     purpose: AgentUploadPurpose,
-    tenantId: string,
+    tenantId: string | null,
     config: AgentUploadConfig,
   ): Promise<boolean> {
     const currentAgent = await deps.getAgentWithVersionCount({

@@ -1261,6 +1261,20 @@ describe('Agent Management authentication config', () => {
     );
   });
 
+  it('accepts a binding without tenant, for a single-organization deployment', () => {
+    const { tenantId: _tenantId, ...tenantless } = binding;
+    const result = configSchema.safeParse({
+      version: '1.0',
+      endpoints: { agents: { managementApi: { auth: { oidc: {}, clients: [tenantless] } } } },
+    });
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.endpoints?.agents?.managementApi?.auth?.clients[0]).not.toHaveProperty(
+      'tenantId',
+    );
+  });
+
   it('rejects enabled auth without a client binding', () => {
     const result = configSchema.safeParse({
       version: '1.0',

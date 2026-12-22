@@ -17,6 +17,7 @@ import {
   projectAgentManagementListResponse,
   projectAgentManagementResponse,
 } from './management';
+import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 import { checkAccessWithRequestCache } from '../middleware/access';
 import { hasManageAgentsCapability } from './access';
 
@@ -26,11 +27,11 @@ export interface AgentManagementReadDeps {
   getRoleByName: (roleName: string, fieldsToSelect?: string | string[]) => Promise<IRole | null>;
   getAgentWithVersionCount: (search: {
     id: string;
-    tenantId: string;
+    tenantId: string | null;
   }) => Promise<AgentManagementRecord | null>;
   getAgentManagementListByAccess: (params: {
     accessibleIds: Types.ObjectId[] | null;
-    tenantId: string;
+    tenantId: string | null;
     limit: number;
     after?: string | null;
   }) => Promise<{
@@ -87,7 +88,7 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
 
     try {
       const user = req.user as IUser | undefined;
-      if (!user?.id || !user.tenantId) {
+      if (!user?.id) {
         return sendError(res, 'permission_denied');
       }
 
@@ -110,7 +111,7 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
           });
       const result = await deps.getAgentManagementListByAccess({
         accessibleIds,
-        tenantId: user.tenantId,
+        tenantId: getAgentManagementTenantId(user),
         limit: parsedQuery.data.limit,
         after: parsedQuery.data.cursor,
       });
@@ -125,7 +126,7 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
   async function get(req: Request, res: Response): Promise<Response> {
     try {
       const user = req.user as IUser | undefined;
-      if (!user?.id || !user.tenantId) {
+      if (!user?.id) {
         return sendError(res, 'permission_denied');
       }
 
@@ -133,7 +134,12 @@ export function createAgentManagementReadHandlers(deps: AgentManagementReadDeps)
       const [canUse, authorized] = await Promise.allSettled([
         canUseAgents(req, user, deps),
         authorizeAgentManagementTarget(
-          { user, tenantId: user.tenantId, agentId: req.params.id, required: 'EDIT' },
+          {
+            user,
+            tenantId: getAgentManagementTenantId(user),
+            agentId: req.params.id,
+            required: 'EDIT',
+          },
           deps,
         ),
       ]);

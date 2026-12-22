@@ -817,12 +817,38 @@ describe('Agent Management update handler', () => {
     expect(deps.updateAgent).not.toHaveBeenCalled();
   });
 
-  it('fails closed without a tenant-bound authenticated user', async () => {
+  it('looks up only the tenantless partition for a user without tenant', async () => {
     const deps = makeManagementDeps();
     const response = makeResponse();
 
     await createAgentManagementUpdateHandler(deps)(
       makeRequest({ user: { ...user, tenantId: undefined } as IUser }),
+      response,
+    );
+
+    expect(deps.getAgentWithVersionCount).toHaveBeenCalledWith({
+      id: existingAgent.id,
+      tenantId: null,
+    });
+    expect(deps.updateAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('never looks up the tenantless partition for a user with a tenant', async () => {
+    const deps = makeManagementDeps();
+
+    await createAgentManagementUpdateHandler(deps)(makeRequest(), makeResponse());
+
+    expect(deps.getAgentWithVersionCount).not.toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: null }),
+    );
+  });
+
+  it('fails closed without an authenticated user', async () => {
+    const deps = makeManagementDeps();
+    const response = makeResponse();
+
+    await createAgentManagementUpdateHandler(deps)(
+      makeRequest({ user: undefined as unknown as IUser }),
       response,
     );
 

@@ -633,12 +633,25 @@ describe('Agent Management create handler', () => {
     expect(deps.createAgent).not.toHaveBeenCalled();
   });
 
-  it('fails closed without a tenant-bound authenticated user', async () => {
+  it('creates for a user without tenant, in the tenantless partition', async () => {
     const deps = makeManagementDeps();
     const response = makeResponse();
 
     await createAgentManagementCreateHandler(deps)(
       makeRequest({ user: { ...managementUser, tenantId: undefined } as IUser }),
+      response,
+    );
+
+    expect(deps.createAgent).toHaveBeenCalledTimes(1);
+    expect(response.status).toHaveBeenCalledWith(201);
+  });
+
+  it('fails closed without an authenticated user', async () => {
+    const deps = makeManagementDeps();
+    const response = makeResponse();
+
+    await createAgentManagementCreateHandler(deps)(
+      makeRequest({ user: undefined as unknown as IUser }),
       response,
     );
 
