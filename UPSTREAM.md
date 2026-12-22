@@ -144,6 +144,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `be682a914` test(snotra): start the canvas-drop agent's turn without a sign-in catalog
 - `83c277458` fix(snotra): never ask for an on_use server's sign-in at turn start
 - `8495895d3` test(snotra): expect the next-message reply of the sign-in tool in E2E
+- `43bc26f56` style(snotra): sort the imports the sign-in backport added
 
 ## 3. QA
 
@@ -1356,7 +1357,7 @@ arrivent donc avec le message suivant. Réglage : `oauthPrompt: on_use` sur le s
 - Quand elle envoie un message dans une conversation neuve
 - Alors la réponse arrive sans écran « Nécessite une authentification », et l'agent dispose d'un seul outil `sign_in_mcp_canvas-drop` à la place des outils de canvas-drop
 
-Commit : `f364bd712`, `be682a914` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« starts the turn at once and offers the tool that asks for the sign-in » ; « leaves the sign-in to its tool when %s ») ; [`packages/api/src/agents/__tests__/initialize.test.ts`](packages/api/src/agents/__tests__/initialize.test.ts) (« appends one tool per server, after every definition the agent already had »)
+Commit : `f364bd712`, `be682a914`, `43bc26f56` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« starts the turn at once and offers the tool that asks for the sign-in » ; « leaves the sign-in to its tool when %s ») ; [`packages/api/src/agents/__tests__/initialize.test.ts`](packages/api/src/agents/__tests__/initialize.test.ts) (« appends one tool per server, after every definition the agent already had »)
 
 #### Scénario : la connexion est demandée quand l'agent en a besoin
 
