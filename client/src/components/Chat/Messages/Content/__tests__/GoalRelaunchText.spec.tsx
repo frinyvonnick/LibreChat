@@ -12,6 +12,7 @@ const relaunch = formatGoalRelaunchInput({
   maxRelaunches: 50,
   reason: 'two tests still fail',
   condition: 'all tests pass',
+  maxTurnsWithoutTool: 3,
 });
 
 describe('GoalRelaunchText', () => {
@@ -19,7 +20,7 @@ describe('GoalRelaunchText', () => {
     render(<GoalRelaunchText text={relaunch} />);
 
     expect(screen.getByText('com_ui_goal_relaunch(3|50|two tests still fail)')).toBeInTheDocument();
-    expect(screen.queryByText(/Keep working toward the goal/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Continue vers l’objectif/)).not.toBeInTheDocument();
   });
 
   it('tells a relaunch from an ordinary message', () => {
