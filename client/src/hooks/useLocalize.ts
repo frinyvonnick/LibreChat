@@ -1,9 +1,10 @@
 import { useCallback } from 'react';
 import { TOptions } from 'i18next';
 import { useTranslation } from 'react-i18next';
+import snotraTranslationEn from '~/locales/snotra/en.json';
 import translationEn from '~/locales/en/translation.json';
 
-type TranslationKey = keyof typeof translationEn;
+type TranslationKey = keyof typeof translationEn | keyof typeof snotraTranslationEn;
 /** A plural family's base key; i18next picks the locale's `_one`, `_other`, `_few`... form from `count`. */
 type PluralBaseKey<K> = K extends `${infer Base}_other` ? Base : never;
 

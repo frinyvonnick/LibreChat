@@ -1,6 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import type { SupportedLocale } from './resolve';
+import { loadSnotraTranslation, snotraTranslationEn } from './snotra';
 import { resolveLocale, supportedLocales } from './resolve';
 import translationEn from './en/translation.json';
 
@@ -12,7 +13,7 @@ export const defaultNS = 'translation';
 export type TranslationResource = Record<string, string>;
 
 export const resources = {
-  en: { translation: translationEn },
+  en: { translation: { ...translationEn, ...snotraTranslationEn } },
 } as const;
 
 const localeLoaders: Record<
@@ -137,8 +138,9 @@ export async function ensureLocale(locale?: string | null): Promise<SupportedLoc
   if (!loadingLocales[normalized]) {
     const loader = localeLoaders[normalized];
     loadingLocales[normalized] = loader()
-      .then((module) => {
-        i18n.addResourceBundle(normalized, defaultNS, module.default, true, true);
+      .then(async (module) => {
+        const snotra = await loadSnotraTranslation(normalized);
+        i18n.addResourceBundle(normalized, defaultNS, { ...module.default, ...snotra }, true, true);
         loadedLocales.add(normalized);
         return normalized;
       })

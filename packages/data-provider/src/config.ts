@@ -45,6 +45,7 @@ import {
 import { skillLearningModes, SKILL_BODY_MAX_LENGTH } from './types/skills';
 import { runGrantResourceBindingSchema } from './types/runGrant';
 import { connectionKinds } from './types/connections';
+import { snotraConfigSchema } from './snotra/config';
 import { partialWithoutDefaults } from './zod';
 
 export const tenantIdSchema = z
@@ -6563,6 +6564,8 @@ export const exhibitsConfigSchema = z
 export type TExhibitsConfig = z.infer<typeof exhibitsConfigSchema>;
 
 export const configSchema = z.object({
+  /** Fork (snotra): the fork's own settings, `packages/data-provider/src/snotra/config.ts`. */
+  snotra: snotraConfigSchema.optional(),
   sessionHandoff: z.boolean().default(false),
   sessionHandoffReceiptDays: z.number().int().min(1).max(365).default(DEFAULT_HANDOFF_RECEIPT_DAYS),
   protectedSearch: z
