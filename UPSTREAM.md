@@ -136,6 +136,8 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `6a0830ba7` feat(snotra): summarize before pruning and hold the prune cut
 - `fe06719dd` fix(snotra): judge a /goal from JSON transcript lines and the end of each tool output
 - `8511ff36b` test(snotra): build the /goal relaunch of the client test with its rules
+- `150a40c13` ci(snotra): write the LibreChat tag into Snotra's brand/Dockerfile
+- `989532a8b` feat(snotra): let a rolling update finish running answers
 
 ## 3. QA
 
@@ -208,7 +210,7 @@ Commit : `e6043aef5`, `34c32c16b` — Test : [`.github/workflows/tests/refuse-ex
 - Quand le job « Bump Snotra » tourne
 - Alors `main` du dépôt Snotra reçoit un commit du robot qui ne change que la ligne `ARG LIBRECHAT_IMAGE_TAG=` de `librechat/brand/Dockerfile` (LibreChat est une application Coolify construite depuis ce Dockerfile), après les tests de Snotra qui gardent cette ligne, et le job attend que `/api/config` de la production serve ce commit, branche `snotra` ; sinon il est rouge
 
-Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« LibreChat: one line, one commit on main » ; « LibreChat: waits until the new commit is served » ; « LibreChat: another branch is not the build » ; « LibreChat: still the old commit at the deadline fails » ; « an unreadable answer is never success, nor echoed ») ; poussée vers Snotra et redéploiement : aucun test (seule preuve : l'exécution sur GitHub)
+Commit : `f164f7890`, `150a40c13` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« LibreChat: one line, one commit on main » ; « LibreChat: waits until the new commit is served » ; « LibreChat: another branch is not the build » ; « LibreChat: still the old commit at the deadline fails » ; « an unreadable answer is never success, nor echoed ») ; poussée vers Snotra et redéploiement : aucun test (seule preuve : l'exécution sur GitHub)
 
 #### Scénario : un changement qui demande aussi Snotra reste à la main
 
@@ -1292,6 +1294,32 @@ Commit : `0e5c0442d` — Test : [`api/server/controllers/agents/client.test.js`]
 - Alors elle ne dit pas que les fichiers sont en cause et ne propose ni « Retry without files » ni « Branch without files » ; une vraie erreur de pièce jointe (« An attached file is no longer available ») garde la cause et le bouton
 
 Commit : `8fd47683f` — Test : [`client/src/components/Messages/Content/__tests__/recovery.spec.tsx`](client/src/components/Messages/Content/__tests__/recovery.spec.tsx) (« stays out of a code environment that dropped off mid-turn » ; « still blames the files and offers the branch for a missing attached file ») ; [`client/src/components/Messages/Content/__tests__/attachments.spec.ts`](client/src/components/Messages/Content/__tests__/attachments.spec.ts) (« does not blame files for a machine that dropped off mid-turn » ; « does not point at files for a code environment that is unavailable, stored as plain text by older rows »)
+
+### Fonctionnalité : une mise à jour progressive laisse finir les réponses en cours
+
+#### Scénario : le proxy cesse d'envoyer des requêtes avant la fermeture
+
+- Étant donné `SHUTDOWN_UNROUTE_DELAY_MS` réglé (0 par défaut : comportement de l'amont)
+- Quand l'instance reçoit SIGTERM
+- Alors `/health` répond 503 tout de suite, l'instance sert normalement pendant ce délai, puis seulement ferme son écoute et lance les tâches d'arrêt
+
+Commit : `989532a8b` — Test : [`packages/api/src/app/shutdown.spec.ts`](packages/api/src/app/shutdown.spec.ts) (« answers /health 200 until shutdown starts, then 503 » ; « keeps serving during the unroute delay: no close, no pre-drain task, until it ends ») ; [`api/server/index.spec.js`](api/server/index.spec.js) (« answers /health from the shutdown state, so a stopping instance leaves rotation »)
+
+#### Scénario : les générations en cours finissent avant l'arrêt
+
+- Étant donné `SHUTDOWN_GENERATION_GRACE_MS` réglé (0 par défaut)
+- Quand l'arrêt commence, après le délai précédent
+- Alors une nouvelle génération est refusée, celles du processus gardent leur flux et l'arrêt les attend jusqu'à ce délai, avant la tâche qui ferme les flux
+
+Commit : `989532a8b` — Test : [`packages/api/src/stream/__tests__/shutdownGrace.spec.ts`](packages/api/src/stream/__tests__/shutdownGrace.spec.ts) (« refuses new generations and resolves once the running one completes » ; « gives up at the end of the budget while a generation still runs ») ; [`api/server/index.spec.js`](api/server/index.spec.js) (« lets running generations finish before the shutdown stops them »)
+
+#### Scénario : la sortie forcée se règle, une valeur fausse refuse le démarrage
+
+- Étant donné `SHUTDOWN_TIMEOUT_MS` (60 000 par défaut, 1 à 3 600 000)
+- Quand la valeur est hors bornes, pas un entier, ou plus courte que le délai et la grâce réunis
+- Alors le démarrage échoue au lieu de reprendre une valeur par défaut ; sinon la sortie forcée tombe à ce délai, compté depuis le signal
+
+Commit : `989532a8b` — Test : [`packages/api/src/app/shutdown.spec.ts`](packages/api/src/app/shutdown.spec.ts) (« refuses a value out of range or not an integer, instead of falling back silently » ; « refuses a delay and a grace that leave no time before the forced exit » ; « forces the exit at SHUTDOWN_TIMEOUT_MS, counted from the signal »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
