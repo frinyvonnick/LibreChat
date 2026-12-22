@@ -121,6 +121,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `aa16b25b1` feat(snotra): let conversation titles send their own request fields
 - `482b72250` feat(snotra): keep a compaction summary at the same place on the next run
 - `8a7f172ec` feat(snotra): summarize the unpruned history to keep the request prefix
+- `57398f97d` fix(snotra): print the custom config only at the first load and on a change
 
 ## 3. QA
 
@@ -1096,6 +1097,24 @@ Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Messages/Content/__
 - Alors l'appel du titre porte ces champs dans le corps de la requête, par-dessus les `addParams` de l'endpoint, sans changer le modèle ; les conversations de l'endpoint ne les reçoivent pas ; le bloc `endpoints.all` peut les donner aussi, et gagne comme pour les autres réglages de titre
 
 Commit : `aa16b25b1` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« sends the title request fields of a custom endpoint with the title call alone ») ; [`packages/api/src/endpoints/config/providers.spec.ts`](packages/api/src/endpoints/config/providers.spec.ts) (« reads the title request fields of the custom endpoint, behind `all` ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« keeps the request fields written for titles alone, on a custom endpoint and on all »)
+
+### Fonctionnalité : le journal ne répète pas la configuration à chaque rechargement
+
+#### Scénario : la même configuration relue toutes les 10 secondes
+
+- Étant donné LibreChat démarré, dont le balayage de l'installation des postes de code relit `librechat.yaml` toutes les 10 secondes
+- Quand le fichier n'a pas changé depuis le dernier affichage
+- Alors le journal `info` n'affiche la configuration qu'au premier chargement ; chaque relecture identique écrit une seule ligne `debug`, et l'annonce `[ensureBaseConfig] Loading base configuration...` passe en `debug` hors démarrage
+
+Commit : `57398f97d` — Test : [`packages/api/src/app/loader.spec.ts`](packages/api/src/app/loader.spec.ts) (« prints the config at the first load and when it changes, at debug otherwise ») ; [`packages/api/src/app/service.spec.ts`](packages/api/src/app/service.spec.ts) (« announces the startup load at info and a refresh reload at debug »)
+
+#### Scénario : la configuration change
+
+- Étant donné LibreChat démarré
+- Quand `librechat.yaml` change (une valeur, pas un commentaire ni l'ordre des clés)
+- Alors la relecture suivante affiche à nouveau toute la configuration en `info`
+
+Commit : `57398f97d` — Test : [`packages/api/src/app/loader.spec.ts`](packages/api/src/app/loader.spec.ts) (« prints the config at the first load and when it changes, at debug otherwise »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
