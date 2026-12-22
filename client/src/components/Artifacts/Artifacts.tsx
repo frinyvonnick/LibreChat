@@ -34,6 +34,7 @@ import { copyWithinDocument, openUndockedWindow, prepareUndockedDocument } from 
 import { artifactsOpenedArtifactId, artifactsPaneFocusRequest, undockedArtifacts } from './state';
 import { displayFilename } from '~/components/Chat/Messages/Content/Parts/attachmentTypes';
 import { useArtifactsContext, useShareContext, useMutationState } from '~/Providers';
+import { snotraAllowsUndock } from '~/snotra/artifactTypes'; // fork (snotra)
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
 import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
@@ -366,6 +367,8 @@ export default function Artifacts() {
    * "Code" / "Preview" choices. */
   const isPreviewOnly = isPreviewOnlyArtifact(currentArtifact?.type);
   const isCodeOnly = isCodeOnlyArtifact(currentArtifact?.type);
+  // Fork (snotra): an MCP App runs on the main window's bridge, so it stays docked.
+  const canUndockHere = canUndock && snotraAllowsUndock(currentArtifact?.type);
   let constrainedTab: 'preview' | 'code' | null = null;
   if (isPreviewOnly) {
     constrainedTab = 'preview';
@@ -693,7 +696,7 @@ export default function Artifacts() {
               {/* A capability that turns off while the pane is out there must
                   not take away the only way back, so an undocked pane always
                   keeps the control that docks it. */}
-              {!isMobile && (canUndock || isUndocked) && (
+              {!isMobile && (canUndockHere || isUndocked) && (
                 <Button
                   ref={undockButtonRef}
                   size="icon"

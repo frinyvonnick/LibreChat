@@ -13,5 +13,11 @@
   "com_ui_goal_status_paused": "Goal paused",
   "com_ui_goal_status_waiting_for_human": "Goal waiting for you",
   "com_ui_goal_stop": "Stop",
-  "com_ui_goal_summary": "{{0}}: {{1}}"
+  "com_ui_goal_summary": "{{0}}: {{1}}",
+  "com_ui_mcp_app_back_to_thread": "Back to the conversation",
+  "com_ui_mcp_app_back_to_thread_named": "Back to the conversation: {{0}} ({{1}})",
+  "com_ui_mcp_app_in_panel": "Shown in the panel",
+  "com_ui_mcp_app_open_in_panel": "Open in panel",
+  "com_ui_mcp_app_open_in_panel_named": "Open in panel: {{0}} ({{1}})",
+  "com_ui_mcp_app_panel_undocked": "This app only runs in the docked panel. Dock the panel to use it."
 }

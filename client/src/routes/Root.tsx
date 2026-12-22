@@ -42,6 +42,7 @@ import {
   resolveSidebarLabels,
   resolveConfiguredSidebarLabels,
 } from '~/store/sidebarLabels';
+import { MCPAppPanelProvider } from '~/components/MCPUIResource/mcpAppPanel'; // fork (snotra)
 import { ComposerHostProvider, appComposerHost } from '~/Providers/ComposerHostContext';
 import { StreamHostProvider, appStreamHost } from '~/Providers/StreamHostContext';
 import KeyboardShortcutsDialog from '~/components/Nav/KeyboardShortcutsDialog';
@@ -269,7 +270,9 @@ function RootLayout() {
                       /^\/(skills|prompts)\/?$/.test(location.pathname) ? (
                         <Navigate to={`/workspace/${location.pathname.split('/')[1]}`} replace />
                       ) : (
-                        <Outlet />
+                        <MCPAppPanelProvider>
+                          <Outlet />
+                        </MCPAppPanelProvider>
                       )}
                     </MCPAppsPolicyProvider>
                   </div>

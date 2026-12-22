@@ -13,5 +13,11 @@
   "com_ui_goal_status_paused": "Objectif en pause",
   "com_ui_goal_status_waiting_for_human": "Objectif en attente de vous",
   "com_ui_goal_stop": "Arrêter",
-  "com_ui_goal_summary": "{{0}} : {{1}}"
+  "com_ui_goal_summary": "{{0}} : {{1}}",
+  "com_ui_mcp_app_back_to_thread": "Ramener dans la conversation",
+  "com_ui_mcp_app_back_to_thread_named": "Ramener dans la conversation : {{0}} ({{1}})",
+  "com_ui_mcp_app_in_panel": "Affichée dans le panneau",
+  "com_ui_mcp_app_open_in_panel": "Ouvrir dans le panneau",
+  "com_ui_mcp_app_open_in_panel_named": "Ouvrir dans le panneau : {{0}} ({{1}})",
+  "com_ui_mcp_app_panel_undocked": "Cette application ne tourne que dans le panneau ancré. Rattachez le panneau pour l'utiliser."
 }

@@ -17,6 +17,7 @@ import type { TStartupConfig, TAttachment, TFile } from 'librechat-data-provider
 import type { PhrasingContent } from 'mdast';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { Artifact } from '~/common';
+import { SNOTRA_PREVIEW_ONLY_ARTIFACT_TYPES } from '~/snotra/artifactTypes'; // fork (snotra)
 import { MERMAID_ARTIFACT_TYPE } from '~/common/artifacts';
 import { getCodeBlockFilename } from './downloadFile';
 
@@ -534,6 +535,7 @@ export function isPreviewOnlyArtifact(type: string | null | undefined): boolean 
   if (type == null) {
     return false;
   }
+  if (SNOTRA_PREVIEW_ONLY_ARTIFACT_TYPES.has(type)) return true; // fork (snotra)
   return PREVIEW_ONLY_ARTIFACT_TYPES.has(normalizeArtifactType(type) as ToolArtifactType);
 }
 

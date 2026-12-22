@@ -4,6 +4,7 @@ import * as Tabs from '@radix-ui/react-tabs';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { editor } from 'monaco-editor';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
+import { snotraArtifactView } from '~/snotra/SnotraArtifactView'; // fork (snotra)
 import { MermaidRenderer } from '~/components/Messages/Content/Mermaid/Mermaid';
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
 import { useArtifactCode } from '~/Providers/EditorContext';
@@ -86,6 +87,8 @@ function MermaidArtifactTabs({
 }
 
 export default function ArtifactTabs(props: ArtifactTabsProps) {
+  const snotraView = snotraArtifactView(props.artifact); // fork (snotra)
+  if (snotraView != null) return snotraView;
   if (normalizeArtifactType(props.artifact.type ?? '') === MERMAID_ARTIFACT_TYPE) {
     return (
       <MermaidArtifactTabs
