@@ -139,6 +139,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `150a40c13` ci(snotra): write the LibreChat tag into Snotra's brand/Dockerfile
 - `989532a8b` feat(snotra): let a rolling update finish running answers
 - `d68cc96a2` fix(snotra): keep /goal turns away from the memory agent
+- `f1c871730` fix(snotra): drop a conversation title that is the title model's reasoning
 
 ## 3. QA
 
@@ -1222,6 +1223,14 @@ Commit : `e7af7bf2b` — Test : [`packages/api/src/agents/goal/goal.integration.
 - Alors l'appel du titre porte ces champs dans le corps de la requête, par-dessus les `addParams` de l'endpoint, sans changer le modèle ; les conversations de l'endpoint ne les reçoivent pas ; le bloc `endpoints.all` peut les donner aussi, et gagne comme pour les autres réglages de titre
 
 Commit : `aa16b25b1` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« sends the title request fields of a custom endpoint with the title call alone ») ; [`packages/api/src/endpoints/config/providers.spec.ts`](packages/api/src/endpoints/config/providers.spec.ts) (« reads the title request fields of the custom endpoint, behind `all` ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« keeps the request fields written for titles alone, on a custom endpoint and on all »)
+
+#### Scénario : un titre ne montre jamais le raisonnement du modèle de titre
+
+- Étant donné un modèle de titre qui répond par son raisonnement, par exemple « Titre court en français, 6 mots max, sans guillemets ni ponctuation finale. La conversation concerne… Titre possible : … »
+- Quand LibreChat écrit le titre de la conversation
+- Alors une réponse de plus de 12 mots est écartée : la conversation garde son titre par défaut, et la barre latérale ne cite jamais la consigne du titre. Un titre court passe tel quel
+
+Commit : `f1c871730` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« drops a title model answer that is its reasoning rather than a title » ; « keeps a short title as the model wrote it »)
 
 ### Fonctionnalité : l'agent de mémoire lit les mots de la personne, pas une page d'outil
 
