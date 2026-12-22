@@ -413,3 +413,50 @@ describe('createCustomConfigLoader filters', () => {
     expect(error).not.toHaveBeenCalled();
   });
 });
+
+describe('createCustomConfigLoader config log', () => {
+  const originalConfigPath = process.env.CONFIG_PATH;
+  let info: jest.SpyInstance;
+  let debug: jest.SpyInstance;
+
+  beforeEach(() => {
+    info = jest.spyOn(logger, 'info').mockImplementation(() => logger);
+    debug = jest.spyOn(logger, 'debug').mockImplementation(() => logger);
+    jest.spyOn(logger, 'error').mockImplementation(() => logger);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (originalConfigPath === undefined) {
+      delete process.env.CONFIG_PATH;
+    } else {
+      process.env.CONFIG_PATH = originalConfigPath;
+    }
+  });
+
+  const printedConfigs = () =>
+    info.mock.calls.filter(([message]) => message === 'Custom config file loaded:').length;
+
+  it('prints the config at the first load and when it changes, at debug otherwise', async () => {
+    let text = 'version: 1.3.18\ncache: true\n';
+    process.env.CONFIG_PATH = '/virtual/librechat.yaml';
+    const load = createCustomConfigLoader({
+      loadLocal: () => text,
+      defaultConfigPath: '/virtual/librechat.yaml',
+      redactConfig: (value: TCustomConfig) => value,
+    });
+
+    await load();
+    expect(printedConfigs()).toBe(1);
+
+    await load(true, { mode: 'reload' });
+    await load(true, { mode: 'reload' });
+    expect(printedConfigs()).toBe(1);
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('Custom config file unchanged'));
+
+    text = 'version: 1.3.18\ncache: false\n';
+    await load(true, { mode: 'reload' });
+    expect(printedConfigs()).toBe(2);
+    expect(info.mock.calls.flat().join('\n')).toContain('"cache": false');
+  });
+});

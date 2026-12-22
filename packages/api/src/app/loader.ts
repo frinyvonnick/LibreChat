@@ -182,6 +182,8 @@ export function createCustomConfigLoader({
   options?: CustomConfigLoadOptions,
 ) => Promise<TCustomConfig | null> {
   let hasLoggedSourceFailure = false;
+  /** Snotra: digest of the last config printed at info; periodic reloads of the same file print at debug. */
+  let lastPrintedDigest: string | undefined;
 
   return async function loadCustomConfig(
     printConfig = true,
@@ -367,11 +369,14 @@ export function createCustomConfigLoader({
         customConfig.modelSpecs = result.data.modelSpecs;
       }
 
-      if (printConfig) {
+      if (printConfig && digest !== lastPrintedDigest) {
         const loggableConfig = redactConfig(customConfig);
         logger.info('Custom config file loaded:');
         logger.info(JSON.stringify(loggableConfig, null, 2));
         logger.debug('Custom config:', loggableConfig);
+        lastPrintedDigest = digest;
+      } else if (printConfig) {
+        logger.debug(`Custom config file unchanged (digest ${digest}), not printed again`);
       }
 
       onLoad?.({ config: customConfig, digest });

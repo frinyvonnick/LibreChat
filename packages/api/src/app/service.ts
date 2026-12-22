@@ -875,7 +875,10 @@ export function createAppConfigService(deps: AppConfigServiceDeps): {
     mode: CustomConfigLoadMode,
     generation: number,
   ): Promise<AppConfig> {
-    logger.info('[ensureBaseConfig] Loading base configuration...');
+    // Snotra: reloads run every few seconds (the code-setup sweep refreshes the base config).
+    logger[mode === 'startup' ? 'info' : 'debug'](
+      '[ensureBaseConfig] Loading base configuration...',
+    );
     const loaded = await loadBaseConfig(mode);
     if (!loaded) {
       throw new Error('Failed to initialize app configuration through AppService.');
