@@ -116,6 +116,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `d848b57fd` feat(snotra): keep an agent working toward a /goal across turns
 - `3f08bdad5` feat(snotra): show the active /goal above the composer, with its relaunches
 - `c1cab4efd` test(snotra): bench /goal against real Mongo and the trigger host
+- `aa16b25b1` feat(snotra): let conversation titles send their own request fields
 
 ## 3. QA
 
@@ -1047,6 +1048,16 @@ Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Input/__tests__/Goa
 - Alors il montre « ↻ Objectif — relance 3/50 : raison » en français, sans la consigne
 
 Commit : `3f08bdad5` — Test : [`client/src/components/Chat/Messages/Content/__tests__/GoalRelaunchText.spec.tsx`](client/src/components/Chat/Messages/Content/__tests__/GoalRelaunchText.spec.tsx) (« shows a relaunch message in the person’s language, without the instruction to the agent » ; « tells a relaunch from an ordinary message ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« names the relaunch, its budget and the reason, then restates the condition »)
+
+### Fonctionnalité : un titre de conversation envoie ses propres champs de requête
+
+#### Scénario : le titre part sans raisonnement, la conversation garde le sien
+
+- Étant donné un endpoint custom avec `addParams` et `titleAddParams`, par exemple le champ qui coupe le raisonnement du modèle
+- Quand LibreChat écrit le titre d'une conversation de cet endpoint
+- Alors l'appel du titre porte ces champs dans le corps de la requête, par-dessus les `addParams` de l'endpoint, sans changer le modèle ; les conversations de l'endpoint ne les reçoivent pas ; le bloc `endpoints.all` peut les donner aussi, et gagne comme pour les autres réglages de titre
+
+Commit : `aa16b25b1` — Test : [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« sends the title request fields of a custom endpoint with the title call alone ») ; [`packages/api/src/endpoints/config/providers.spec.ts`](packages/api/src/endpoints/config/providers.spec.ts) (« reads the title request fields of the custom endpoint, behind `all` ») ; [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« keeps the request fields written for titles alone, on a custom endpoint and on all »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
