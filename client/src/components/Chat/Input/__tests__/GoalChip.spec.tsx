@@ -71,6 +71,30 @@ describe('GoalChip', () => {
     await waitFor(() => expect(screen.queryByText('all tests pass')).not.toBeInTheDocument());
   });
 
+  it('gives the whole condition and reason on hover, and unfolds them on click', async () => {
+    const condition = 'the gate passes '.repeat(20).trim();
+    const reason = 'two tests still fail in the integration suite '.repeat(5).trim();
+    getGoal.mockResolvedValue({
+      goal: goal({ condition, lastVerdict: { verdict: 'not_yet', reason, at: '' } }),
+    });
+
+    render(<GoalChip conversationId="convo-1" isSubmitting={false} />, { wrapper: wrapper() });
+
+    const conditionText = await screen.findByText(condition);
+    const reasonText = screen.getByText(reason);
+    expect(conditionText).toHaveAttribute('title', condition);
+    expect(reasonText).toHaveAttribute('title', reason);
+    expect(conditionText).toHaveClass('truncate');
+
+    const toggle = screen.getByRole('button', { name: new RegExp(condition.slice(0, 20)) });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(condition)).not.toHaveClass('truncate');
+    expect(screen.getByText(reason)).not.toHaveClass('truncate');
+  });
+
   it('shows how a finished goal ended, with its reason', async () => {
     getGoal.mockResolvedValue({
       goal: goal({

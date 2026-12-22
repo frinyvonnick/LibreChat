@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Target } from 'lucide-react';
 import { useToastContext } from '@librechat/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -119,6 +119,8 @@ export default function GoalChip({
   const localize = useLocalize();
   const { data, refetch } = useConversationGoal(conversationId);
   const clear = useClearConversationGoal(conversationId);
+  /** A long condition or reason is cut to one line; a click shows it whole. */
+  const [expanded, setExpanded] = useState(false);
 
   /** The goal is set and judged at the end of a turn. */
   const wasSubmitting = useRef(isSubmitting);
@@ -135,6 +137,7 @@ export default function GoalChip({
   }
   const active = goal.status === 'active';
   const reason = goal.lastVerdict?.reason;
+  const fullText = expanded ? 'whitespace-pre-wrap break-words' : 'truncate';
 
   return (
     <div
@@ -142,12 +145,17 @@ export default function GoalChip({
       className="border-border-light text-text-secondary mb-2 flex min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-sm"
     >
       <Target className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex min-w-0 flex-1 flex-col text-left"
+      >
+        <div className="flex min-w-0 items-start gap-1.5">
           <span className="text-text-primary shrink-0 font-medium">
             {active ? localize('com_ui_goal_active') : localize(STATUS_KEYS[goal.status])}
           </span>
-          <span className="truncate" title={goal.condition}>
+          <span className={fullText} title={goal.condition}>
             {goal.condition}
           </span>
           {goal.maxRelaunches != null && (
@@ -160,11 +168,11 @@ export default function GoalChip({
           )}
         </div>
         {reason != null && reason !== '' && (
-          <span className="truncate text-xs" title={reason}>
+          <span className={`${fullText} text-xs`} title={reason}>
             {reason}
           </span>
         )}
-      </div>
+      </button>
       <button
         type="button"
         className="hover:bg-surface-hover hover:text-text-primary shrink-0 rounded-full px-2.5 py-1 text-sm font-medium"
