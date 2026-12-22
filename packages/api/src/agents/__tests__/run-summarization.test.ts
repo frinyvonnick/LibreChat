@@ -2957,6 +2957,18 @@ describe('initialSummary passthrough', () => {
     const agents = await callAndCapture({});
     expect(agents[0].initialSummary).toBeUndefined();
   });
+
+  /** Snotra: with `conversation_instructions` set, `@librechat/agents` sends a
+   *  summary as its own message right after the system message, whether this
+   *  run created it or it came back as `initialSummary`, so the requests after
+   *  a compaction and the next run share their prefix. */
+  it('keeps a summary at the same place across runs (conversation_instructions set)', async () => {
+    const agents = await callAndCapture({
+      initialSummary: { text: 'Previous conversation summary', tokenCount: 500 },
+      summarizationConfig: { provider: 'anthropic', model: 'claude' },
+    });
+    expect(agents[0].conversation_instructions).toBe('');
+  });
 });
 
 // ---------------------------------------------------------------------------

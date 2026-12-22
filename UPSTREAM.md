@@ -119,6 +119,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `4aebef4ab` feat(snotra): let the /goal evaluator send its own request fields
 - `820159bec` feat(snotra): list /goal in the / menu when the deployment turns goals on
 - `aa16b25b1` feat(snotra): let conversation titles send their own request fields
+- `482b72250` feat(snotra): keep a compaction summary at the same place on the next run
 
 ## 3. QA
 
@@ -608,6 +609,14 @@ Commit : `20ddb002e` — Test : [`packages/api/src/agents/toolRoundReplay.spec.t
 - Alors elle le reconnaît toujours, et `packages/chat` passe sa vérification de types
 
 Commit : `27b449767` — Test : [`packages/chat/src/react/subagents/__tests__/outcome.spec.ts`](packages/chat/src/react/subagents/__tests__/outcome.spec.ts) (« recognizes the locked SDK aggregate of serialized blocks %j »)
+
+#### Scénario : un résumé de la conversation reste à sa place au tour suivant
+
+- Étant donné une conversation assez longue pour que l'agent la résume pendant un tour
+- Quand la personne envoie le message suivant
+- Alors la requête commence comme celles d'après le résumé : le résumé reste un message juste après le message système, au lieu de passer dans le message système
+
+Commit : `482b72250` — Test : [`packages/api/src/agents/__tests__/run-summarization.test.ts`](packages/api/src/agents/__tests__/run-summarization.test.ts) (« keeps a summary at the same place across runs (conversation_instructions set) »)
 
 ### Fonctionnalité : un agent enregistré n'écrit de skills que s'il y est autorisé
 

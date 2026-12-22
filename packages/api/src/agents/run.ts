@@ -2854,6 +2854,11 @@ export async function createRun({
       tools,
       clientOptions: llmConfig,
       instructions: systemContent,
+      /** Snotra: set, even empty, so a compaction summary is always its own
+       *  message right after the system message, in the run that creates it
+       *  and in the next one alike; without it the next run moves it into the
+       *  system message and a prefix-cached server re-reads the conversation. */
+      conversation_instructions: '',
       additional_instructions:
         frameDynamicInstructions({
           instructions: additionalInstructions,
