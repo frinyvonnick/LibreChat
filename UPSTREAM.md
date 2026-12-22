@@ -140,6 +140,9 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `989532a8b` feat(snotra): let a rolling update finish running answers
 - `d68cc96a2` fix(snotra): keep /goal turns away from the memory agent
 - `f1c871730` fix(snotra): drop a conversation title that is the title model's reasoning
+- `f364bd712` 🗝️ feat: Let the Model Ask for an MCP Server's Sign-In (#20298)
+- `be682a914` test(snotra): start the canvas-drop agent's turn without a sign-in catalog
+- `83c277458` fix(snotra): never ask for an on_use server's sign-in at turn start
 
 ## 3. QA
 
@@ -1338,6 +1341,61 @@ Commit : `989532a8b` — Test : [`packages/api/src/stream/__tests__/shutdownGrac
 - Alors le démarrage échoue au lieu de reprendre une valeur par défaut ; sinon la sortie forcée tombe à ce délai, compté depuis le signal
 
 Commit : `989532a8b` — Test : [`packages/api/src/app/shutdown.spec.ts`](packages/api/src/app/shutdown.spec.ts) (« refuses a value out of range or not an integer, instead of falling back silently » ; « refuses a delay and a grace that leave no time before the forced exit » ; « forces the exit at SHUTDOWN_TIMEOUT_MS, counted from the signal »)
+
+### Fonctionnalité : un serveur MCP à connecter ne bloque pas le tour
+
+Reprise du commit d'origine `3a64d5b22` (#20298), sans ses prérequis : `@librechat/agents`
+reste en 4.2.21, qui ne sait pas ajouter d'outils à un tour en cours ; les outils du serveur
+arrivent donc avec le message suivant. Réglage : `oauthPrompt: on_use` sur le serveur dans
+`librechat.yaml`, sans `oauthToolCatalog`.
+
+#### Scénario : une personne jamais connectée pose une question sans rapport
+
+- Étant donné une personne qui ne s'est jamais connectée à canvas-drop, l'agent Snotra avec les sept outils de lecture de canvas-drop, dont `verify_canvas` sans chargement différé, et canvas-drop en `on_use` sans catalogue
+- Quand elle envoie un message dans une conversation neuve
+- Alors la réponse arrive sans écran « Nécessite une authentification », et l'agent dispose d'un seul outil `sign_in_mcp_canvas-drop` à la place des outils de canvas-drop
+
+Commit : `f364bd712`, `be682a914` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« starts the turn at once and offers the tool that asks for the sign-in » ; « leaves the sign-in to its tool when %s ») ; [`packages/api/src/agents/__tests__/initialize.test.ts`](packages/api/src/agents/__tests__/initialize.test.ts) (« appends one tool per server, after every definition the agent already had »)
+
+#### Scénario : la connexion est demandée quand l'agent en a besoin
+
+- Étant donné la même personne, toujours pas connectée
+- Quand elle demande « Liste mes pages canvas-drop »
+- Alors l'agent appelle l'outil de connexion, le bouton de connexion s'affiche sous cet appel, et une fois connectée l'agent répond que les outils de canvas-drop viennent avec le message suivant
+
+Commit : `f364bd712` — Test : [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« shows the prompt with the call that asked and closes it once the user is back » ; « leaves the server's tools to the user's next message once they signed in ») ; [`packages/api/src/mcp/signin.spec.ts`](packages/api/src/mcp/signin.spec.ts) (« points to the next message where the running agent cannot take tools »)
+
+#### Scénario : la personne refuse ou ne revient pas
+
+- Étant donné l'écran de connexion ouvert par l'outil
+- Quand la personne refuse, ou ne termine pas la connexion à temps
+- Alors l'agent lit une phrase qui le dit, continue sans les outils du serveur, et un second appel ne redemande rien
+
+Commit : `f364bd712` — Test : [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« tells the model so when %s, and asks once »)
+
+#### Scénario : personne ne suit le tour
+
+- Étant donné un tour lancé par un client d'API ou par une planification
+- Quand l'agent a un serveur `on_use` jamais connecté
+- Alors rien n'est demandé : l'outil dit au modèle que personne ne peut se connecter pendant ce tour
+
+Commit : `f364bd712` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« only tells the model about the server in a run %s ») ; [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« answers at once, with no prompt, in a run nobody follows »)
+
+#### Scénario : un serveur `on_use` dont les outils sont connus d'avance n'attend pas non plus
+
+- Étant donné un serveur `on_use` qui liste ses outils sans jeton, ou dont le catalogue est en cache avec une connexion en attente, et un outil choisi sans chargement différé
+- Quand le tour démarre
+- Alors aucune connexion n'est demandée au début du tour : l'outil de connexion remplace les outils listés, ou les outils en cache demandent la connexion à leur premier appel
+
+Commit : `83c277458` — Test : [`packages/api/src/mcp/defer.spec.ts`](packages/api/src/mcp/defer.spec.ts) (« leaves the server to the sign-in tool when discovery without a token lists its tools » ; « queues no turn-start prompt for a cached catalog » ; « keeps both for a server that keeps the default prompt »)
+
+#### Scénario : un serveur au réglage par défaut garde la demande en début de tour
+
+- Étant donné un serveur sans `oauthPrompt` (donc `on_start`)
+- Quand le tour démarre pour une personne pas connectée
+- Alors la connexion est demandée au début du tour, comme dans l'origine
+
+Commit : `f364bd712` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« signs in at turn start when the server keeps the default prompt »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
