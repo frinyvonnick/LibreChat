@@ -1129,6 +1129,8 @@ class GenerationJobManagerClass {
 
   /** Rejects new jobs once graceful shutdown has started. */
   private shuttingDown = false;
+  /** Fork (snotra): set by `refuseNewJobs`; running jobs keep their streams. */
+  private refusingNewJobs = false;
 
   /**
    * Provider executions this process has begun and not yet drained, awaited during shutdown so
@@ -1354,6 +1356,7 @@ class GenerationJobManagerClass {
     this._cleanupOnComplete = services.cleanupOnComplete ?? true;
     this.maxRuntimeReconcileAttempts = attempts;
     this.shuttingDown = false;
+    this.refusingNewJobs = false;
     this.syncRunningJobMetrics();
 
     logger.info(
@@ -2972,7 +2975,7 @@ class GenerationJobManagerClass {
     userId: string,
     options: CreateGenerationJobOptions,
   ) {
-    if (this.shuttingDown) {
+    if (this.shuttingDown || this.refusingNewJobs) {
       throw new Error(SHUTTING_DOWN_ERROR);
     }
     if (typeof userId !== 'string' || userId.length === 0) {
@@ -11385,6 +11388,16 @@ class GenerationJobManagerClass {
       }
     }
     this.syncRunningJobMetrics();
+  }
+
+  /** Fork (snotra): refuse new jobs and leave running ones alone, see `snotra/shutdown/generationGrace.ts`. */
+  refuseNewJobs(): void {
+    this.refusingNewJobs = true;
+  }
+
+  /** Fork (snotra): how many jobs this process runs. */
+  getOwnedJobCount(): number {
+    return this.ownedJobs.size;
   }
 
   /**

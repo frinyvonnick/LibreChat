@@ -175,6 +175,19 @@ describe('Startup readiness wiring', () => {
     ).toHaveLength(1);
   });
 
+  it('lets running generations finish before the shutdown stops them', () => {
+    const configureStart = source.indexOf('const configureGenerationStreams = (appConfig) => {');
+    const graceIndex = source.indexOf('registerGenerationGrace(', configureStart);
+    const graceCall = source.slice(graceIndex, source.indexOf(');', graceIndex));
+    const prepareIndex = source.indexOf("'generation job manager prepare'");
+
+    expect(configureStart).toBeGreaterThan(-1);
+    expect(graceIndex).toBeGreaterThan(configureStart);
+    expect(graceIndex).toBeLessThan(prepareIndex);
+    expect(graceCall).toContain('appConfig?.config?.snotra?.shutdown?.generationGraceMs');
+    expect(graceCall).toContain('GenerationJobManager');
+  });
+
   it('reads the deployment-wide idle ceiling from the base config before it starts an idle loop', () => {
     const configIndex = source.indexOf('const appConfig = await getAppConfig({ baseOnly: true });');
     const ceilingIndex = source.indexOf(

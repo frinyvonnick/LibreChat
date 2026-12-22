@@ -66,6 +66,7 @@ const {
   mountImages,
   requestContextMiddleware,
   registerShutdownTask,
+  registerGenerationGrace,
   startRoleCacheInvalidation,
   reportRoleCacheError,
   reportRoleCacheInvalidation,
@@ -201,6 +202,11 @@ const configureGenerationStreams = (appConfig) => {
   );
   GenerationJobManager.setInterruptedGenerationHandler(promoteInterruptedRunSteers);
   GenerationJobManager.initialize();
+  // Fork (snotra): let running generations finish before the task below stops them.
+  registerGenerationGrace(
+    appConfig?.config?.snotra?.shutdown?.generationGraceMs,
+    GenerationJobManager,
+  );
   // Stop active generations and close their SSE streams while the HTTP server drains.
   registerShutdownTask(
     'generation job manager prepare',
