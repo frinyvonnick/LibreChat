@@ -253,6 +253,7 @@ const {
   isAgentsEndpoint,
   isEphemeralAgentId,
   parseGoalCommand,
+  parseGoalRelaunchInput,
   formatGoalSetInput,
   removeNullishValues,
   stripLangChainTroubleshootingUrl,
@@ -386,6 +387,18 @@ function frameGoalCommand(formattedMessage, message, goalConfig) {
   }
   textPart.text = framed;
   return true;
+}
+
+/**
+ * A `/goal` command or a goal relaunch is a task for this conversation, not
+ * something about the person: the memory agent skips that turn.
+ * @returns {boolean}
+ */
+function isGoalTurn(message, goalConfig) {
+  if (goalConfig == null || goalConfig.enabled === false || message?.isCreatedByUser !== true) {
+    return false;
+  }
+  return parseGoalCommand(message.text) != null || parseGoalRelaunchInput(message.text) != null;
 }
 
 function normalizeEventActorContextMeta(contextMeta) {
@@ -917,6 +930,8 @@ class AgentClient extends BaseClient {
     this.turnSteerAttachmentHistory = undefined;
     /** @type {(messages: BaseMessage[], inspectionMessages?: BaseMessage[]) => Promise<void>} */
     this.processMemory;
+    /** Set by `buildMessages` when the latest message sets a goal or relaunches it. */
+    this.isGoalTurn = false;
   }
 
   /**
@@ -2778,6 +2793,7 @@ class AgentClient extends BaseClient {
      * twice per turn.
      */
     const goalConfig = this.options.req?.config?.endpoints?.[EModelEndpoint.agents]?.goal;
+    this.isGoalTurn = isGoalTurn(orderedMessages[orderedMessages.length - 1], goalConfig);
     const buildMemoryFormattedMessage = (message) => {
       const memoryFormattedMessage = formatMessage({
         message,
@@ -3768,7 +3784,7 @@ class AgentClient extends BaseClient {
   async runMemory(messages) {
     try {
       await requirePrivateTextAdmission(this.options.req, this.abortController?.signal);
-      if (this.processMemory == null) {
+      if (this.processMemory == null || this.isGoalTurn) {
         return;
       }
       const appConfig = this.options.req.config;
