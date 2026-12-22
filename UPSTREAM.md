@@ -145,6 +145,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `83c277458` fix(snotra): never ask for an on_use server's sign-in at turn start
 - `8495895d3` test(snotra): expect the next-message reply of the sign-in tool in E2E
 - `43bc26f56` style(snotra): sort the imports the sign-in backport added
+- `8f56542c4` fix(snotra): mark an on_use server only when its sign-in is pending
 
 ## 3. QA
 
@@ -1389,15 +1390,23 @@ Commit : `f364bd712` — Test : [`api/server/services/__tests__/ToolService.spec
 - Quand le tour démarre
 - Alors aucune connexion n'est demandée au début du tour : l'outil de connexion remplace les outils listés, ou les outils en cache demandent la connexion à leur premier appel
 
-Commit : `83c277458` — Test : [`packages/api/src/mcp/defer.spec.ts`](packages/api/src/mcp/defer.spec.ts) (« leaves the server to the sign-in tool when discovery without a token lists its tools » ; « queues no turn-start prompt for a cached catalog » ; « keeps both for a server that keeps the default prompt »)
+Commit : `83c277458`, `8f56542c4` — Test : [`packages/api/src/mcp/defer.spec.ts`](packages/api/src/mcp/defer.spec.ts) (« leaves the server to the sign-in tool when discovery without a token lists its tools » ; « withdraws a sign-in found pending for a cached catalog » ; « keeps both for a server that keeps the default prompt »)
+
+#### Scénario : une personne déjà connectée reçoit les outils ajoutés depuis la mise en cache
+
+- Étant donné une personne connectée à canvas-drop, sans connexion en attente, dont la liste d'outils en cache date d'avant l'ajout de `verify_canvas`
+- Quand le tour démarre avec un agent qui a choisi `verify_canvas`
+- Alors la liste est rechargée et `verify_canvas` est dans le tour, sans outil de connexion
+
+Commit : `8f56542c4` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« refreshes a stale cached list for a user already signed in ») ; [`packages/api/src/mcp/defer.spec.ts`](packages/api/src/mcp/defer.spec.ts) (« leaves the server of a signed-in user undecided, so its cached list can refresh »)
 
 #### Scénario : un serveur au réglage par défaut garde la demande en début de tour
 
 - Étant donné un serveur sans `oauthPrompt` (donc `on_start`)
 - Quand le tour démarre pour une personne pas connectée
-- Alors la connexion est demandée au début du tour, comme dans l'origine
+- Alors la connexion est demandée au début du tour, comme dans l'origine ; si la personne la refuse ou la laisse expirer, le tour continue avec un outil de connexion au lieu d'échouer (comportement de l'origine depuis #20298)
 
-Commit : `f364bd712` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« signs in at turn start when the server keeps the default prompt »)
+Commit : `f364bd712` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« signs in at turn start when the server keeps the default prompt » ; « can ask again after the prompt at the start of the turn went unanswered »)
 
 ### Fonctionnalité : ce fichier suit les commits ajoutés
 
