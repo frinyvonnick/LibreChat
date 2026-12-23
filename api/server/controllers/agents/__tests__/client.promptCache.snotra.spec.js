@@ -482,6 +482,8 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
 
     afterEach(() => {
       getAgentCheckpointer.mockReset();
+      /** A resume the filters refuse leaves its run queued. */
+      mockCreateRun.mockReset();
       mockBuildAgentScopedContext.mockResolvedValue(new Map());
     });
 
@@ -606,6 +608,16 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
         { memories: { pii: { fields: ['value'], starterPatterns: ['sk_prefix'] } } },
       ],
       [
+        "a memory's key",
+        {
+          memories: {
+            withKeys: `1. [2026-12-14]. ["key": "${PAUSED_SECRET}"]. ["value": "Lives in Nantes."]`,
+            withoutKeys: MEMORY,
+          },
+        },
+        { memories: { pii: { fields: ['key'], starterPatterns: ['sk_prefix'] } } },
+      ],
+      [
         "an attached file's text",
         { attachedText: `Attached keys.txt: ${PAUSED_SECRET}` },
         { files: { pii: { fields: ['content'], starterPatterns: ['sk_prefix'] } } },
@@ -613,7 +625,7 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
     ])(
       'inspects the stored run context again on resume and blocks %s the filters refuse',
       async (_label, pausedWith, filters) => {
-        const conversationId = `convo-card-filter-${Object.keys(filters)[0]}`;
+        const conversationId = `convo-card-filter-${_label.replace(/\W+/g, '-')}`;
         const { pausedInput, pausedJob } = await pauseOnApprovalCard(
           pausingClient(false, pausedWith),
           conversationId,
@@ -628,7 +640,6 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
         });
 
         expect(mockCreateRun).not.toHaveBeenCalled();
-        mockCreateRun.mockReset();
       },
     );
   });

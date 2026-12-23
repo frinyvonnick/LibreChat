@@ -83,18 +83,19 @@ function resumedRunContext(runContexts, agentId, scopedContext) {
 /**
  * What a resumed agent sends the model from its stored run context, by filter source, for
  * `assertModelBoundContent`: the job store is outside the request, and the filters may have
- * changed since the pause.
+ * changed since the pause. The memory block holds the memories' keys and values together
+ * (`withKeys`), so it is inspected under both fields: a rule on either finds its text.
  *
  * @param {Record<string, PausedRunContext> | undefined} runContexts
  * @param {string} agentId
  * @param {string | undefined} scopedContext
- * @returns {{ files: string[], memories: string[] }}
+ * @returns {{ files: string[], memories: Array<{ key: string, value: string }> }}
  */
 function resumedModelBoundContent(runContexts, agentId, scopedContext) {
   const paused = pausedRunContextOf(runContexts, agentId);
   return {
     files: [scopedContext, paused?.files].filter(Boolean),
-    memories: [paused?.memories].filter(Boolean),
+    memories: paused?.memories ? [{ key: paused.memories, value: paused.memories }] : [],
   };
 }
 

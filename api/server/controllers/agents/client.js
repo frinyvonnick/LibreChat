@@ -2862,10 +2862,11 @@ class AgentClient extends BaseClient {
           modelBoundMemoryContexts.add(partitionMemories.withoutKeys);
           agentMemoryContexts.push(partitionMemories.withoutKeys);
         }
-        agentMemoryContext = formatMemoryContext(
-          agentHasMemory ? partitionMemories?.withKeys : partitionMemories?.withoutKeys,
-          { announceEmpty: agentHasMemory || memoryAgentEnabled },
-        );
+        agentMemoryContext =
+          formatMemoryContext(
+            agentHasMemory ? partitionMemories?.withKeys : partitionMemories?.withoutKeys,
+            { announceEmpty: agentHasMemory || memoryAgentEnabled },
+          ) ?? '';
         if (agentMemoryContext) {
           agentRunContextParts.push(agentMemoryContext);
         }
@@ -2878,7 +2879,7 @@ class AgentClient extends BaseClient {
       this.runContexts = withRunContext(
         this.runContexts,
         agentId,
-        { files: sharedRunContext, memories: agentMemoryContext ?? '' },
+        { files: sharedRunContext, memories: agentMemoryContext },
         holdsRunContext,
       ); // fork (snotra)
 

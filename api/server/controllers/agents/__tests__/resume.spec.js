@@ -4260,20 +4260,27 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       );
     });
 
-    it('resumes without the run context when the stored one is malformed', async () => {
-      mockGenerationJobManager.getJob.mockResolvedValue(
-        makeToolApprovalJob({
-          metadata: { pendingAction: { runContexts: { 'agent-123': { text: 7 } } } },
-        }),
-      );
-      await post(approveBody());
-      await settled;
-      await flush();
+    it.each([
+      ['a text that is not a string', { 'agent-123': { files: 7, memories: '' } }],
+      ['a single text, as stored before the two parts', { 'agent-123': 'Lives in Nantes.' }],
+      ['a missing part', { 'agent-123': { files: 'Attached report.txt' } }],
+      ['an empty entry', { 'agent-123': null }],
+      ['a list', [{ files: '', memories: '' }]],
+    ])(
+      'resumes without the run context when the stored one is malformed: %s',
+      async (_label, runContexts) => {
+        mockGenerationJobManager.getJob.mockResolvedValue(
+          makeToolApprovalJob({ metadata: { pendingAction: { runContexts } } }),
+        );
+        await post(approveBody());
+        await settled;
+        await flush();
 
-      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
-      expect(client.resumeCompletion).toHaveBeenCalledTimes(1);
-      expect(client.resumeCompletion.mock.calls[0][0].runContexts).toBeUndefined();
-    });
+        const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+        expect(client.resumeCompletion).toHaveBeenCalledTimes(1);
+        expect(client.resumeCompletion.mock.calls[0][0].runContexts).toBeUndefined();
+      },
+    );
 
     it('carries only server-owned approval bindings through the claimed resume', async () => {
       const bindings = {
