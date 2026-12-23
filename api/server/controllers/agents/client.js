@@ -121,7 +121,6 @@ const {
   attachAskUserQuestionArgs,
   prepareRetainedAnswers,
   withRetainedAnswerTokenCounter,
-  applyRetainedAnswers,
   prepareRetainedAnswerInvocationMessages,
   resolveRetainedAnswersConfig,
   hydrateResumeRunSteps,
@@ -264,6 +263,11 @@ const {
   readEventBinding,
   readChatTurnState,
   isConcurrencyExempt,
+  holdRunContext,
+  usesPrefixCache,
+  placeTurnContext,
+  readPausedTurnContext,
+  releasePausedTurnContext,
 } = require('@librechat/api');
 const {
   Run,
@@ -2810,6 +2814,13 @@ class AgentClient extends BaseClient {
      */
     const ephemeralAgent = this.options.req.body.ephemeralAgent;
     const mcpManager = getMCPManager();
+    /** Fork (snotra): what changes leaves the system message (`snotra/promptCache.ts`). */
+    this.prefixCache = usesPrefixCache({
+      agent: scope.agent,
+      config: req.config,
+      agentCount: 1 + (this.agentConfigs?.size ?? 0),
+      eventActorTurn: this.eventActorInvocationId != null,
+    });
 
     const prepareRuntimeAgent = async (
       { agent, agentId },
@@ -2847,7 +2858,6 @@ class AgentClient extends BaseClient {
       }
       if (scopedContext) {
         modelBoundFileContexts.add(scopedContext);
-        agentRunContextParts.push(scopedContext);
       }
 
       await applyContextToAgent({
@@ -2857,7 +2867,14 @@ class AgentClient extends BaseClient {
         mcpManager,
         resolveMCPConfig,
         user: req.user,
-        sharedRunContext: agentRunContextParts.filter(Boolean).join('\n\n'),
+        sharedRunContext: holdRunContext(
+          agent,
+          {
+            changing: agentRunContextParts.filter(Boolean).join('\n\n'),
+            fixed: scopedContext ?? '',
+          },
+          this.prefixCache && agentId === scope.agent.id,
+        ),
         ephemeralAgent: agentId === scope.agent.id ? ephemeralAgent : undefined,
       });
       if (assertLateBoundContent) {
@@ -3447,6 +3464,10 @@ class AgentClient extends BaseClient {
      *   usage?: import('librechat-data-provider').TResponseUsage,
      * }} */
     const metadata = {};
+    /** Fork (snotra): the turn's context, sent again at its place by later turns. */
+    if (this.dynamicContext) {
+      metadata.dynamicContext = this.dynamicContext;
+    }
     const signatures = this.collectedThoughtSignatures;
     if (signatures && Object.keys(signatures).length > 0) {
       metadata.thoughtSignatures = signatures;
@@ -4527,8 +4548,19 @@ class AgentClient extends BaseClient {
       });
 
       const memorySourceMessages = initialMessages;
-      ({ messages: initialMessages, indexTokenCountMap } = applyRetainedAnswers({
-        block: this.retainedAnswers?.block,
+      /** Fork (snotra): with the retained answers, the turn's context goes before its user
+       *  message and earlier turns' come back at their place (`snotra/promptCache.ts`). */
+      ({
+        messages: initialMessages,
+        indexTokenCountMap,
+        dynamicContext: this.dynamicContext,
+      } = await placeTurnContext({
+        agent: this.options.agent,
+        prefixCache: this.prefixCache === true,
+        history: this.modelBoundStoredMessages ?? [],
+        retainedAnswers: this.retainedAnswers?.block,
+        clock: this.options.req,
+        job: { streamId, createdAt: this.jobCreatedAt },
         messages: initialMessages,
         indexTokenCountMap,
         tokenCounter,
@@ -5322,6 +5354,11 @@ class AgentClient extends BaseClient {
         attachments: resumeAttachmentTelemetryFiles,
         countRepeatedExtractedText: true,
       };
+      /** Fork (snotra): the replayed messages hold the paused turn's context, if it was moved
+       *  (`snotra/promptCache.ts`). */
+      const pausedTurnContext = await readPausedTurnContext(
+        readChatTurnState(this.options.req).streamId,
+      );
       await Promise.all(
         agents
           .filter((agent) => agent?.id)
@@ -5349,6 +5386,10 @@ class AgentClient extends BaseClient {
             });
           }),
       );
+      if (pausedTurnContext != null) {
+        releasePausedTurnContext(this.options.agent, pausedTurnContext);
+        this.dynamicContext = pausedTurnContext;
+      }
       const wrappedResumeLazyDescriptors = new WeakSet();
       const validatedResumeAgents = new WeakSet(agents.filter((agent) => agent != null));
       const wrapResumeLazyAttachmentValidation = (configs) => {

@@ -160,8 +160,16 @@ export function sanitizeMessageForTransmit<T extends Partial<TMessage>>(
 
   const sanitized = { ...message };
 
-  if (sanitized.metadata && 'thoughtSignatures' in sanitized.metadata) {
-    const { thoughtSignatures: _signatures, ...metadata } = sanitized.metadata;
+  /** Fork (snotra): `dynamicContext` (memories, file paths) only serves the next model request. */
+  if (
+    sanitized.metadata &&
+    ('thoughtSignatures' in sanitized.metadata || 'dynamicContext' in sanitized.metadata)
+  ) {
+    const {
+      thoughtSignatures: _signatures,
+      dynamicContext: _dynamicContext,
+      ...metadata
+    } = sanitized.metadata;
     sanitized.metadata = metadata;
   }
 

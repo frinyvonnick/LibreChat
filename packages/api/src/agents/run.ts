@@ -167,6 +167,11 @@ import {
   exemptAskUserQuestionFromApproval,
 } from '~/agents/hitl/policy';
 import {
+  placesTurnContext,
+  withPlacedTurnContext,
+  conversationInstructionsFor,
+} from '~/snotra/promptCache';
+import {
   ASK_USER_QUESTION_TOOL_NAME,
   createAskUserQuestionTool,
 } from '~/agents/hitl/askUserQuestionTool';
@@ -2552,6 +2557,8 @@ function buildSubagentConfigs(
       );
       delete (selfChildInputs as AgentInputs & { graphTools?: unknown }).graphTools;
     }
+    /** Fork (snotra): the child does not get the parent's messages, where its turn context is. */
+    selfChildInputs = withPlacedTurnContext(agent, selfChildInputs, agentInput);
     selfConfig = {
       self: true,
       type: SELF_SUBAGENT_TYPE,
@@ -3428,7 +3435,8 @@ export async function createRun({
     )
       .join('\n')
       .trim();
-    if (conversationInstructions !== '') {
+    /** Fork (snotra): a placed turn context carries the run date (`snotra/promptCache.ts`). */
+    if (conversationInstructions !== '' && !placesTurnContext(agent)) {
       runDate ??= formatRunDateContext(promptClock) ?? '';
       if (runDate !== '') {
         additionalInstructions = additionalInstructions
@@ -3610,7 +3618,11 @@ export async function createRun({
       tools,
       clientOptions: llmConfig,
       instructions: systemContent,
-      conversation_instructions: conversationInstructions || undefined,
+      conversation_instructions: conversationInstructionsFor(
+        agent,
+        appConfig,
+        conversationInstructions,
+      ),
       additional_instructions:
         frameDynamicInstructions({
           instructions: additionalInstructions,

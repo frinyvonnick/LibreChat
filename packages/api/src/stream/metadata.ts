@@ -241,5 +241,9 @@ export function sanitizeJobMetadata(metadata: Partial<GenerationJobMetadata>): J
   if (metadata.contextMeta) {
     patch.contextMeta = metadata.contextMeta;
   }
+  /** Fork (snotra): `snotra/promptCache.ts`. */
+  if (metadata.dynamicContext) {
+    patch.dynamicContext = metadata.dynamicContext;
+  }
   return patch;
 }

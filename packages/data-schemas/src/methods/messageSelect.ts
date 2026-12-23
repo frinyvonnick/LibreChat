@@ -21,6 +21,8 @@ export const CLIENT_MESSAGE_SELECT: string = [
   '-langfuseDestinationIds',
   '-langfuseRunId',
   '-metadata.thoughtSignatures',
+  /** Fork (snotra): the turn's context (memories, file paths) only serves the next model request. */
+  '-metadata.dynamicContext',
   /** What the agent API needs to return or continue a stored response; up to ~700 KB a turn. */
   '-metadata.responseReceipt',
   '-content.tool_call.backgroundTask.resultClaim',

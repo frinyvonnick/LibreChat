@@ -105,6 +105,8 @@ export * from './memory';
 export * from './modelSpecs';
 /* Agents */
 export * from './agents';
+/* Fork (snotra): prompt cache of a custom endpoint */
+export * from './snotra/promptCache';
 /* Actions */
 export * from './actions';
 /* Prompts */

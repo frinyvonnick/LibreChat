@@ -6383,6 +6383,8 @@ export class RedisJobStore implements IJobStoreV2 {
       /** Calibration and fading state captured at a HITL pause; without this line
        *  every Redis deployment would resume with no tier to seed. */
       contextMeta: data.contextMeta ? JSON.parse(data.contextMeta) : undefined,
+      /** Fork (snotra): `snotra/promptCache.ts`. */
+      dynamicContext: data.dynamicContext || undefined,
       ...(data.assistantProtected === '1' && { assistantProtected: true }),
       ...(data.assistantBatch === '1' && { assistantBatch: true }),
       assistantPolicyDigest: data.assistantPolicyDigest,

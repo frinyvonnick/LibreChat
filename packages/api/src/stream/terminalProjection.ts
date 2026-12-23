@@ -143,8 +143,16 @@ function projectMessage<T>(message: T): T {
   }
   let projected: Record<string, unknown> | undefined;
 
-  if (isRecord(message.metadata) && 'thoughtSignatures' in message.metadata) {
-    const { thoughtSignatures: _signatures, ...metadata } = message.metadata;
+  /** Fork (snotra): `dynamicContext` (memories, file paths) only serves the next model request. */
+  if (
+    isRecord(message.metadata) &&
+    ('thoughtSignatures' in message.metadata || 'dynamicContext' in message.metadata)
+  ) {
+    const {
+      thoughtSignatures: _signatures,
+      dynamicContext: _dynamicContext,
+      ...metadata
+    } = message.metadata;
     projected = { ...message, metadata };
   }
   for (const field of TRANSIENT_MESSAGE_FIELDS) {
