@@ -17,7 +17,6 @@ import type { TStartupConfig, TAttachment, TFile } from 'librechat-data-provider
 import type { PhrasingContent } from 'mdast';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { Artifact } from '~/common';
-import { CANVAS_PAGE_ARTIFACT_TYPE } from '~/components/Artifacts/canvasDropTools'; // fork (snotra)
 import { MCP_APP_ARTIFACT_TYPE } from '~/components/MCPUIResource/mcpAppArtifact'; // fork (snotra)
 import { MERMAID_ARTIFACT_TYPE } from '~/common/artifacts';
 import { getCodeBlockFilename } from './downloadFile';
@@ -486,8 +485,8 @@ export function isPreviewOnlyArtifact(type: string | null | undefined): boolean 
   if (type == null) {
     return false;
   }
-  if (type === CANVAS_PAGE_ARTIFACT_TYPE || type === MCP_APP_ARTIFACT_TYPE) {
-    return true; // fork (snotra): a canvas-drop page or an MCP App has no source view
+  if (type === MCP_APP_ARTIFACT_TYPE) {
+    return true; // fork (snotra): an MCP App has no source view
   }
   return PREVIEW_ONLY_ARTIFACT_TYPES.has(normalizeArtifactType(type) as ToolArtifactType);
 }

@@ -51,6 +51,7 @@ function getPublishedPolicy(
   }
   return {
     ...policy,
+    dedicatedSandboxes: startupConfig?.mcpAppDedicatedSandboxes, // fork (snotra)
     cspLimits: resolveMCPAppCspLimits(policy.cspLimits),
     maxActiveViews: validLimit(
       policy.maxActiveViews,

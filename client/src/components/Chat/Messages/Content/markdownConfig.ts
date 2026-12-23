@@ -68,7 +68,7 @@ export const getRehypePlugins = (modules: RehypeModules | null): PluggableList =
 
 export const getMarkdownComponents = (): { [nodeType: string]: ElementType } => ({
   code,
-  a: CanvasPageAnchor, // fork (snotra): a link to a canvas-drop page opens the panel
+  a: CanvasPageAnchor, // fork (snotra): a link to a canvas-drop page reopens its MCP App
   p,
   img,
   table,

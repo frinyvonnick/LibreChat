@@ -1,7 +1,6 @@
 /**
- * Fork (snotra): canvas-drop serves its pages on `<slug>.<host of its MCP server>`. The embed
- * route checks entry addresses against this host, and the startup config hands it to the
- * client, which checks page addresses against it in turn.
+ * Fork (snotra): canvas-drop serves its pages on `<slug>.<host of its MCP server>`. The startup
+ * config hands this host to the client, which checks reply links to pages against it.
  */
 const CANVAS_DROP_SERVER_NAME = 'canvas-drop';
 

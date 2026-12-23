@@ -32,6 +32,7 @@ import {
   useMCPAppsPolicy,
 } from '~/Providers';
 import { logger } from '~/utils';
+import { appViewSandbox, useDedicatedSandboxes } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
 
 type MessageContentBlock = { type?: string; text?: string };
 
@@ -173,6 +174,7 @@ export function useAppBridge({
   const { cspLimits, maxActionPreviewChars } = useMCPAppsPolicy();
   const queryClient = useQueryClient();
   const viewId = useId();
+  const viewSandbox = appViewSandbox(resource.serverName, useDedicatedSandboxes()); // fork (snotra)
   const effectGenerationRef = useRef(0);
   const activeEffectRef = useRef<{ generation: number; queryKey: string } | null>(null);
   // The csp actually delivered to the sandbox document, which is what bounds the app's own egress.
@@ -554,7 +556,7 @@ export function useAppBridge({
           html: next.html,
           csp: next.csp as never,
           permissions: next.permissions as never,
-          sandbox: 'allow-scripts allow-forms',
+          sandbox: viewSandbox, // fork (snotra)
         });
       } catch (err) {
         resourceSent = false;
