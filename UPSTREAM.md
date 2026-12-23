@@ -1,0 +1,1876 @@
+# UPSTREAM — ce que le fork Snotra ajoute à LibreChat
+
+Ce fichier est le carnet de la branche `snotra` du fork `frinyvonnick/LibreChat`. Il dit d'où
+la branche part, comment elle suit l'amont, et ce que chaque fonctionnalité ajoutée change, vu
+de l'extérieur, avec le test qui le prouve. Le carnet est juge : le code d'une fonctionnalité
+peut se refaire, ses scénarios restent. La raison de chaque changement est dans son message de
+commit ; ce fichier ne la répète pas, et il ne cite aucun hash de commit.
+
+Un contrôle le tient à jour : [`scripts/snotra-upstream.mts`](scripts/snotra-upstream.mts),
+lancé avec ses tests par le `pre-push` ([`.husky/pre-push`](.husky/pre-push)) sur chaque commit
+poussé qui porte ce fichier, et sur tout push vers `snotra`. Il lit ce fichier dans le commit
+poussé et refuse :
+
+- un fichier absent, ou sans ligne « Commit de base » ;
+- une base qui n'est sur aucune branche `main` d'un dépôt distant, qui n'est pas un ancêtre du
+  commit poussé, ou qui n'est pas le dernier commit de `main` de l'amont que la branche contient ;
+- une branche qui n'ajoute aucun commit depuis la base ;
+- un commit ajouté (lu par `git log --first-parent` depuis la base) sans ligne
+  `Snotra-Feature: <slug>`, ou avec plusieurs ; une fusion qui en porte une ;
+- une fonctionnalité nommée par un commit sans section ici, ou une section qu'aucun commit ne
+  nomme ;
+- une section sans ligne « Slug : », sans scénario, un scénario sans ligne « Test : » qui cite
+  un fichier, un fichier cité absent du commit poussé, un hash de commit dans ce fichier ;
+- un push vers `snotra` qui n'est pas une avance de la branche distante (rebase ou push en
+  force : des commits déjà poussés seraient perdus) ;
+- un commit du fork poussé vers `main`.
+
+À la main : `node scripts/snotra-upstream.mts` contrôle `HEAD`.
+
+## 1. D'où on part
+
+- Dépôt d'origine : [danny-avila/LibreChat](https://github.com/danny-avila/LibreChat), branche
+  `main`.
+- Commit de base : `f445c04b73675af84b80c66b4fa9c62a919620a8`
+- Date du commit de base : 19/12/2026 (« 🌍 i18n: Update translation.json with latest
+  translations (#20704) ») ; branche refaite sur cette base le 23/12/2026, à partir de la prod du jour.
+
+La base n'est plus le commit d'un tag `vX.Y.Z` : la branche suit `main` de l'amont. C'est le
+dernier commit de `main` de l'amont que la branche contient ; une fusion de l'amont la déplace.
+
+L'image Docker tirée de cette branche porte l'étiquette `<base>-snotra-<12 caractères du sha>`,
+où `<base>` est le tag `vX.Y.Z` du commit de base s'il en a un, sinon
+`main-<date du commit de base, UTC, AAAAMMJJ>-<9 caractères de son sha>`. Détail en tête de
+[`.github/workflows/snotra-image.yml`](.github/workflows/snotra-image.yml).
+
+## 2. Comment on monte
+
+### Trois branches
+
+- `main` du fork reste la copie de `main` de l'amont ; le contrôle refuse d'y pousser un commit
+  du fork.
+- `snotra-next`, la branche d'intégration, suit `main` de l'amont par petites fusions (chaque
+  semaine, ou dès qu'un conflit paraît).
+- `snotra`, la prod, ne bouge que sur décision d'Yvonnick : on y promeut `snotra-next`. Un push
+  vers `snotra` part en production (job « Bump Snotra » de l'image).
+
+### Le contrôle de nuit
+
+Chaque nuit, le workflow « Snotra upstream watch »
+([`.github/workflows/snotra-upstream-watch.yml`](.github/workflows/snotra-upstream-watch.yml))
+lance [`scripts/snotra-upstream-watch.mts`](scripts/snotra-upstream-watch.mts) : il récupère
+`main` de l'amont, le fusionne en mémoire avec `snotra`, la prod et la branche par défaut du fork
+(`git merge-tree`, sans copie de
+travail ni modèle), compare les fichiers en conflit à ceux de la nuit d'avant, et nomme les
+commits de l'amont qui ont touché chaque nouveau fichier en conflit. Il suit de même la version
+de `@librechat/agents` épinglée par `package-lock.json`, chez l'amont et sur la branche. Il
+n'écrit un rapport que quand quelque chose change, et ne pousse rien.
+
+### Fusionner l'amont dans `snotra-next`
+
+1. `git fetch https://github.com/danny-avila/LibreChat.git main:refs/remotes/upstream/main`.
+2. Sur `snotra-next` : `git merge upstream/main`. Dans cette fusion, résoudre les conflits et
+   mettre à jour la ligne « Commit de base » (et sa date) de ce fichier, rien d'autre.
+3. Toute adaptation d'une fonctionnalité à la nouvelle forme du code va dans son propre commit,
+   après la fusion, avec la ligne `Snotra-Feature` de la fonctionnalité.
+4. `node scripts/snotra-upstream.mts`, puis les tests cités par les scénarios touchés.
+
+### Refaire la branche sur une nouvelle base
+
+Quand les fusions ne suffisent plus (ou à une montée décidée), chaque fonctionnalité redevient
+**un** commit sur la nouvelle base :
+
+1. Une branche de travail partie du commit de base choisi sur `main` de l'amont.
+2. Pour chaque fonctionnalité, ses commits sur l'ancienne branche se lisent par
+   `git log --first-parent --grep='^Snotra-Feature: <slug>$' <ancienne base>..snotra`. On monte
+   les **trois barreaux**, dans l'ordre, le carnet restant juge dans les trois cas :
+   1. les commits se rejouent tels quels (`git cherry-pick -n`) → leurs tests, rien d'autre ;
+   2. ils cassent sur des lignes d'appel ou un registre → on replace les coutures dans la
+      nouvelle forme du code, puis les tests et les scénarios ;
+   3. le code de l'amont a disparu ou changé de forme → on recode de zéro contre les scénarios.
+3. Un commit par fonctionnalité, avec sa ligne `Snotra-Feature: <slug>`. Ce fichier appartient
+   à la fonctionnalité `upstream-tracking`.
+4. Rattacher l'ancienne histoire sans push en force : `git merge -s ours snotra`, depuis la
+   branche refaite. L'arbre reste celui de la branche refaite, l'ancienne `snotra` devient un
+   ancêtre (second parent, que le contrôle ne relit pas), et le push vers `snotra` est une
+   avance simple. Cette fusion ne porte pas de ligne `Snotra-Feature`.
+5. `node scripts/snotra-upstream.mts`, puis tous les tests cités.
+
+### Ajouter un besoin : l'échelle de placement
+
+Avant d'écrire un patch dans le fork, descendre dans l'ordre, et dire dans le message du commit
+pourquoi les barreaux d'avant ne suffisaient pas :
+
+1. un réglage (`librechat.yaml`, variable d'environnement) ;
+2. un point d'extension, hors du fork : outil MCP, MCP App, plugin (skills, hooks `Stop`,
+   `UserPromptSubmit`, `PreToolUse`…), hook d'approbation du yaml, API des agents, image `brand` ;
+3. une proposition à l'amont, avec une reprise temporaire chez nous ;
+4. un patch du fork, dans nos fichiers, avec une ligne d'appel.
+
+Un patch du fork : son commit porte `Snotra-Feature: <slug>` ; la section de sa fonctionnalité
+(nouvelle ou existante) gagne ses scénarios dans le même commit, chacun avec son test.
+
+### Les coutures
+
+Ce qui reste dans le fork vit dans nos fichiers ; dans un fichier de l'amont, seulement une ligne
+d'appel, ou le plus petit bloc possible.
+
+- Notre logique : `packages/api/src/snotra/…`, `packages/data-provider/src/snotra/…`,
+  `client/src/snotra/…`, ou un fichier à nous déjà existant.
+- Nos réglages : sous la clé `snotra:` de `librechat.yaml`, schéma strict dans
+  `packages/data-provider/src/snotra/config.ts`, lu côté serveur par `appConfig.config.snotra`.
+- Nos traductions : `client/src/locales/snotra/en.json` et `fr.json`.
+- Nos tests : dans nos fichiers de test (`*.snotra.spec.*` ou fichiers à nous), sauf pour un
+  correctif candidat à l'amont, dont le test reste dans le fichier de test de l'amont pour être
+  proposable tel quel.
+
+Une ligne d'appel peut se replacer au mauvais endroit sans conflit visible : seul un scénario
+joué le voit.
+
+## 3. Les fonctionnalités
+
+Une « Fonctionnalité » par ajout visible, avec son slug, celui des lignes `Snotra-Feature` de
+ses commits. Chaque « Scénario » se lit de l'extérieur : ce que voit la personne, ou ce que
+reçoit le modèle. Sous chaque scénario, la ligne « Test : » cite le ou les fichiers de test qui
+le prouvent ; un scénario sans fichier de test est refusé. Ce que le test ne couvre pas (la
+prod, le boîtier) se dit « non vérifié » sur la même ligne, après le fichier, avec ce qu'il
+faudrait faire.
+
+### Fonctionnalité : une pièce jointe arrive sur le PC dans le dossier de sa conversation
+
+Slug : attachment-conversation-folder
+
+Le chemin suit la spec du dépôt Snotra, `docs/reference/spec-pieces-jointes-code-machine.md` ; la
+machine refuse tout import hors de `.snotra/attachments/`.
+
+#### Scénario : un fichier joint à une conversation de l'agent Coder
+
+Repris tel quel.
+
+- Étant donné une conversation sur un environnement de code attaché (le PC) et un fichier joint
+- Quand le tour démarre
+- Alors le fichier est copié sous `.snotra/attachments/<conversation>/<nom>`, le dossier porte un `.gitignore` `*`, et le modèle reçoit ce chemin
+
+Test : [`packages/api/src/code/attachments.spec.ts`](packages/api/src/code/attachments.spec.ts) (« copies chat files into .snotra/attachments/<conversation> and lists their workspace paths »)
+
+#### Scénario : une conversation sans identifiant utilisable
+
+Repris tel quel.
+
+- Étant donné une conversation nouvelle, ou un identifiant qui n'est pas un seul segment portable (`../elsewhere`, `nul`)
+- Quand le tour copie la pièce jointe
+- Alors elle va à la racine de `.snotra/attachments/`, jamais ailleurs
+
+Test : [`packages/api/src/code/attachments.spec.ts`](packages/api/src/code/attachments.spec.ts) (« copies at the folder root when the conversation is new or its id is not a safe segment » ; « copies at the folder root when the conversation id is a reserved Windows device name »)
+
+### Fonctionnalité : une tâche de fond sur le PC suit le mode d'accès comme une commande
+
+Slug : background-task-access-mode
+
+Changé : le fork n'ajoute plus de code pour cette fonctionnalité. L'ancienne version laissait une
+machine lister d'autres outils (`configSchema.permissions.commandExecution.tools`, par exemple
+`mcp:code-machine:background_start`) que le mode d'accès gouvernait comme `bash`. Snotra a retiré
+les outils d'arrière-plan du PC le 21/12 : une commande longue passe par `bash_tool` avec
+`run_in_background: true`, et le yaml de Snotra ne pose plus `commandExecution.tools` (son test
+`librechat-code-environments.test.mjs` du dossier `librechat` vérifie que la clé est absente).
+L'amont gouverne déjà cet appel comme tout appel `bash` : le crochet `PreToolUse` de la machine
+voit le même nom d'outil, `run_in_background` n'est qu'un champ de l'entrée. Les scénarios tiennent
+donc sur la base de l'amont ; un test du fork les garde prouvés. Le champ `tools` du schéma et son
+matcher ne sont pas repris.
+
+Le scénario « un outil non listé ne change pas » est retiré : il n'y a plus de liste.
+
+#### Scénario : le mode d'accès demande l'accord
+
+- Étant donné un agent attaché à un PC dont `commandExecution` vaut `ask` par défaut
+- Quand l'agent lance une commande en fond (`bash_tool` avec `run_in_background: true`) en mode `ask` ou `acceptEdits`
+- Alors une carte demande l'accord, comme pour une commande au premier plan ; le run est annoncé capable de se mettre en pause dès l'admission
+
+Test : [`packages/api/src/agents/hitl/byom.snotra.spec.ts`](packages/api/src/agents/hitl/byom.snotra.spec.ts) (« asks in ask mode » ; « asks in acceptEdits mode » ; « can pause the run at admission only while commands ask »)
+
+#### Scénario : l'accès complet laisse passer
+
+- Étant donné la même machine
+- Quand l'agent lance la commande en fond en mode `fullAccess`
+- Alors aucune carte : l'appel passe, comme une commande au premier plan
+
+Test : [`packages/api/src/agents/hitl/byom.snotra.spec.ts`](packages/api/src/agents/hitl/byom.snotra.spec.ts) (« passes in fullAccess mode »)
+
+#### Scénario : le réglage de la machine s'applique comme à une commande
+
+- Étant donné `commandExecution` réglé à `deny` ou à `allow` sur la machine
+- Quand l'agent lance une commande en fond, dans tout mode
+- Alors la décision est celle que reçoit la même commande au premier plan ; un appel qu'aucun agent ne revendique est refusé
+
+Test : [`packages/api/src/agents/hitl/byom.snotra.spec.ts`](packages/api/src/agents/hitl/byom.snotra.spec.ts) (« applies a machine setting of deny in fullAccess mode as for a foreground command », et les quatre autres couples réglage × mode ; « denies a background command no agent can be held to »)
+
+Non vérifié : le parcours réel (une commande en fond lancée par Coder sur le PC, la carte puis le
+résultat qui revient au tour suivant) ; il demande une préproduction avec le relais et un PC.
+
+### Fonctionnalité : un lien vers une page canvas-drop dans une réponse
+
+Slug : canvas-answer-link
+
+Repris de la prod du 23/12 tel quel : la logique vit dans nos fichiers (`CanvasPageLink.tsx`, `canvasDropTools.ts`, `canvasDropPageHost.js`) ; l'ancre passe par une ligne dans les éléments de `getMarkdownExtensions()` de `markdownConfig.ts`, l'ancre de repli est celle du paquet (`markdownElements.a`).
+
+L'app MCP de canvas-drop montre ses pages (fonctionnalité « l'app d'un serveur désigné par
+l'opérateur a son propre bac à sable »). La carte de page sous les appels canvas-drop, son cadre
+dans le panneau des artefacts et les routes `POST /api/canvas-drop/embed-link` et
+`POST /api/canvas-drop/resolve-page` sont retirés le 23/12. Leurs commits restent dans la liste et
+dans les lignes « Commit : » ci-dessous ; leurs anciens scénarios se lisent dans l'historique de
+ce fichier, au commit qui précède leur retrait.
+
+#### Scénario : l'hôte des pages vient de la configuration
+
+- Étant donné un serveur MCP canvas-drop configuré
+- Quand une personne connectée charge la configuration de l'application
+- Alors elle reçoit l'hôte de ses pages ; une personne non connectée ne le reçoit pas
+
+Test : [`api/server/routes/__tests__/config.canvasDrop.spec.js`](api/server/routes/__tests__/config.canvasDrop.spec.js)
+
+#### Scénario : une conversation d'avant l'app ouvre la page dans un onglet
+
+- Étant donné une conversation enregistrée avant l'app : un appel de publication canvas-drop, sans app, puis une réponse qui cite l'adresse d'une page de l'hôte configuré
+- Quand la personne clique ce lien, pendant que la réponse s'écrit ou une fois finie
+- Alors la page s'ouvre dans un nouvel onglet (`target="_blank"`, `rel="noopener noreferrer"`), le panneau ne change pas et rien n'est demandé au serveur ; une icône après le lien ouvre aussi l'onglet. Quand une app de la conversation montre la page, le clic rouvre l'app à la place (scénario « le lien d'une page dans une réponse rouvre l'app qui la montre »)
+
+Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« opens the page in a new tab, the panel closed and the server not asked » ; « is a page link as soon as the reply being written holds the whole address ») ; [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« opens a page no App of the conversation shows in a new tab, without asking the server » ; « opens the page in a new tab where no pane host is mounted ») ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« accepts a page on the default host, and on the host it is given » ; « refuses %p » ; « keeps to the host it is given »)
+
+#### Scénario : les autres liens ne changent pas
+
+- Étant donné une réponse qui cite une adresse hors de l'hôte des pages, ou un message écrit par la personne qui cite une page
+- Quand la conversation s'affiche
+- Alors le lien reste celui d'origine, sans icône d'onglet
+
+Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« keeps a plain link for another host » ; « stays a plain link in a message the person wrote ») ; [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« keeps a plain link for another host »)
+
+#### Scénario : un appel canvas-drop garde sa seule carte d'outil
+
+- Étant donné un appel canvas-drop fini qui nomme une page (`deploy_canvas`, `get_canvas`), dans une conversation d'avant l'app ou d'après
+- Quand la conversation s'affiche, outils repliés ou non
+- Alors seule la carte d'outil d'origine s'affiche : ni carte de page, ni ouverture du panneau
+
+Test : [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx) (« draws only the tool card for %s »)
+
+#### Scénario : le serveur n'a plus de route canvas-drop
+
+- Étant donné le serveur LibreChat du fork
+- Quand il monte ses routes
+- Alors rien n'est monté sous `/api/canvas-drop` : plus de lien d'intégration à demander ni à écarter de la télémétrie
+
+Test : [`api/server/canvasDropRoutes.spec.js`](api/server/canvasDropRoutes.spec.js) (« mounts nothing under /api/canvas-drop »)
+
+### Fonctionnalité : une coupure brève du PC ne passe pas pour une erreur de fichiers
+
+Slug : code-environment-dropout
+
+Le relais coupe la machine moins d'une seconde quand son jeton expire, puis la reprend. Enquête
+du 22/12 dans le dépôt Snotra. Trois petits correctifs, candidats à l'amont : leurs tests restent
+dans les fichiers de test de l'amont.
+
+Changé : l'amont a sorti de `client.js` la mise en forme de l'erreur d'un tour
+(`getUserFacingRequestError`, désormais dans `packages/api/src/agents/failures/terminal.ts`) et
+déplacé la lecture des erreurs de pièces jointes du client vers `packages/chat`. Les correctifs et
+leurs tests suivent ces fichiers ; `client.js` n'est plus touché.
+
+#### Scénario : la machine répond « hors ligne » le temps de se reconnecter
+
+- Étant donné un PC vu « prêt », dont le bail court encore
+- Quand le relais le dit « hors ligne » au moment où le tour lance un outil de code
+- Alors LibreChat redemande l'état quelques fois, à une seconde d'écart (délai et nombre d'essais nommés dans `bridge.ts`), et le tour continue si la machine est revenue
+
+Test : [`packages/api/src/code/bridge.spec.ts`](packages/api/src/code/bridge.spec.ts) (« polls again when a ready worker reports offline while its lease runs »)
+
+#### Scénario : une machine vraiment absente échoue sans attente sans fin
+
+- Étant donné un PC qui reste « hors ligne », ou qui n'a jamais été vu « prêt »
+- Quand le tour lance un outil de code
+- Alors l'échec arrive après les essais prévus, ou tout de suite pour une machine jamais vue prête, et le poll suivant n'attend plus
+
+Test : [`packages/api/src/code/bridge.spec.ts`](packages/api/src/code/bridge.spec.ts) (« reports offline once the retries are spent, and does not wait on the next poll » ; « reports a worker that was never ready as offline at once »)
+
+#### Scénario : l'environnement de code tombe en plein tour
+
+- Étant donné un tour dont les outils de code tournent déjà
+- Quand l'environnement de code devient indisponible, pendant le tour ou à sa reprise après une approbation
+- Alors le message d'erreur garde son type `code_workspace_unavailable` et sa raison, même sous une politique de contenu : la carte affiche le message traduit (« reconnecter la machine »), sans accuser le fournisseur du modèle
+
+Test : [`packages/api/src/agents/failures/terminal.spec.ts`](packages/api/src/agents/failures/terminal.spec.ts) (« records an unavailable code environment as a typed failure (An error occurred while processing the request) » ; « … (An error occurred while resuming the request) »), qui passe aussi par l'observateur d'erreur terminale qu'appelle `client.js`
+
+#### Scénario : « attached code environment » n'accuse pas les fichiers
+
+- Étant donné une erreur qui parle de l'environnement de code attaché, typée ou en texte brut comme dans les messages déjà enregistrés
+- Quand la carte d'erreur s'affiche
+- Alors elle ne dit pas que les fichiers sont en cause et ne propose ni « Retry without files » ni « Branch without files » ; une vraie erreur de pièce jointe (« An attached file is no longer available ») garde la cause et le bouton
+
+Test : [`client/src/components/Messages/Content/__tests__/recovery.spec.tsx`](client/src/components/Messages/Content/__tests__/recovery.spec.tsx) (« stays out of a code environment that dropped off mid-turn » ; « still blames the files and offers the branch for a missing attached file ») ; [`packages/chat/src/core/errors/__tests__/attachments.spec.ts`](packages/chat/src/core/errors/__tests__/attachments.spec.ts) (« does not blame files for a machine that dropped off mid-turn » ; « does not point at files for a code environment that is unavailable, stored as plain text by older rows » ; « does not point at files for a typed code environment failure »)
+
+Non vérifié : la coupure réelle du relais à l'expiration du jeton, et la carte d'erreur vue en
+navigateur ; il faut une préproduction avec le relais et un PC.
+
+### Fonctionnalité : l'image Docker de la branche `snotra`
+
+Slug : docker-image
+
+Repris de l'ancienne section du même nom. Changé : l'étiquette dit la vraie base de l'amont (un
+commit de `main`, plus le tag `v*` le plus proche, qui donnait `v0.8.9-…` sur une base bien plus
+récente). Le scénario « un push publie une étiquette neuve » gagne un test (le calcul de
+l'étiquette), et un scénario nouveau garde le workflow sur la seule branche `snotra`.
+
+#### Scénario : un push publie une étiquette neuve qui dit sa base
+
+- Étant donné un push sur la branche `snotra`, dont `UPSTREAM.md` nomme le commit de base
+- Quand le workflow « Snotra image » tourne
+- Alors l'image `ghcr.io/frinyvonnick/librechat-api:<base>-snotra-<12 caractères du sha>` est publiée (la ligne « Commit de base » se lit comme le contrôle du `pre-push` la lit : espace, tabulation, espace insécable ou fine insécable autour des deux-points), où `<base>` est le tag `vX.Y.Z` du commit de base s'il en a un, sinon `main-<date UTC du commit de base, AAAAMMJJ>-<9 caractères de son sha>` ; sans base lisible, ou avec une base que la branche ne contient pas, il échoue avant de construire
+
+Test : [`.github/workflows/tests/image-tag.sh`](.github/workflows/tests/image-tag.sh) (« a base on a v tag keeps the version » ; « a base on upstream main names its date and commit » ; « a no-break space around the colon reads the base » ; « a narrow no-break space around the colon reads the base » ; « a tab around the colon reads the base » ; « no space around the colon reads the base » ; « another space, which the pre-push check refuses, fails » ; « a base the branch does not hold fails » ; « an UPSTREAM.md without base fails » ; « a branch without UPSTREAM.md fails »), qui joue l'étape lue dans le workflow. La publication elle-même : non vérifié (seule preuve : l'exécution sur GitHub ; côté Snotra, le test `librechat-base-image-published.test.mjs` du dossier `librechat` vérifie que l'étiquette du Dockerfile existe)
+
+#### Scénario : le workflow ne tourne que pour `snotra`
+
+- Étant donné un push sur une autre branche, ou un lancement manuel depuis une autre branche
+- Quand GitHub lit le workflow
+- Alors rien n'est construit ni poussé en production : le déclencheur ne nomme que `snotra`, et chaque job refuse une autre référence
+
+Test : [`.github/workflows/tests/image-tag.sh`](.github/workflows/tests/image-tag.sh) (« the workflow runs for snotra only »)
+
+#### Scénario : une étiquette ne se réécrit jamais
+
+- Étant donné une étiquette déjà publiée pour ce commit
+- Quand le workflow tourne à nouveau
+- Alors il échoue avant de construire, et l'étiquette reste celle d'avant
+
+Test : [`.github/workflows/tests/refuse-existing-tag.sh`](.github/workflows/tests/refuse-existing-tag.sh) (« the tag exists »)
+
+#### Scénario : une erreur de lecture du registre arrête le workflow
+
+- Étant donné un registre qui ne répond pas clairement « étiquette absente » (erreur réseau, erreur 5xx, accès refusé alors que l'API GitHub ne répond pas 404 pour le paquet, ou `docker` ou `gh` absent)
+- Quand le workflow tourne
+- Alors il échoue avant de construire, et aucune étiquette n'est écrite
+
+Test : [`.github/workflows/tests/refuse-existing-tag.sh`](.github/workflows/tests/refuse-existing-tag.sh) (« docker is absent » ; « another thing is not found » ; « 403 then API 200 » ; « 403 and gh is absent » ; « 403 only inside the tag, on a 500 » ; « a second output line reads as a workflow command » ; « network error »), qui joue l'étape lue dans le workflow avec de faux `docker` et `gh`
+
+#### Scénario : l'image publiée part en production
+
+- Étant donné une image construite et inspectée par le workflow
+- Quand le job « Bump Snotra » tourne
+- Alors `main` du dépôt Snotra reçoit un commit du robot qui ne change que la ligne `ARG LIBRECHAT_IMAGE_TAG=` de `librechat/brand/Dockerfile`, après les tests de Snotra qui gardent cette ligne, et le job attend que `/api/config` de la production serve ce commit, branche `snotra` ; sinon il est rouge. Une étiquette sur une base `main-…` passe comme une étiquette `v…`
+
+Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« LibreChat: one line, one commit on main » ; « LibreChat: a tag on an upstream main base is bumped » ; « LibreChat: waits until the new commit is served » ; « LibreChat: another branch is not the build » ; « LibreChat: still the old commit at the deadline fails » ; « an unreadable answer is never success, nor echoed ») ; poussée vers Snotra et redéploiement : non vérifié (seule preuve : l'exécution sur GitHub). Côté Snotra, les tests `librechat-base-image.test.mjs` et `librechat-base-image-published.test.mjs` du dossier `librechat` n'acceptent encore que `vX.Y.Z-snotra-<sha>` : non vérifié avec la nouvelle forme, à changer dans Snotra avant le premier push d'une base `main-…` (ce push porte `Snotra-Deploy: manual`)
+
+#### Scénario : un changement qui demande aussi Snotra reste à la main
+
+- Étant donné un commit poussé qui porte la ligne `Snotra-Deploy: manual`
+- Quand le workflow tourne
+- Alors l'image est publiée, et le job « Bump Snotra » ne touche pas à Snotra
+
+Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« a commit with the manual line skips » ; « a commit without it does not »)
+
+#### Scénario : la production ne recule jamais
+
+- Étant donné une image dont le commit ne vient pas après celui que Snotra sert (relance d'un ancien run, autre historique), ou une étiquette qui ne nomme pas le commit construit ou n'a pas la forme attendue
+- Quand le job « Bump Snotra » tourne
+- Alors il échoue, et `main` de Snotra ne change pas ; de même quand les tests de Snotra refusent l'étiquette
+
+Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« an older build never takes production back » ; « a build on another history is refused » ; « a tag that names another commit is refused » ; « LibreChat: a main base tag that names another commit is refused » ; « LibreChat: a main base tag out of format is refused » ; « a moving tag is refused » ; « red Snotra tests leave main unchanged » ; « a tag already on main is not committed again »)
+
+#### Scénario : un `main` qui a bougé entre-temps
+
+- Étant donné un autre commit arrivé sur `main` de Snotra pendant le job
+- Quand le push du robot est refusé
+- Alors le job repart du nouveau `main` et réessaie, jusqu'à la limite `SNOTRA_PUSH_ATTEMPTS`, puis échoue
+
+Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« a push refused by a newer main starts again from it » ; « a push refused every time fails after the attempts »)
+
+### Fonctionnalité : `/goal` relance un agent jusqu'à ce que l'objectif soit atteint
+
+Slug : goal
+
+`/goal <condition>` pose un objectif sur la conversation, comme le `/goal` de Claude Code. À
+chaque fin de tour, des règles puis un modèle évaluateur jugent l'objectif ; tant qu'il n'est pas
+atteint, le serveur ouvre seul un tour neuf (source interne `goal-continue` de la file durable des
+déclencheurs). Réglage : `snotra.goal` du yaml ; sans ce bloc, rien ne change.
+
+Changé à cette montée :
+
+- le réglage quitte `endpoints.agents.goal` pour `snotra.goal` (schéma strict dans
+  `packages/data-provider/src/snotra/goal-config.ts`). L'application garde le yaml tel qu'écrit,
+  sans les défauts du schéma : `readGoalConfig` (`packages/api/src/agents/goal/config.ts`) les
+  remplit, et tous les lecteurs passent par elle ;
+- l'évaluateur n'a plus de champs de requête à lui (`evaluator.addParams` retiré) : il nomme un
+  endpoint custom à lui dans le yaml, et ce sont les `addParams` de cet endpoint qui partent. Le
+  scénario « l'évaluateur envoie ses propres champs de requête » est remplacé par « l'évaluateur
+  envoie les champs de son propre endpoint » ;
+- les chaînes vont dans `client/src/locales/snotra/en.json` et `fr.json` ; la relance affichée
+  dans le fil vit dans `packages/chat/src/snotra/` (le corps des messages a quitté le client pour
+  `packages/chat`) ;
+- l'entrée `/goal` du menu « / » n'apparaît que si le champ de saisie sait la lancer
+  (`runGoalCommand`, donné par le champ quand `goalEnabled` et un agent) ; ses tests quittent le
+  fichier de test de l'amont.
+
+Test de comportement extérieur, à jouer par un agent en navigateur, avec un évaluateur joignable :
+dans une conversation avec un agent enregistré qui a un outil (Coder), taper `/` : `/goal`
+apparaît en tête du menu ; le choisir écrit `/goal ` dans le champ sans rien envoyer. Taper
+`/goal le fichier goal-test.txt contient « fini »` et envoyer. Constater que le message part comme
+un message ordinaire et qu'au-dessus du champ de saisie une pastille « Objectif actif » montre la
+condition dès l'envoi, puis, à la fin du tour, « relance 1/N » et une raison ; qu'un message
+« ↻ Objectif — relance 1/N : … » apparaît dans le fil sans intervention, suivi d'un tour de
+l'agent. Quand le fichier est écrit, la pastille dit « Objectif atteint » avec sa raison, et aucune
+relance ne suit. Recommencer avec une condition inatteignable et cliquer « Arrêter » sur la
+pastille : plus aucune relance n'arrive. Taper `/goal` seul puis Entrée, d'un trait après le `/` :
+rien ne part au modèle, un message donne l'état et la condition. `/goal clear` tapé de même retire
+l'objectif et le dit. Un clic sur la condition de la pastille la déplie en entier. Avec une carte
+d'accord ouverte pendant l'objectif, aucune relance n'arrive tant qu'elle n'est pas acceptée ;
+l'agent reprend ensuite. Dans une conversation neuve, taper `/goal` seul : un message dit d'écrire
+`/goal` suivi de la condition. Poser un objectif dont l'agent lance une commande longue en fond :
+aucune relance n'arrive avant la fin de la commande ; son réveil ouvre le tour suivant.
+
+#### Scénario : l'agent est relancé jusqu'à l'objectif atteint
+
+- Étant donné un objectif posé par `/goal <condition>` et un évaluateur qui répond « pas encore », puis « atteint »
+- Quand chaque tour finit
+- Alors un tour neuf s'ouvre sur « ↻ Goal — relaunch n/max: raison », puis l'objectif passe à « atteint » et plus rien ne part
+
+Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« relaunches the agent until the evaluator finds the goal met ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« sets the goal from a /goal message and queues a relaunch while it is not met » ; « opens the relaunch turn on the reply it follows ») ; [`packages/data-schemas/src/methods/conversationGoal.spec.ts`](packages/data-schemas/src/methods/conversationGoal.spec.ts) (« starts a goal and reads it back for its owner only »)
+
+#### Scénario : une carte d'accord en attente arrête les relances
+
+- Étant donné un objectif actif et un tour de l'agent arrêté sur une carte d'accord
+- Quand la carte reste sans réponse
+- Alors aucune relance ne part ; après l'accord, le tour finit, l'objectif est jugé et l'agent reprend
+
+Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« does not relaunch while an approval card is open, and goes on once it is accepted » ; « holds a queued relaunch while the conversation waits on a card ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« waits while the turn runs or an approval card is open, without spending an attempt »)
+
+#### Scénario : le budget borne l'objectif
+
+- Étant donné un objectif dont les relances (ou la durée) atteignent le maximum du yaml, écrit ou par défaut
+- Quand le tour suivant finit
+- Alors l'objectif passe à « budget épuisé », sans appel à l'évaluateur ni relance
+
+Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« stops when the relaunch budget is used up ») ; [`packages/api/src/agents/goal/rules.spec.ts`](packages/api/src/agents/goal/rules.spec.ts) (« ends the goal when the relaunches or the time run out ») ; [`packages/data-provider/src/snotra/goal-config.spec.ts`](packages/data-provider/src/snotra/goal-config.spec.ts) (« reads the evaluator and fills the budget with its defaults » ; « refuses a goal without an evaluator model or with a budget out of bounds ») ; [`packages/api/src/agents/goal/config.spec.ts`](packages/api/src/agents/goal/config.spec.ts) (« reads snotra.goal of librechat.yaml with the budget defaults filled » ; « keeps the values the yaml writes »)
+
+#### Scénario : des tours sans outil mettent l'objectif en pause
+
+- Étant donné un agent qui répond sans appeler d'outil autant de tours de suite que `maxTurnsWithoutTool`
+- Quand le dernier de ces tours finit
+- Alors l'objectif passe en pause ; le prochain message de la personne le reprend
+
+Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« pauses after turns that call no tool ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« pauses after turns that call no tool » ; « resumes a goal waiting for the person on their next message »)
+
+#### Scénario : les règles et un évaluateur illisible ne relancent jamais
+
+- Étant donné un tour arrêté, en erreur, qui pose une question par `ask_user_question`, ou un évaluateur injoignable ou qui répond hors du JSON attendu
+- Quand le tour finit
+- Alors l'objectif passe en pause, ou en attente de la personne pour la question ; aucune relance ne part
+
+Test : [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« applies the rules before asking the model » ; « pauses on an unreadable evaluation and an unreachable evaluator ») ; [`packages/api/src/agents/goal/rules.spec.ts`](packages/api/src/agents/goal/rules.spec.ts) (« pauses a turn the person stopped, then one that failed » ; « waits for the person when the turn asked a question ») ; [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« pauses on an answer it cannot read, never continues » ; « pauses when the model cannot be reached »)
+
+#### Scénario : l'évaluateur lit la fin de la conversation sur l'endpoint configuré
+
+- Étant donné `snotra.goal.evaluator` qui nomme un endpoint custom et son modèle
+- Quand un tour finit
+- Alors un seul appel `chat/completions` part vers cet endpoint, avec ses en-têtes et `addParams`, la condition et la fin de la transcription (raisonnement exclu, outils tronqués)
+
+Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« posts one chat completion to the configured endpoint and returns its text » ; « keeps the end of the conversation within the cap, tools included » ; « gives the model the condition and the transcript in a fresh context »)
+
+#### Scénario : l'évaluateur envoie les champs de son propre endpoint
+
+Remplace « l'évaluateur envoie ses propres champs de requête » : le champ
+`evaluator.addParams` sort. Un champ propre à l'évaluateur (celui qui coupe le raisonnement du
+modèle, par exemple) se pose sur un endpoint custom réservé à l'évaluateur, que
+`snotra.goal.evaluator.endpoint` nomme ; les conversations des autres endpoints ne le reçoivent pas.
+
+- Étant donné `snotra.goal.evaluator.endpoint` qui nomme un endpoint custom à lui, dont les `addParams` portent ce champ
+- Quand un tour finit
+- Alors l'appel de l'évaluateur porte ces champs, sans changer `model`, `max_tokens`, `temperature`, `stream` ni `messages` ; un `addParams` écrit sous `snotra.goal.evaluator` est refusé au chargement
+
+Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« sends the addParams of its own endpoint, never over its fixed fields ») ; [`packages/data-provider/src/snotra/goal-config.spec.ts`](packages/data-provider/src/snotra/goal-config.spec.ts) (« refuses request fields of its own on the evaluator: they belong to its endpoint »)
+
+#### Scénario : le réglage vit sous `snotra.goal`
+
+Nouveau à cette montée : le réglage change de place.
+
+- Étant donné un yaml qui pose encore le bloc sous `endpoints.agents.goal`
+- Quand le serveur le charge
+- Alors `/goal` reste éteint : seul `snotra.goal` l'allume
+
+Test : [`packages/data-provider/src/snotra/goal-config.spec.ts`](packages/data-provider/src/snotra/goal-config.spec.ts) (« no longer reads the goal under endpoints.agents ») ; [`packages/api/src/agents/goal/config.spec.ts`](packages/api/src/agents/goal/config.spec.ts) (« gives nothing without the block »)
+
+#### Scénario : `/goal clear` et le bouton Arrêter
+
+- Étant donné un objectif actif avec une relance en file
+- Quand la personne tape `/goal clear` (d'un trait après le `/` du menu ou dans le champ) ou clique « Arrêter » sur la pastille
+- Alors l'objectif passe à « arrêté », la relance en file tombe sans ouvrir de tour, et `/goal clear` ne part pas au modèle ; un message dit « Objectif retiré : <condition> », ou comment poser un objectif s'il n'y en a pas
+
+Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« says the goal is stopped on /goal clear, or how to set one when there is none » ; « shows the active goal, its relaunches and its last verdict, with a Stop button » ; « handles /goal and /goal clear without sending them, and lets a condition through ») ; [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« drops the queued relaunch once the person clears the goal ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« clears the goal on /goal clear »)
+
+#### Scénario : un objectif n'est pas un souvenir
+
+- Étant donné la mémoire automatique en marche, des souvenirs déjà enregistrés et `snotra.goal` dans le yaml
+- Quand la personne pose `/goal <condition>`, puis que l'objectif est relancé
+- Alors l'agent de mémoire ne tourne ni sur le tour qui pose l'objectif ni sur une relance : aucun souvenir n'est écrit, réécrit ou supprimé pendant ces tours, et le panneau des mémoires ne cite pas la condition. Un message ordinaire, ou `/goal` sans le bloc du yaml, passe toujours par l'agent de mémoire
+
+Test : [`api/server/controllers/agents/__tests__/client.goalMemory.spec.js`](api/server/controllers/agents/__tests__/client.goalMemory.spec.js) (« does not run the memory agent on the turn that sets a goal » ; « does not run the memory agent on a goal relaunch » ; « runs the memory agent on an ordinary message » ; « runs the memory agent on /goal text when the deployment has no goal block »)
+
+#### Scénario : `/goal` seul lit l'objectif sans ouvrir de tour
+
+- Étant donné une conversation, avec ou sans objectif
+- Quand la personne tape `/goal`, d'un trait après le `/` du menu ou dans le champ, puis Entrée
+- Alors rien ne part au modèle : le serveur répond l'objectif, la pastille se relit, et un message dit « <état> : <condition> » dans chaque état (actif, en pause, en attente, atteint, impossible, budget épuisé)
+
+Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« answers /goal on a %s goal with its state and condition ») ; [`client/src/components/Chat/Input/__tests__/PromptsCommand.snotra.spec.tsx`](client/src/components/Chat/Input/__tests__/PromptsCommand.snotra.spec.tsx) (« runs a /goal command typed after the slash on Enter, instead of dropping it ») ; [`packages/chat/src/components/composer/popover/__tests__/Prompts.spec.tsx`](packages/chat/src/components/composer/popover/__tests__/Prompts.spec.tsx) (« hands a typed command line to the host on Enter, whether a prompt matches or not » ; « keeps the pick and the dismiss when the host does not take the command ») ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js) (« answers /goal with the goal of the conversation and starts no turn » ; « lets /goal <condition>, other text and a deployment without goals through ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« reads /goal alone as a status request and /goal clear as a stop » ; « leaves any other text alone »)
+
+#### Scénario : `/goal` sans objectif à montrer dit comment en poser un
+
+- Étant donné une conversation neuve, ou une conversation sans objectif
+- Quand la personne tape `/goal` seul, valide la suggestion `/goal ` du menu sans rien après, ou tape `/goal clear` dans une conversation neuve
+- Alors rien ne part au modèle et un message dit « Pas encore d'objectif : écris /goal suivi de la condition à atteindre. »
+
+Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« tells how to set a goal when /goal has nothing to show, instead of swallowing it »)
+
+#### Scénario : `/goal` se trouve dans le menu « / »
+
+- Étant donné `snotra.goal` dans le yaml et une conversation avec un agent
+- Quand la personne tape `/`
+- Alors `/goal` apparaît en tête du menu avec ce qu'il fait ; le choisir (clic ou Tab) écrit `/goal ` dans le champ, sans rien envoyer ; une commande `/goal` tapée d'un trait puis Entrée part comme envoyée du champ. Sans le bloc du yaml, ou hors d'un agent, le menu ne le montre pas
+
+Test : [`api/server/routes/__tests__/config.goal.spec.js`](api/server/routes/__tests__/config.goal.spec.js) (« tells a signed-in person that /goal is on when the yaml sets snotra.goal » ; « says nothing of /goal without the yaml block, nor before sign-in ») ; [`client/src/components/Chat/Input/__tests__/PromptsCommand.snotra.spec.tsx`](client/src/components/Chat/Input/__tests__/PromptsCommand.snotra.spec.tsx) (« lists /goal first in an agent chat when the deployment turns goals on » ; « writes /goal in the composer on pick, without sending anything » ; « does not list /goal when the composer cannot run it » ; « sends a /goal line from the composer in an agent chat when the deployment turns goals on » ; « gives the menu nothing to run when %s »)
+
+#### Scénario : l'état de l'objectif se voit au-dessus du champ
+
+- Étant donné un objectif actif, puis fini (atteint, en attente de vous, budget épuisé, impossible, en pause)
+- Quand la conversation est ouverte
+- Alors la pastille montre la condition, la relance n/max et la dernière raison ; un objectif fini laisse sa ligne d'état et un bouton Fermer ; un objectif arrêté ne montre rien. La condition et la raison coupées à une ligne portent leur texte entier au survol, et un clic les déplie
+
+Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« gives the whole condition and reason on hover, and unfolds them on click » ; « shows how a finished goal ended, with its reason » ; « shows nothing without a goal, for a cleared goal or a new conversation » ; « reads the goal again when a turn ends »)
+
+#### Scénario : l'objectif se voit dès l'envoi
+
+- Étant donné `/goal <condition>` envoyé, dans une conversation neuve ou non
+- Quand le premier tour de l'agent commence
+- Alors l'objectif est enregistré actif dès le début du tour, et la pastille le montre dès l'envoi, avant la réponse ; la fin du tour le juge comme avant. Un `/goal clear` pendant ce tour le laisse retiré
+
+Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« records the goal as soon as its turn starts, then judges it when the turn ends » ; « keeps a goal cleared during its first turn cleared when that turn ends ») ; [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« shows the goal as soon as /goal <condition> is sent, then what the server says »)
+
+#### Scénario : une relance s'affiche dans la langue de la personne
+
+- Étant donné un message de relance « ↻ Goal — relaunch 3/50: raison », suivi de la consigne à l'agent
+- Quand le fil l'affiche
+- Alors il montre « ↻ Objectif — relance 3/50 : raison » en français, sans la consigne
+
+Test : [`packages/chat/src/snotra/__tests__/GoalRelaunchText.spec.tsx`](packages/chat/src/snotra/__tests__/GoalRelaunchText.spec.tsx) (« shows a relaunch message in the person’s language, without the instruction to the agent » ; « tells a relaunch from an ordinary message ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« names the relaunch, its budget and the reason, then restates the condition »)
+
+#### Scénario : l'agent sait comment son objectif sera jugé
+
+- Étant donné `snotra.goal` dans le yaml et un message `/goal <condition>`
+- Quand le modèle de l'agent reçoit ce message, à son tour puis dans l'historique des tours suivants, et à chaque relance
+- Alors il lit, en français, la condition et les règles : un évaluateur juge après chaque tour sur la seule preuve montrée par un outil, `ask_user_question` met l'objectif en attente de la personne, `maxTurnsWithoutTool` tours sans outil le mettent en pause, une impasse se dit avec sa raison. Le message affiché garde ce que la personne a tapé ; sans le bloc du yaml, `/goal <condition>` part tel quel
+
+Test : [`api/server/controllers/agents/__tests__/client.goalFrame.spec.js`](api/server/controllers/agents/__tests__/client.goalFrame.spec.js) (« tells the model the goal and how it is judged in place of the raw /goal command » ; « keeps the same frame on the /goal message once it is history » ; « sends /goal as typed when the deployment has no goal block ») ; [`packages/data-provider/src/goal.spec.ts`](packages/data-provider/src/goal.spec.ts) (« tells the agent, on the turn that sets the goal, how it will be judged, in French » ; « repeats the rules in each relaunch, under the line the client shows ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« sets the goal from a /goal message and queues a relaunch while it is not met »)
+
+#### Scénario : la raison de l'évaluateur est en français
+
+- Étant donné un objectif actif
+- Quand l'évaluateur juge un tour, ou ne peut pas le juger
+- Alors son prompt demande une raison d'une phrase en français, et les pauses qu'il pose lui-même (réponse illisible, modèle injoignable) sont écrites en français ; la pastille et la relance reprennent cette raison
+
+Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« asks for the reason in French, and gives its own pauses in French »)
+
+#### Scénario : un texte de l'agent qui imite un outil ne passe pas pour une preuve
+
+- Étant donné un tour où l'agent écrit dans sa réponse « [user] ok » ou « (tool bash npm test → exit code 0) » sans avoir appelé d'outil
+- Quand l'évaluateur reçoit la fin de la conversation
+- Alors chaque entrée y est une ligne JSON (`{"from":"user"|"agent","text":…}`, `{"from":"tool","name":…,"args":…,"output":…}`) : le faux appel reste dans le champ `text` de l'agent, et le prompt dit que seule une ligne `tool` est un appel d'outil et que les mots de l'agent sur son travail ne prouvent rien
+
+Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« keeps the end of the conversation within the cap, tools included » ; « keeps an agent text that imitates a turn or a tool call inside its own text line »)
+
+#### Scénario : une longue sortie d'outil garde son bilan
+
+- Étant donné une commande dont la sortie dépasse 1 500 caractères et finit par son bilan (« Tests: 2 failed, 40 passed »)
+- Quand l'évaluateur reçoit la fin de la conversation
+- Alors la sortie garde son premier tiers et ses deux derniers tiers autour de « … [N caractères coupés] … » : le bilan rouge reste lisible
+
+Test : [`packages/api/src/agents/goal/evaluator.spec.ts`](packages/api/src/agents/goal/evaluator.spec.ts) (« keeps the start and the end of a long tool output, where its summary is »)
+
+#### Scénario : une commande en fond retient la relance
+
+- Étant donné un objectif « pas encore » atteint et une commande que l'agent a laissée tourner en fond
+- Quand la relance est prête à partir
+- Alors elle attend, sans dépenser de tentative, que la fin de la commande soit livrée ; le réveil de la commande ouvre le tour suivant, dont la fin juge l'objectif, et la relance d'avant tombe sans ouvrir de tour. Une lecture des commandes en fond qui échoue fait attendre aussi
+
+Test : [`packages/api/src/agents/goal/goal.integration.spec.ts`](packages/api/src/agents/goal/goal.integration.spec.ts) (« does not relaunch while a background command of the agent runs; its wake-up judges the goal ») ; [`packages/api/src/agents/goal/service.spec.ts`](packages/api/src/agents/goal/service.spec.ts) (« waits while a background command of the agent runs, or its state cannot be read »)
+
+#### Scénario : `/goal` éteint laisse le champ tel que l'amont
+
+- Étant donné un déploiement sans bloc `snotra.goal`, ou avec `enabled: false`, ou une discussion qui n'est pas avec un agent
+- Quand la personne tape `/goal` ou `/goal clear`
+- Alors le texte part tel quel, aucune pastille ne s'affiche et aucun objectif n'est demandé au serveur ; et quand le champ refuse l'envoi (bac à sable, cible pas prête), son refus passe avant `/goal`
+
+Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« /goal turned off », « useGoalCommandGate ») ; [`api/server/routes/__tests__/config.goal.spec.js`](api/server/routes/__tests__/config.goal.spec.js) ; [`api/server/controllers/agents/goal.spec.js`](api/server/controllers/agents/goal.spec.js)
+
+#### Scénario : une commande `/goal` qui échoue le dit
+
+- Étant donné le serveur injoignable
+- Quand la personne tape `/goal`, `/goal clear` ou clique Arrêter
+- Alors un message d'erreur dit que l'objectif n'a pas pu être lu ni arrêté
+
+Test : [`client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx`](client/src/components/Chat/Input/__tests__/GoalChip.spec.tsx) (« /goal commands that fail »)
+
+#### Scénario : la fin de tour dit comment le tour a fini
+
+- Étant donné un tour fini, coupé sur une frontière vide, arrêté, en erreur, ou repris puis coupé par Redis
+- Quand le tour se termine
+- Alors le service d'objectif reçoit « completed », « aborted », « aborted », « error », « aborted » ; une erreur du service d'objectif ne fait jamais échouer le tour
+
+Test : [`api/server/controllers/agents/__tests__/request.goal.spec.js`](api/server/controllers/agents/__tests__/request.goal.spec.js) ; [`api/server/controllers/agents/__tests__/resume.goal.spec.js`](api/server/controllers/agents/__tests__/resume.goal.spec.js)
+
+### Fonctionnalité : l'app d'un serveur désigné par l'opérateur a son propre bac à sable
+
+Slug : mcp-app-dedicated-sandbox
+
+Changé à cette montée : un bac dédié n'est donné qu'à un serveur de `librechat.yaml` (`appConfig.mcpConfig`), jamais à un serveur ajouté par un compte (décision du 23/12 : la règle d'hôte des pages vient de la configuration seule).
+
+Pour qu'une MCP App encadre un site (les pages canvas-drop), sa vue doit avoir une vraie origine :
+une page encadrée hérite de l'opacité de son cadre parent, et une page opaque n'a ni stockage ni
+CORS. Les apps des autres serveurs gardent le bac partagé et la vue opaque d'origine. Le réglage
+`MCP_APP_DEDICATED_SANDBOXES` liste des paires `serveur=url`, chaque url étant la route du bac à
+sable (`/api/mcp/sandbox`) servie sur un nom d'hôte à elle, par le même LibreChat. Exemple de prod :
+`MCP_APP_DEDICATED_SANDBOXES=canvas-drop=https://canvas-drop-sandbox.yvonnickfrin.dev/api/mcp/sandbox`.
+`MCP_SANDBOX_FRAME_ANCESTORS` garde l'origine du chat. Côté canvas-drop, l'hôte exact va dans
+`CANVAS_DROP_EMBED_FRAME_ANCESTORS`. Jamais de joker : les apps des autres serveurs partageraient
+l'origine. Jamais non plus l'hôte du chat (`DOMAIN_CLIENT`, `DOMAIN_SERVER`) ni celui du bac
+partagé (`mcpAppSandbox.url`), et `https` hors des noms de boucle locale : LibreChat écarte ces
+entrées et avertit une fois par entrée dans son journal.
+
+Ce que ce choix coûte, à savoir avant de désigner un serveur :
+
+- Sur l'hôte dédié, la vue (`srcdoc` avec `allow-same-origin`) a la même origine que son proxy.
+  Le serveur désigné est donc cru sur parole : un défaut de sa vue donne la main sur ce proxy,
+  qui ne parle à LibreChat qu'au nom de ce serveur. Les appels d'outil de l'app restent soumis à
+  l'accord.
+- L'hôte dédié est du même site que le chat (`yvonnickfrin.dev`). Le navigateur lui envoie les
+  cookies `SameSite=Lax` posés pour `*.yvonnickfrin.dev`, et un script de la vue lit ceux qui ne
+  sont pas `HttpOnly` et portent `Domain=.yvonnickfrin.dev`. Ceux de LibreChat sont posés sans
+  `Domain` (constaté le 23/12) ; un autre service du domaine qui en poserait changerait ce constat.
+- Le commentaire d'origine de `client/public/mcp-sandbox.html` (« la vue reste opaque ») ne vaut
+  plus pour ce serveur : une ligne marquée le dit. Le code vit dans [`api/server/utils/mcpAppSandboxOrigins.js`](api/server/utils/mcpAppSandboxOrigins.js),
+[`client/src/components/MCPUIResource/mcpAppSandboxes.ts`](client/src/components/MCPUIResource/mcpAppSandboxes.ts)
+et [`client/src/components/MCPUIResource/mcpAppPanel.tsx`](client/src/components/MCPUIResource/mcpAppPanel.tsx).
+
+Test de comportement extérieur, à jouer par un agent en navigateur, avec le serveur canvas-drop
+réglé comme ci-dessus (ou le banc local de l'essai du 23/12 : profil e2e mock, faux canvas-drop sur
+8795, bac dédié `http://canvas-drop.sandbox.localhost:3080/api/mcp/sandbox` ; depuis le retrait
+de la carte de page, le profil e2e mock n'a plus d'entrée `canvas-drop` : rejouer ce banc demande
+de la remettre localement, sur `http://localhost:8795/mcp`, avec `http://localhost:8795` dans les
+domaines permis de `mcpSettings`) :
+
+1. Demander une publication. Le panneau s'ouvre seul sur l'app ; la carte du fil dit « Affichée
+   dans le panneau ». Dans l'app : la vue tourne sur l'hôte dédié (pas `null`), la page s'affiche
+   sur son sous-domaine, son API répond 200 avec la session.
+2. Faire rendre une app par un autre serveur qui tente d'encadrer la même page : sa vue reste
+   opaque (origine `null`) sur le bac partagé, et la page ne s'affiche pas.
+3. Fermer le panneau, puis cliquer le lien de la page dans la réponse : le panneau se rouvre sur
+   l'app, avec un lien d'intégration neuf, sans fenêtre d'accord ni onglet.
+4. Recharger la conversation : rien ne s'ouvre seul ; « Open app » affiche la page avec un lien
+   neuf, sans rejouer l'appel d'outil ni demander d'accord.
+
+#### Scénario : seule la route servie sur un hôte dédié donne une origine à la vue
+
+- Étant donné `MCP_APP_DEDICATED_SANDBOXES` qui donne un hôte à un serveur
+- Quand le bac à sable est demandé sur cet hôte, puis sur l'hôte partagé
+- Alors seul le premier porte la marque qui autorise `allow-same-origin` ; le second reste celui d'origine, et le proxy refuse toujours les autres droits (`allow-popups`, `allow-top-navigation`…)
+
+Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« serves the marked proxy on a dedicated host » ; « serves the unmarked proxy everywhere else » ; « matches the exact host, port included, case aside » ; « does not match the shared sandbox host, another port or a parent domain » ; « fails loudly when the proxy has no placeholder, rather than serving it unmarked ») ; [`client/src/utils/__tests__/mcpSandbox.spec.ts`](client/src/utils/__tests__/mcpSandbox.spec.ts) (« grants allow-same-origin on a dedicated sandbox origin » ; « still refuses tokens outside the allowlist on a dedicated sandbox origin »)
+
+#### Scénario : un réglage douteux ne donne d'hôte à personne
+
+- Étant donné un réglage avec un joker, un schéma autre que http(s), des identifiants, une requête, un nom de serveur mal formé, un serveur cité deux fois ou deux serveurs sur le même hôte
+- Quand LibreChat le lit
+- Alors l'entrée fautive est écartée, et sans entrée valide rien ne change par rapport à l'origine
+
+Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« refuses a wildcard host, which would let every app share one origin » ; « refuses a scheme other than http(s), credentials, a query or a fragment » ; « refuses a malformed server name » ; « drops every server that shares a host with another: one origin per server » ; « drops a server named twice » ; « is the controller itself, and builds nothing more, when no server has a dedicated sandbox »)
+
+#### Scénario : ni l'hôte du chat, ni celui du bac partagé, ni http sur un vrai domaine
+
+- Étant donné `MCP_APP_DEDICATED_SANDBOXES` qui donne à un serveur l'hôte du chat, celui du bac partagé (même sur un autre port) ou une url `http` hors des noms de boucle locale
+- Quand LibreChat lit le réglage au démarrage, à chaque `/api/config` et à chaque demande du bac à sable
+- Alors l'entrée est écartée, le journal l'avertit une fois avec sa raison, et la route sert le bac d'origine, non marqué ; de même quand la configuration ne peut pas être lue
+
+Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« refuses the chat host and the shared sandbox host, port aside » ; « requires https outside localhost » ; « names every entry it drops, and why » ; « warns once per dropped entry and reason, naming both » ; « keeps the chat hosts and the shared sandbox host out » ; « serves the shared proxy on a dedicated host the deployment turned into its shared one » ; « serves the shared proxy when the reserved hosts cannot be read »)
+
+#### Scénario : le navigateur charge l'app du serveur désigné depuis son hôte
+
+- Étant donné une personne connectée et un serveur qui a un hôte dédié
+- Quand une app de ce serveur s'affiche
+- Alors elle se charge depuis l'url dédiée et demande `allow-scripts allow-forms allow-same-origin` ; les apps des autres serveurs gardent le bac partagé et la vue opaque
+
+Test : [`client/src/components/MCPUIResource/__tests__/mcpAppSandboxes.test.ts`](client/src/components/MCPUIResource/__tests__/mcpAppSandboxes.test.ts) ; [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« hands the client the dedicated sandbox of each server » ; « adds nothing when no server has one »)
+
+#### Scénario : une app qui demande le plein écran s'ouvre seule dans le panneau
+
+- Étant donné une app dont la ressource `ui://` porte `_meta.ui.preferredDisplayMode: "fullscreen"` (clé de Claude, hors spec)
+- Quand elle arrive pendant la réponse
+- Alors elle passe seule au panneau, une fois ; pas une app de l'historique, pas une app dont l'appel a échoué, pas une app d'un serveur dont la personne a fermé le panneau
+
+Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« moves an App that asks for fullscreen to the pane once, during the reply » ; « leaves an App in the thread when it asks for nothing » ; « never reads or moves an App of the history » ; « never moves an App whose tool call failed » ; « keeps the next Apps of a server in the thread once the person closed the pane on one »)
+
+#### Scénario : l'app passée au panneau depuis un fil vivant garde ses actions
+
+- Étant donné une app passée au panneau depuis une conversation en cours, ou depuis une vue en lecture seule (un partage)
+- Quand elle lit une ressource ou appelle un outil
+- Alors dans le premier cas le pont l'accepte ; dans le second elle reste en lecture seule
+
+Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanelInteractive.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelInteractive.test.tsx) (« runs live when it left a live thread » ; « stays read-only when it left a read-only view, or nobody said » ; « keeps the live state of the App a page link finds »)
+
+#### Scénario : le lien d'une page dans une réponse rouvre l'app qui la montre
+
+- Étant donné une app de la conversation dont le résultat nomme la page (`structuredContent.url`), d'un serveur qui a son propre bac à sable (une app d'un autre serveur n'est jamais retrouvée ainsi)
+- Quand la personne clique le lien de cette page dans une réponse, même après avoir fermé le panneau
+- Alors le panneau se rouvre sur l'app, sans demander la page au serveur ; sans app qui la montre, le lien ouvre la page dans un nouvel onglet
+
+Test : [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« reopens the App that shows the page in the pane, instead of the tab » ; « opens a page no App of the conversation shows in a new tab, without asking the server ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« reopens the App in the pane from a link to its page, history included » ; « lets a link reopen the pane after the person closed it, and the server opens again » ; « finds nothing for a page no App names » ; « finds no App of a server without a sandbox host of its own, even naming the page »)
+
+#### Scénario : un serveur ajouté par un compte n'a jamais le bac d'un serveur de l'opérateur
+
+- Étant donné `MCP_APP_DEDICATED_SANDBOXES` qui nomme `canvas-drop` et un autre nom, et un `librechat.yaml` qui ne déclare que `canvas-drop`
+- Quand une personne connectée charge la configuration de l'application
+- Alors elle reçoit le bac de `canvas-drop` seul ; sans serveur `canvas-drop` dans le yaml, elle n'en reçoit aucun
+
+Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« gives a sandbox host only to a server of librechat.yaml, never to one a person added »)
+
+### Fonctionnalité : une MCP App passe du fil au panneau des artefacts
+
+Slug : mcp-app-panel
+
+Comme une page canvas-drop, une MCP App affichée dans le fil peut passer dans le panneau latéral
+des artefacts, sous le type d'artefact `application/vnd.snotra.mcp-app`. Le panneau en montre une
+à la fois. Générique à dessein : c'est la porte du panneau d'une future MCP App de canvas-drop.
+
+Test de comportement extérieur, à jouer par un agent en navigateur : ouvrir une conversation où un
+outil MCP a rendu une MCP App, cliquer « Ouvrir dans le panneau » sur sa vue. Constater que le
+panneau s'ouvre sur l'app, qu'elle répond (un bouton de la page qui appelle un outil demande
+l'accord, puis affiche le résultat), que le fil ne montre plus qu'une carte « Affichée dans le
+panneau » et que la page ne compte qu'un cadre de l'app. Cliquer « Ramener dans la conversation » :
+le panneau se ferme et l'app se rouvre dans le fil. Recommencer, puis fermer le panneau par sa
+croix : la carte d'origine revient, fermée. Le panneau ne propose pas de se détacher tant qu'il
+montre l'app.
+
+#### Scénario : l'app passe au panneau, le fil garde une carte
+
+- Étant donné une MCP App dans le fil, fermée ou ouverte
+- Quand la personne clique « Ouvrir dans le panneau »
+- Alors le panneau s'ouvre sur l'app et le fil ne montre plus qu'une carte « Affichée dans le panneau » : un seul cadre vivant
+
+Repris tel quel. Test : `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« moves the app to the pane and leaves a card in the thread, with one live frame » ; « moves an app that is already open in the thread without keeping its thread frame »)
+
+#### Scénario : l'app du panneau garde son pont
+
+- Étant donné une app passée au panneau
+- Quand elle démarre
+- Alors elle reçoit la même ressource, le même résultat d'outil et le même utilisateur que dans le fil, par le même pont (appels d'outils de la page, accords, thème)
+
+Repris tel quel. Test : `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« keeps the bridge of the app in the pane: its resource, result and user ») ; `client/src/components/Artifacts/ArtifactTabs.mcpApp.test.tsx` (« renders the app frame on the %s tab » ; « offers the preview only, never a code tab »)
+
+#### Scénario : une app à la fois
+
+- Étant donné une app dans le panneau
+- Quand la personne passe une autre app au panneau
+- Alors la nouvelle la remplace, et la première retrouve sa carte d'origine dans le fil
+
+Repris tel quel. Test : `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« shows one app at a time: a second one takes the pane and the first card comes back »)
+
+#### Scénario : fermer le panneau rend l'app au fil
+
+- Étant donné une app dans le panneau
+- Quand la personne ferme le panneau, ou clique « Ramener dans la conversation » sur la carte
+- Alors la fermeture rend la carte d'origine, fermée ; « Ramener » ferme le panneau et rouvre l'app dans le fil
+
+Repris tel quel. Test : `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« gives the app back to the thread, closed, when the pane closes » ; « brings the app back into the thread, open, from its card »)
+
+#### Scénario : la limite des vues ouvertes compte le panneau
+
+- Étant donné une limite d'une vue ouverte et une app dans le panneau
+- Quand la personne ouvre une autre app dans le fil
+- Alors le fil répond « Close another app before opening this one. » et n'ouvre rien
+
+Repris tel quel. Test : `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« counts the app in the pane against the open-view limit »)
+
+#### Scénario : pas de panneau détaché pour une app
+
+- Étant donné le panneau qui montre une app
+- Quand la personne cherche à le détacher dans une fenêtre
+- Alors le bouton n'est pas proposé ; un panneau déjà détaché garde son bouton de retour et demande d'être rattaché au lieu de monter l'app
+
+Repris tel quel. Test : `client/src/components/Artifacts/Artifacts.mcpApp.test.tsx` (« offers no undock action » ; « keeps the dock action when the pane is already undocked ») ; `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« asks to dock the pane instead of mounting the app in an undocked window »)
+
+#### Scénario : un artefact d'app que personne n'a remis
+
+- Étant donné un artefact de type `application/vnd.snotra.mcp-app` qu'aucune carte du fil n'a remis (un message peut en déclarer un dans son texte), ou un écran sans hôte de panneau (conversation partagée)
+- Quand le panneau le reçoit, ou quand le fil dessine l'app
+- Alors le panneau ne monte rien ; sans hôte, le fil n'offre pas le bouton
+
+Repris tel quel. Test : `client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx` (« mounts nothing for an app artifact that no thread card handed over » ; « offers no pane button where no pane host is mounted »)
+
+#### Scénario : une page à soi ou partagée avec soi s'ouvre seule, une page publique reste une carte
+
+Décision du 23/12 (revue à 14:47). Le résultat d'outil dit à qui est la page dans `structuredContent.pageAccess`, écrit par canvas-drop.
+
+- Étant donné une app canvas-drop qui demande le plein écran pendant la réponse
+- Quand `pageAccess` vaut `owner` ou `shared`
+- Alors l'app passe seule dans le panneau
+- Et quand `pageAccess` vaut `public`, `unknown` ou toute autre valeur, aucune app n'est dessinée : la carte du lien de la réponse reste le chemin vers la page
+- Et sans `pageAccess`, l'app reste dans le fil et ne s'ouvre pas seule
+
+Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« opens a page shared with the person, like a page of their own » ; « leaves in the thread an App that does not say whose page it shows » ; « draws no App for a public or unknown page: the link card of the reply stays the way in »)
+
+Test de comportement extérieur, à jouer par un agent en navigateur, avec le canvas-drop qui écrit `pageAccess` : demander à l'agent d'ouvrir une page à soi par `get_canvas` : elle s'ouvre seule dans le panneau. Même chose pour une page que Claire a partagée avec le compte. Demander une page publique d'un autre : aucune app ne s'ouvre, la réponse montre la carte du lien, et un clic l'ouvre dans un onglet.
+
+### Fonctionnalité : une image d'outil MCP arrive au modèle du boîtier comme une image
+
+Slug : mcp-image-custom-endpoint
+
+Tenue par l'amont (#19389) **et un réglage déjà en place** : l'amont envoie les images d'un outil
+MCP comme image à un endpoint custom pour les types d'image que liste sa propre entrée
+`fileConfig.endpoints.<nom>.supportedMimeTypes`. La liste du boîtier (`Qwen4-35B-A3B` et
+`Inkling`) contient déjà `^image\/(jpeg|gif|png|webp|heic|heif)$`. Le diff du yaml ajoute
+seulement un commentaire qui le dit.
+
+#### Scénario : une capture part comme image
+
+- Étant donné un outil MCP qui rend une capture (`verify_canvas`), appelé par un agent sur l'endpoint du boîtier
+- Quand le résultat part au modèle
+- Alors l'image part comme artefact `image_url`, et le texte de l'outil ne porte pas ses données en base64
+
+Tenu par l'amont avec la liste de Snotra.
+
+Test : [`packages/api/src/snotra/mcpImageInput.snotra.spec.ts`](packages/api/src/snotra/mcpImageInput.snotra.spec.ts) (« sends a capture as an image, and the tool text without its base64 data »)
+(« opens every MCP image type for %s » ; « sends a capture as an image, and the tool text without
+its base64 data » ; rouges sans la ligne des images). Tests de l'amont :
+[`packages/api/src/mcp/__tests__/parsers.test.ts`](packages/api/src/mcp/__tests__/parsers.test.ts) (« endpoint image input opt-in »,
+dont « preserves a screenshot-sized accepted image through @librechat/agents artifact
+projection ») ; [`packages/api/src/mcp/imageInput.spec.ts`](packages/api/src/mcp/imageInput.spec.ts) ;
+[`api/server/services/MCP.spec.js`](api/server/services/MCP.spec.js) (« passes the endpoint's accepted image input types to the MCP
+call »).
+
+##### Scénario retiré : le dialecte déclaré par l'endpoint
+
+L'ancien patch lisait le `provider` déclaré par un endpoint custom pour choisir la mise en forme.
+L'amont n'a qu'une mise en forme d'image (`image_url`, `imageFormatters.default` de
+`packages/api/src/mcp/parsers.ts`) ; le choix se fait par la liste de types, plus par le
+fournisseur. Sans objet pour le boîtier, compatible OpenAI.
+
+#### Scénario : une configuration illisible ne casse pas les outils
+
+- Étant donné un fournisseur connu et un appel d'outil MCP
+- Quand l'outil est appelé
+- Alors l'appel ne relit pas la configuration
+
+Tenu par construction : l'amont résout les types au chargement des outils, depuis la
+configuration déjà lue (`packages/api/src/mcp/loading.ts`), sans lecture pendant l'appel.
+
+Test : [`packages/api/src/mcp/imageInput.spec.ts`](packages/api/src/mcp/imageInput.spec.ts) (« returns nothing without a request, a fileConfig or an endpoint », test de l'amont)
+
+### Fonctionnalité : les consignes MCP d'un agent enregistré suivent ses outils
+
+Slug : mcp-instructions-stable
+
+L'amont fait désormais le cœur (#19394) : les consignes des serveurs MCP d'un agent enregistré suivent ses outils, pas la sélection du champ de saisie. Le fork ne garde que le message qui dit la cause d'un échec de lecture des consignes (`packages/api/src/agents/mcpInstructionServers.ts`, une ligne dans `context.ts`). Les tests du message système d'un agent enregistré restent comme preuve que l'amont tient.
+
+#### Scénario : les consignes MCP d'un agent enregistré suivent ses outils
+
+- Étant donné un agent enregistré avec des outils de deux serveurs MCP qui ont des consignes
+- Quand la sélection MCP de la conversation, envoyée par le navigateur, change entre deux tours (vide puis un serveur ; un serveur sans consignes puis vide ; un serveur dont l'agent n'a pas d'outil)
+- Alors le message système reste le même et porte les consignes des deux serveurs : elles viennent des serveurs des outils de l'agent, et la sélection du navigateur ne compte que pour un agent éphémère
+
+Tenu par l'amont. Test : [`packages/api/src/agents/mcpInstructionServers.spec.ts`](packages/api/src/agents/mcpInstructionServers.spec.ts) (« keeps the system message when the browser selection changes between turns » ; « keeps both instruction blocks when a selection naming only servers without instructions empties » ; « keeps the system message when the browser selection names servers the agent has no tools from »)
+
+#### Scénario : un échec de lecture des consignes MCP dit sa cause
+
+- Étant donné une lecture des consignes MCP qui échoue
+- Quand le message système se construit sans elles
+- Alors une seconde ligne `error` du journal porte le nom de l'erreur (`TypeError`, par exemple), sans son message, sa pile ni un nom de serveur ; la ligne amont reste telle quelle
+
+Test : [`packages/api/src/agents/mcpInstructionServers.spec.ts`](packages/api/src/agents/mcpInstructionServers.spec.ts) (« logs the error name only, without its message or stack » ; « names a thrown value that is not an error without reading it » ; « does not log a name that is not an identifier »)
+
+Limite : la stabilité face à la sélection du navigateur vient de l'amont. Il ne couvre pas deux autres façons de perdre ces consignes : le masquage des serveurs de `librechat.yaml` qui retient tout quand la configuration de la personne ne se lit pas ([`packages/api/src/mcp/registry/hidden.ts`](packages/api/src/mcp/registry/hidden.ts), ligne `withholding hideable librechat.yaml servers`), et une erreur de lecture des consignes, toujours avalée, dont seul le nom est désormais journalisé. L'amont (#14425) garde le message de l'erreur hors de ce journal, car il peut reprendre du contenu : on s'y tient, et ses tests restent tels quels.
+
+### Fonctionnalité : un serveur MCP à connecter ne bloque pas le tour
+
+Slug : mcp-sign-in
+
+L'amont fait désormais l'essentiel (#20298, « Let the Model Ask for an MCP Server's Sign-In »,
+dans la base). `@librechat/agents` est en 4.2.31 : l'outil de connexion attend que la personne se
+connecte, puis ajoute les outils du serveur **au tour en cours**. Le fork n'ajoute qu'un correctif,
+candidat à l'amont, dans `packages/api/src/mcp/defer.ts` : un serveur `on_use` dont la personne
+peut se connecter depuis le tour n'est plus demandé en début de tour dans deux cas que l'amont
+laisse passer (découverte sans jeton qui liste des outils non tous différés ; catalogue en cache
+qui ne suffit pas alors qu'une connexion est en attente).
+
+Réglage : `oauthPrompt: on_use` sur le serveur dans `librechat.yaml`, sans `oauthToolCatalog`.
+C'est un réglage de l'amont : il reste à sa place, sous `mcpServers`.
+
+Changé : le contournement pour 4.2.21 n'est pas repris. L'outil de connexion ne rend plus la main
+tout de suite avec « les outils viendront au message suivant » : avec 4.2.31, attendre la
+connexion fait gagner les outils dans le même tour. Le second scénario suit donc l'amont.
+
+Non reporté (décision du 23/12, point 1) : la correction de la prod du 23/12 qui gardait le bouton
+de connexion après la fin du tour, et l'attente de connexion propre au fork. Le bouton gardé
+compensait un outil qui rendait la main tout de suite ; avec l'amont, l'invitation est retirée à
+son échéance.
+
+#### Scénario : une personne jamais connectée pose une question sans rapport
+
+- Étant donné une personne qui ne s'est jamais connectée à canvas-drop, l'agent Snotra avec les sept outils de lecture de canvas-drop, dont `verify_canvas` sans chargement différé, et canvas-drop en `on_use` sans catalogue
+- Quand elle envoie un message dans une conversation neuve
+- Alors la réponse arrive sans écran « Nécessite une authentification », et l'agent dispose d'un seul outil `sign_in_mcp_canvas-drop` à la place des outils de canvas-drop
+
+Tient sur la base de l'amont. Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« leaves the sign-in to its tool when a selected tool is not deferred » ; « leaves the sign-in to its tool when the operator declared no catalog ») ; [`packages/api/src/agents/__tests__/initialize.test.ts`](packages/api/src/agents/__tests__/initialize.test.ts) (« appends one tool per server, after every definition the agent already had »)
+
+#### Scénario : se connecter depuis le tour donne les outils dans le même tour
+
+Adapté : l'ancien scénario (« l'invitation à se connecter ne retient pas le tour », réponse
+« renvoyez la demande ») venait de 4.2.21, qui ne savait pas ajouter d'outils à un tour en cours.
+
+- Étant donné la même personne, toujours pas connectée
+- Quand elle demande « Publie une page canvas-drop qui dit bonjour »
+- Alors l'agent appelle l'outil de connexion, le bouton de connexion s'affiche sous cet appel ; quand la personne s'est connectée, le bouton se ferme et les outils de canvas-drop arrivent dans le même tour. Deux appels de l'outil dans la même étape ne montrent qu'une invitation. Un refus ou une expiration rend une phrase au modèle, qui continue sans le serveur
+
+Tient sur la base de l'amont. Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« lets an on_use turn start at once, then signs in and loads only that server ») ; [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« gives the running agent the tools of the server its user signed in to » ; « shows the prompt with the call that asked and closes it once the user is back » ; « asks once for two calls in one step ») ; [`e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts`](e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts) (« the model signs the user in and uses the server in the same turn » ; « a refused sign-in is reported to the model, which goes on without the server », non joué ici)
+
+#### Scénario : personne ne suit le tour
+
+- Étant donné un tour lancé par un client d'API ou par une planification
+- Quand l'agent a un serveur `on_use` jamais connecté
+- Alors rien n'est demandé : l'outil dit au modèle que personne ne peut se connecter pendant ce tour
+
+Tient sur la base de l'amont. Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« only tells the model about the server in a run %s ») ; [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts) (« answers at once, with no prompt, in a run nobody follows »)
+
+#### Scénario : un serveur `on_use` dont les outils sont connus d'avance n'attend pas non plus
+
+- Étant donné un serveur `on_use` qui liste ses outils sans jeton, ou dont le catalogue est en cache avec une connexion en attente, et un outil choisi sans chargement différé
+- Quand le tour démarre
+- Alors aucune connexion n'est demandée au début du tour : l'outil de connexion remplace les outils listés, ou les outils en cache demandent la connexion à leur premier appel
+
+Correctif du fork. Test : [`packages/api/src/mcp/defer.spec.ts`](packages/api/src/mcp/defer.spec.ts) (« leaves the server to the sign-in tool when discovery without a token lists its tools » ; « withdraws a sign-in found pending for a cached catalog » ; « keeps both for a server that keeps the default prompt »)
+
+#### Scénario : une personne déjà connectée reçoit les outils ajoutés depuis la mise en cache
+
+- Étant donné une personne connectée à canvas-drop, sans connexion en attente, dont la liste d'outils en cache date d'avant l'ajout de `verify_canvas`
+- Quand le tour démarre avec un agent qui a choisi `verify_canvas`
+- Alors la liste est rechargée et `verify_canvas` est dans le tour, sans outil de connexion
+
+Garde du correctif du fork (tient aussi sur la base de l'amont). Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« refreshes a stale cached list for a user already signed in ») ; [`packages/api/src/mcp/defer.spec.ts`](packages/api/src/mcp/defer.spec.ts) (« leaves the server of a signed-in user undecided, so its cached list can refresh »)
+
+#### Scénario : un serveur au réglage par défaut garde la demande en début de tour
+
+- Étant donné un serveur sans `oauthPrompt` (donc `on_start`)
+- Quand le tour démarre pour une personne pas connectée
+- Alors la connexion est demandée au début du tour ; si la personne la refuse ou la laisse expirer, le tour continue avec un outil de connexion au lieu d'échouer
+
+Tient sur la base de l'amont. Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« signs in at turn start when the server keeps the default prompt » ; « can ask again after the prompt at the start of the turn went unanswered »)
+
+### Fonctionnalité : l'agent de mémoire lit des messages entiers, avec leur auteur
+
+Slug : memory-input-window
+
+L'amont coupe l'entrée de l'agent de mémoire à un nombre de caractères, puis de jetons depuis la fin : le premier message gardé perd son début, souvent sa ligne « Human: » ou « AI: », et l'agent lit une demi-phrase sans savoir qui l'a dite. Décision du 23/12 (7a) : la fenêtre est recodée dans `packages/api/src/snotra/memoryInput.ts`, avec une ligne d'appel dans `runMemory`. Un message est gardé entier ou retiré ; seul le dernier, trop long à lui seul, garde son auteur et sa fin. L'en-tête « # Current Chat: » et le marqueur d'omission sont ceux de l'amont. Les plafonds (`memory.maxInputTokens`, plafond de caractères) restent ceux de l'amont.
+
+#### Scénario : une conversation trop longue perd des messages entiers, jamais la moitié d'un
+
+- Étant donné une conversation dont la fenêtre de mémoire dépasse `memory.maxInputTokens`
+- Quand l'agent de mémoire lit la fin de la conversation
+- Alors il reçoit l'en-tête, le marqueur d'omission, puis les derniers messages entiers, chacun avec son auteur ; aucun message n'est coupé au milieu
+
+Test : [`packages/api/src/snotra/memoryInput.spec.ts`](packages/api/src/snotra/memoryInput.spec.ts) (« drops whole messages from the start, never half of one, and says it did » ; « also holds the character cap, whatever the token count says ») ; [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« cuts the memory window by whole messages, keeping who said what (fork snotra) »)
+
+Test de comportement extérieur, à jouer par un agent en navigateur, mémoire active et `memory.maxInputTokens` bas sur la préprod : envoyer un long message sans fait à retenir, puis « Ma fille s'appelle Claire. » Constater dans « Mémoires » qu'un souvenir sur Claire apparaît. Le journal du serveur dit « Memory input truncated before processing ».
+
+#### Scénario : un dernier message trop long garde son auteur et sa fin
+
+- Étant donné un dernier message qui dépasse à lui seul le budget de la mémoire
+- Quand l'agent de mémoire le lit
+- Alors il reçoit « Human: […] » puis la fin du message, là où sont souvent les faits à retenir ; un budget trop petit pour l'en-tête et le marqueur les retire avant le message
+
+Test : [`packages/api/src/snotra/memoryInput.spec.ts`](packages/api/src/snotra/memoryInput.spec.ts) (« keeps the author and the end of a last message too long on its own » ; « drops the header and the marker before the chat when the budget cannot hold them ») ; [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« should cap memory input tokens and preserve recent content »)
+
+Test de comportement extérieur, à jouer par un agent en navigateur, même préprod : coller un très long texte qui finit par « Je suis allergique aux arachides. » Constater qu'un souvenir sur l'allergie apparaît.
+
+### Fonctionnalité : le boîtier garde la conversation dans son cache de prompt
+
+Slug : prompt-cache
+
+Pour un endpoint custom compatible OpenAI (llama.cpp, vLLM), qui réutilise le plus long préfixe
+commun entre deux requêtes. Le déplacement du contexte du tour ne touche que ces endpoints ; les
+endpoints natifs gardent là-dessus le comportement de l'amont. Le correctif du SDK sur le résumé,
+lui, vaut pour tous les endpoints (voir « Le fork du SDK vaut pour tous les endpoints »).
+
+Changé à cette montée (décision du 23/12, point 8) : le correctif du SDK n'est plus une retouche
+posée au `postinstall`. Il vit dans le fork du SDK `frinyvonnick/agents`, branche `snotra`, avec
+son propre carnet `UPSTREAM.md`, un test de comportement par commit et sa CI de release.
+LibreChat installe le tarball de release du fork, épinglé par `overrides` dans `package.json` et
+par son intégrité dans `package-lock.json`. Le script de retouche et son test sont retirés. Le
+correctif de la coupe tenue par l'identifiant du premier message gardé (23/12) est dans le fork.
+
+La fonctionnalité s'appuie sur le mécanisme de l'amont, `endpoints.agents.promptCache.stableContext`.
+Il faut donc deux réglages dans le `librechat.yaml` de Snotra, sous `endpoints.agents` (réglages
+de l'amont, pas sous `snotra:`) :
+
+```yaml
+endpoints:
+  agents:
+    promptCache:
+      stableContext: true
+    promptMessageTimestamps: true
+```
+
+`stableContext` déclenche aussi notre partie : le contexte qui change d'un tour à l'autre part en
+tête du message de la personne, dans le même message que sa question. Pas dans un message à part :
+le SDK compte chaque message de la personne comme un tour quand il garde les tours récents d'une
+conversation résumée ; il en garderait deux fois moins, et pourrait couper un contexte de sa
+question. Les fichiers de contexte de l'agent, eux, ne changent pas d'un tour à l'autre : ils
+restent dans le message système. `promptMessageTimestamps` remplace notre ancienne
+« date et heure à Paris » : chaque message de la personne dit quand il a été envoyé.
+
+Les tests se lancent depuis la racine de la copie de travail :
+
+- côté `packages/api` : `cd packages/api && npx jest src/snotra/ src/agents/__tests__/summarization-prefix.test.ts src/agents/__tests__/compaction-preventive.test.ts` ;
+- côté `api` (après `npm run build:api`) : `cd api && npx jest server/controllers/agents/__tests__/client.promptCache` ;
+- côté SDK : les tests vivent dans le fork du SDK (`npm test` dans `frinyvonnick/agents`, branche `snotra`) ;
+- reprise après une carte d'accord : `cd packages/api && npx jest src/agents/__tests__/resume-first-message.test.ts`.
+
+##### Scénarios gardés
+
+#### Scénario : ce qui change part après l'historique
+
+- Étant donné un agent seul sur un endpoint custom, avec `stableContext`
+- Quand le modèle reçoit la requête
+- Alors les souvenirs, les fichiers du tour, la consigne mémoire, la date du jour d'exécution et
+  les réponses retenues partent en tête du message de la question du tour ; le message système
+  garde le texte fixe, fichiers de contexte de l'agent compris
+
+Test : [`api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« sends what changes just before the latest user message, the fixed text in the system message » ; « keeps the agent's context files in the system message, out of the turn's context ») ; [`packages/api/src/snotra/promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (« moves the run context, the per-turn tool context and the retained answers before the latest user message »)
+
+#### Scénario : chaque tour reprend le précédent à l'octet près
+
+- Étant donné deux tours d'une conversation, les souvenirs changés entre les deux
+- Quand le second tour part
+- Alors le corps de la requête HTTP envoyée au serveur commence par la liste des messages du
+  premier, à l'octet près
+
+Test : [`api/server/controllers/agents/__tests__/client.promptCache.wire.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.wire.snotra.spec.js) (« starts the second request with the first one, byte for byte, though the memories changed ») : le vrai `createRun`, le vrai graphe du SDK et le vrai client OpenAI, avec un `fetch` qui joue llama-server ; [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« stores the turn's context in the response metadata, and puts it back before its user message on the next turn »)
+
+#### Scénario : une image envoyée plus tôt reste sur son message
+
+Tenu par l'amont sur cette base (test vert sans code à nous), test gardé.
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« leaves an image sent on an earlier turn on its message, so the next turn starts with the previous one »)
+
+#### Scénario : les réponses retenues partent avec le contexte du tour
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« sends the retained answers in the stored context, so the next turn starts with the previous one »)
+
+#### Scénario : le texte fixe reste fixe
+
+- Étant donné un agent avec mémoire, sur un endpoint custom
+- Quand les souvenirs sont vides, présents, ou que leur lecture échoue
+- Alors le message système est le même
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« gives the same system instructions with or without a saved memory, and when the read fails »)
+
+#### Scénario : reprise, continuation, arrêt, régénération
+
+- Étant donné un tour continué, arrêté en cours, ou une réponse régénérée
+- Quand la requête suivante part
+- Alors le contexte du bon tour est envoyé une seule fois, à sa place
+
+Test : [`packages/api/src/snotra/promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (« keeps the stored context of a continued response instead of adding a second one » ; « puts each stored context back before its own user message, and leaves out a summarized one ») ; [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« puts the turn's context on the job, so a stopped response can store it ») ; [`packages/api/src/snotra/promptCache.storage.spec.ts`](packages/api/src/snotra/promptCache.storage.spec.ts) (« is kept on the job and stored with a stopped response »). Une régénération lit la branche sans l'ancienne réponse : son contexte n'est pas rejoué, le nouveau tour fait le sien.
+
+#### Scénario : un tour repris garde le message système du tour en pause
+
+Si la lecture du contexte en pause échoue, le tour repris continue sans lui et l'échec est
+journalisé en `warn` : la réponse est enregistrée sans contexte, et le tour suivant relit la
+conversation une fois. Ça ne vaut pas de faire échouer le tour.
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« gives a resumed turn the system instructions of the paused one, and stores its context », fichier de contexte compris) ; [`packages/api/src/snotra/promptCache.storage.spec.ts`](packages/api/src/snotra/promptCache.storage.spec.ts) (« says at warn that the job could not be read, and lets the turn go on without it »)
+
+#### Scénario : là où le contexte reste dans le message système
+
+- Étant donné l'endpoint OpenAI natif, `stableContext` coupé, un tour déclenché par un événement,
+  ou un run à plusieurs agents
+- Alors rien ne bouge : l'amont décide
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« keeps the context in the system instructions for … », quatre cas) ; [`promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (`usesPrefixCache`, « leaves the messages to upstream when the turn does not use the prefix cache »)
+
+#### Scénario : les tours récents gardés au résumé se comptent juste
+
+- Étant donné une conversation de trois tours, chacun avec son contexte
+- Quand le SDK garde les deux derniers tours en résumant le reste
+- Alors il garde deux vraies questions, chacune avec son contexte
+
+Test : [`packages/api/src/snotra/promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (« counts each turn once and keeps every context with its question »)
+
+#### Scénario : un sous-agent « self » garde le contexte
+
+Après une reprise, le sous-agent reçoit le contexte du tour en pause, date du jour d'exécution
+comprise.
+
+Test : [`packages/api/src/snotra/run.promptCache.spec.ts`](packages/api/src/snotra/run.promptCache.spec.ts) (« gives the context back to the self subagent, which does not inherit the messages ») ; [`promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (« gets the paused context of a resumed turn, run date included ») ; [`promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (« gets the placed context back in its instructions, on its own copy of the inputs »)
+
+#### Scénario : le contexte enregistré reste côté serveur
+
+- Étant donné une réponse dont les métadonnées gardent le contexte de son tour
+- Quand le navigateur lit la conversation, le flux, ou un message
+- Alors le contexte n'y est pas
+
+Test : [`packages/data-schemas/src/snotra/messageSelect.snotra.spec.ts`](packages/data-schemas/src/snotra/messageSelect.snotra.spec.ts) (« leaves a turn's stored context out of the messages read for the browser ») ; [`promptCache.storage.spec.ts`](packages/api/src/snotra/promptCache.storage.spec.ts) (« stays out of the stream sent to the browser » ; « stays out of a message sent to the browser, without changing the stored one »)
+
+#### Scénario : les tours d'outils rejoués tels que le modèle les a vus
+
+Tenu par l'amont et le SDK sur cette base, test gardé.
+
+Test : [`packages/api/src/snotra/toolRoundReplay.spec.ts`](packages/api/src/snotra/toolRoundReplay.spec.ts) (« starts the next turn with exactly the messages the model was sent during the previous one »)
+
+#### Scénario : le résumé d'un sous-agent après la montée du SDK
+
+Tenu par l'amont : le test est déjà dans son fichier sur cette base, aucun code à nous.
+
+Test : [`packages/chat/src/react/subagents/__tests__/outcome.spec.ts`](packages/chat/src/react/subagents/__tests__/outcome.spec.ts) (« recognizes the locked SDK aggregate of serialized blocks %j »)
+
+#### Scénario : un résumé de la conversation reste à sa place au tour suivant
+
+- Étant donné une conversation résumée pendant un tour, sur un endpoint custom avec `stableContext`
+- Quand la personne envoie le message suivant
+- Alors le résumé reste un message juste après le message système
+
+Test : [`run.promptCache.spec.ts`](packages/api/src/snotra/run.promptCache.spec.ts) (« keeps a summary at the same place across runs on a custom endpoint » ; « leaves the conversation instructions to upstream on the native OpenAI endpoint »)
+
+Ce choix dépend de l'endpoint seul, pas des conditions du déplacement du contexte (un seul agent,
+pas de tour déclenché par un événement) : le résumé doit rester au même endroit dans tous les runs
+d'une conversation, y compris un run à plusieurs agents.
+
+#### Scénario : la requête de résumé commence comme la requête d'avant
+
+Test : [`packages/api/src/agents/__tests__/summarization-prefix.test.ts`](packages/api/src/agents/__tests__/summarization-prefix.test.ts) (« starts the summarization request with the messages of the request before it »)
+
+#### Scénario : le résumé part avant que les plus vieux messages sortent de la requête
+
+Test : [`packages/api/src/agents/__tests__/compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« summarizes before any pruned request, from the prefix of the request before it, then keeps the new start »)
+
+#### Scénario : un très long dernier tour se résume aussi
+
+Test : [`compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« summarizes the old part of a very long last turn »)
+
+#### Scénario : quand le résumé échoue, la coupe ne glisse plus
+
+Test : [`compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« keeps the cut still when the summary fails, and says why at warn »)  ; [`compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« never drops a message that fits the budget: the next turn on the same run goes whole ») ; [`resume-first-message.test.ts`](packages/api/src/agents/__tests__/resume-first-message.test.ts) (« starts the first request after the resume with the request before the pause (%i free steps first) »)
+
+#### Scénario : un résumé sans rien à résumer se dit
+
+Test : [`compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« says at warn why it did not summarize when the recent turns cover everything »)
+
+Les cinq derniers scénarios tiennent par le fork du SDK. Sans lui les cinq tests échouent ; aucun
+point du correctif n'est devenu inutile. Une montée du SDK se fait dans le fork : sa CI refuse un
+commit absent de son carnet.
+
+#### Scénario : un long historique chargé d'un coup se résume quand même
+
+- Étant donné un historique de 40 tours, sans compte de jetons, bien plus long que le budget
+- Quand le run part
+- Alors un premier appel résume les vieux tours, un second répond, chacun sous le budget
+
+Tenu par l'amont, test gardé dans son fichier. Le point `summary-input-fit` de l'ancienne retouche n'est pas reporté dans le fork du SDK : le
+fork garde le repli de l'amont, qui raccourcit déjà cet historique, et la prod ne l'avait pas.
+
+Test : [`packages/api/src/agents/remote/run.spec.ts`](packages/api/src/agents/remote/run.spec.ts) (« shortens a long history that comes without token counts »)
+
+##### Le fork du SDK vaut pour tous les endpoints
+
+Choix assumé. Le fork change le code du SDK, pour tous les fournisseurs : la requête
+de résumé reprend le début de la requête d'avant (ou lâche les plus vieux messages déjà coupés
+quand l'historique entier ne tient pas), le résumé part avant que les plus vieux messages
+sortent, un très long dernier tour se résume aussi, la coupe ne glisse plus quand le résumé
+échoue, et un résumé sauté se dit en `warn`. Sur un endpoint natif, cela veut dire un résumé un peu
+plus tôt, et une coupe qui tient après un échec. Le conditionner à l'endpoint demanderait de
+changer davantage le SDK ; Snotra ne sert aujourd'hui que le boîtier.
+
+##### Scénarios adaptés
+
+#### Scénario : la date et l'heure du tour
+
+Avant : la queue commençait par la date et l'heure du tour à Paris. Maintenant : l'amont met la
+date de la conversation dans le message système, une fois pour toutes, et
+`promptMessageTimestamps` écrit dans chaque message de la personne l'heure de son envoi, dans le
+fuseau du navigateur, tirée de la date enregistrée du message : elle est la même à chaque tour.
+Le jour d'exécution, quand il diffère, part dans le contexte du tour au lieu du message système.
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« stores the turn's context in the response metadata, and puts it back before its user message on the next turn », qui vérifie `Message sent:` aux deux tours) ; [`run.promptCache.spec.ts`](packages/api/src/snotra/run.promptCache.spec.ts) (« leaves the run date out of the system message, the placed context carries it »)
+
+#### Scénario : l'échec de lecture ne fait pas sauter l'introduction mémoire
+
+Dans le chat, la consigne mémoire part maintenant avec les souvenirs, dans le contexte du tour :
+le message système ne dépend plus de la lecture, réussie ou non (scénario « le texte fixe reste
+fixe »). Coût : la consigne, environ 300 caractères, reste dans l'historique à chaque tour.
+
+Retiré pour la route d'API (`packages/api/src/agents/remote`) : l'amont teste exprès le
+contraire (« keeps failed loads distinct from an empty store », « suppresses guidance when a real
+database read is marked as failed », dans `packages/api/src/agents/memory.spec.ts`). Changer son
+choix dans son fichier pour une route que Snotra n'appelle pas sur le boîtier ne vaut pas le
+conflit à chaque montée.
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« gives the same system instructions with or without a saved memory, and when the read fails »)
+
+Les conversations enregistrées avant cette version avaient leur contexte dans un message à part ;
+il revient maintenant en tête de la question. Leur premier tour après la mise à jour relit donc
+la conversation une fois, puis le cache reprend.
+
+##### Ce qui reste non vérifié
+
+La preuve finale se lit sur le boîtier, dans le journal de llama-server, après déploiement et avec
+les deux réglages ci-dessus :
+
+1. Ouvrir une conversation neuve sur l'agent Snotra (endpoint Qwen4), avec la mémoire active.
+2. Envoyer trois messages ; entre le deuxième et le troisième, faire enregistrer un souvenir.
+3. Pour chaque requête, lire dans le journal de llama-server la ligne de la tâche qui dit combien
+   de jetons du prompt viennent du cache (`n_past` au début du traitement, ou « prompt cache »
+   / `cache_n` dans la ligne de fin de tâche) et la taille totale du prompt.
+4. Attendu : à partir du deuxième message, les jetons repris du cache valent au moins la taille du
+   prompt de la requête précédente de la même conversation ; seuls le dernier échange et le
+   nouveau contexte du tour sont recalculés. Même attente après un arrêt en cours de réponse, une
+   reprise après une carte d'approbation, un changement de jour, et un résumé de conversation.
+
+Le test au niveau du corps HTTP couvre deux tours simples sans outils ; un tour avec outils et
+pensée entre deux appels n'est couvert qu'au niveau du SDK.
+
+### Fonctionnalité : un agent lit un fichier partagé du run avec `read_run_file`
+
+Slug : read-run-file
+
+Les plafonds se règlent sous `snotra.runFiles.readLimits` de `librechat.yaml` (avant :
+`endpoints.agents.fileSharing.readLimits`). Chaque plafond garde son défaut nommé.
+
+#### Scénario : un tableur donne ses cellules, valeur et formule
+
+- Étant donné un fichier de dépenses partagé dans le run, avec une formule `SUM` et un nombre saisi
+- Quand l'agent le lit avec une feuille et une plage A1
+- Alors il reçoit les cellules non vides, chacune avec sa valeur affichée et, s'il y en a une, sa formule
+
+Test : [`packages/api/src/files/documents/workbook-cells.spec.ts`](packages/api/src/files/documents/workbook-cells.spec.ts) (« gives the shown value and the formula ») ; [`packages/api/src/files/documents/spreadsheet-cells.spec.ts`](packages/api/src/files/documents/spreadsheet-cells.spec.ts) (« reads a formula and its cached value in the worker process ») ; [`packages/api/src/agents/files/read-tool.spec.ts`](packages/api/src/agents/files/read-tool.spec.ts) (« reads through the session as the calling agent, with its execution context ») ; [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads a formula and a typed number, refuses unknown and foreign files, writes nothing », non vérifié : demande l'application lancée)
+
+#### Scénario : les formules ne sont pas calculées
+
+- Étant donné une formule sans valeur enregistrée dans le fichier
+- Quand l'agent lit sa cellule
+- Alors la valeur est vide : rien n'est recalculé
+
+Test : [`packages/api/src/files/documents/workbook-cells.spec.ts`](packages/api/src/files/documents/workbook-cells.spec.ts) (« gives an empty value for a formula without a cached value »)
+
+#### Scénario : un texte ou un CSV donne des lignes numérotées
+
+- Étant donné un CSV ou un texte partagé dans le run (Word et PDF passent par le même chemin, sans test dédié)
+- Quand l'agent le lit à partir d'une ligne
+- Alors il reçoit les lignes numérotées depuis cette ligne
+
+Test : [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« numbers the lines from start_line ») ; [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads the requested lines of a CSV, numbered », non vérifié)
+
+#### Scénario : hors de la conversation, la même réponse qu'un fichier inconnu
+
+- Étant donné un identifiant inconnu, le fichier d'une autre personne, ou un fichier d'une autre conversation
+- Quand l'agent demande à le lire
+- Alors il reçoit « File not found. », la même réponse dans les trois cas, et rien n'est lu
+
+Test : [`packages/api/src/agents/files/session.snotra.spec.ts`](packages/api/src/agents/files/session.snotra.spec.ts) (« reads a file of the run and gives one answer to an unknown and a foreign file ») ; [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (non vérifié)
+
+#### Scénario : la lecture tient dans ses plafonds
+
+- Étant donné un fichier plus long ou plus gros que les plafonds de `snotra.runFiles.readLimits`
+- Quand l'agent le lit
+- Alors il reçoit au plus le nombre de lignes, de cellules et de caractères permis, avec l'indication que la réponse est coupée ; un fichier trop gros ou une plage trop grande est refusé
+
+Adapté : la plage refusée est une plage dont le contenu couvre vraiment plus de cellules que le
+plafond de parcours. Une dimension gonflée par Excel (`A1:XFD1048576` pour une seule case) n'est
+plus refusée : elle se réduit d'abord aux cases remplies, comme le fait désormais l'amont pour le
+CSV.
+
+Test : [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« stops at maxLines and says so » ; « keeps the whole answer, escaping and envelope included, within maxOutputChars » ; « refuses a stream past maxBytes ») ; [`packages/api/src/files/documents/workbook-cells.spec.ts`](packages/api/src/files/documents/workbook-cells.spec.ts) (« stops at maxCells and says so » ; « refuses a range larger than the traversal cap » ; « reads a sheet whose declared dimension Excel inflated to whole columns ») ; [`packages/api/src/files/documents/spreadsheet-cells.spec.ts`](packages/api/src/files/documents/spreadsheet-cells.spec.ts) (« turns a range past the traversal cap into a limit error ») ; [`packages/api/src/agents/files/read-tool.spec.ts`](packages/api/src/agents/files/read-tool.spec.ts) (« takes the configured caps and the named defaults for the rest ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« gives every cap its named default » ; « refuses an answer cap too small to hold the envelope »)
+
+#### Scénario : une ligne ou une cellule trop longue est coupée et signalée
+
+- Étant donné une ligne ou une cellule plus longue que la réponse permise
+- Quand l'agent la lit
+- Alors elle arrive coupée et marquée comme coupée, jamais à zéro ligne, et la ligne suivante se lit en repartant de son numéro
+
+Test : [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« cuts a line longer than the cap and marks it, never zero lines » ; « reads the next line after a cut one with start_line » ; « cuts a first cell too long for the answer and marks it ») ; [`packages/api/src/files/documents/spreadsheet-cells.spec.ts`](packages/api/src/files/documents/spreadsheet-cells.spec.ts) (« cuts a long value in the worker process »)
+
+#### Scénario : une feuille ou un type inconnus
+
+- Étant donné une feuille absente (y compris `__proto__`), ou un type de fichier que l'outil ne lit pas
+- Quand l'agent demande à la lire
+- Alors il reçoit « Sheet not found » ou `UNSUPPORTED_TYPE`, sans que le fichier soit lu pour un type inconnu
+
+Test : [`packages/api/src/files/documents/workbook-cells.spec.ts`](packages/api/src/files/documents/workbook-cells.spec.ts) (« answers Sheet not found for the sheet name %s ») ; [`packages/api/src/files/documents/spreadsheet-cells.spec.ts`](packages/api/src/files/documents/spreadsheet-cells.spec.ts) (« turns an unknown sheet into a request error with its message ») ; [`packages/api/src/agents/files/read.spec.ts`](packages/api/src/agents/files/read.spec.ts) (« refuses a type it cannot read with UNSUPPORTED_TYPE, before reading bytes »)
+
+#### Scénario : une demande mal formée est refusée avant toute lecture
+
+Ajouté : la forme de la demande (plage A1, ligne de départ, champ inconnu, identifiant vide) n'avait
+pas de test.
+
+- Étant donné une plage hors notation A1, une ligne de départ à 0, un champ inconnu ou un identifiant vide
+- Quand le modèle appelle `read_run_file`
+- Alors l'appel est refusé et aucun fichier n'est lu
+
+Test : [`packages/api/src/agents/files/read-tool.spec.ts`](packages/api/src/agents/files/read-tool.spec.ts) (« refuses %s before reading »)
+
+#### Scénario : la lecture n'écrit rien
+
+- Étant donné un fichier publié dans le run
+- Quand l'agent le lit
+- Alors le fichier enregistré reste identique, octet pour octet
+
+Test : [`e2e/specs/mock/run-file-read.spec.ts`](e2e/specs/mock/run-file-read.spec.ts) (« reads a formula and a typed number, refuses unknown and foreign files, writes nothing », non vérifié : demande l'application lancée)
+
+#### Scénario : une demande hors bornes est refusée par son nom, et chaque lecture est tracée
+
+Ajouté à la relecture du 23/12.
+
+- Étant donné un nom de feuille de plus de 31 caractères, ou une plage inversée (`D20:A1`)
+- Quand l'agent appelle `read_run_file`
+- Alors l'outil refuse en nommant la borne ou la bonne notation, sans résultat vide ; une lecture autorisée ajoute une entrée `read` au journal d'audit du run, un refus n'en ajoute pas
+
+Test : [`packages/api/src/agents/files/read-tool.spec.ts`](packages/api/src/agents/files/read-tool.spec.ts) (« names the sheet-name cap in its refusal ») ; [`packages/api/src/files/documents/workbook-cells.spec.ts`](packages/api/src/files/documents/workbook-cells.spec.ts) (« refuses the inverted range %s by name ») ; [`packages/api/src/agents/files/session.snotra.spec.ts`](packages/api/src/agents/files/session.snotra.spec.ts) (« records each read in the audit, and no refused one »)
+
+### Fonctionnalité : une mise à jour progressive laisse finir les réponses en cours
+
+Slug : rolling-update
+
+Réglage : `snotra.shutdown.generationGraceMs` de `librechat.yaml` (remplace la variable
+d'environnement `SHUTDOWN_GENERATION_GRACE_MS`).
+
+##### Scénario retiré : le proxy cesse d'envoyer des requêtes avant la fermeture
+
+Retiré. L'amont (#19573) refuse déjà un nouveau tour de chat dès que l'arrêt commence et
+répond 503 sur `/readyz` pendant qu'il se vide. Le délai `SHUTDOWN_UNROUTE_DELAY_MS` et le 503
+de `/health` ne sont pas repris : la fonctionnalité est recodée plus petite.
+
+#### Scénario : les générations en cours finissent avant l'arrêt
+
+Adapté : le délai se règle dans `librechat.yaml`, et il commence au signal (plus de délai avant
+lui).
+
+- Étant donné `snotra.shutdown.generationGraceMs` réglé (0 par défaut : comportement de l'amont)
+- Quand l'arrêt commence
+- Alors une nouvelle génération est refusée, celles du processus gardent leur flux et l'arrêt les
+  attend jusqu'à ce délai, avant la tâche de l'amont qui ferme les flux
+
+Test : [`packages/api/src/snotra/shutdown/generationGrace.spec.ts`](packages/api/src/snotra/shutdown/generationGrace.spec.ts) (« refuses new generations and resolves once the running one completes » ; « gives up at the end of the grace while a generation still runs » ; « resolves at once when this process runs no generation » ; « registers nothing without a grace, so shutdown keeps the upstream behaviour » ; « runs before the pre-drain task that stops the generations ») ; [`api/server/index.spec.js`](api/server/index.spec.js) (« lets running generations finish before the shutdown stops them »)
+
+#### Scénario : une valeur fausse est refusée
+
+Adapté : la sortie forcée de l'amont reste fixe (60 s) ; `SHUTDOWN_TIMEOUT_MS` n'est pas repris.
+Le délai est borné pour laisser à l'amont son temps de vidange et de fermeture.
+
+- Étant donné `snotra.shutdown.generationGraceMs` négatif, non entier, au-delà de 45 000 ou
+  écrit comme un texte
+- Quand `librechat.yaml` se valide au chargement
+- Alors la validation la refuse au lieu de reprendre une valeur par défaut (sauf `CONFIG_BYPASS_VALIDATION`, réglage de l'amont)
+
+Test : [`packages/data-provider/src/snotra/shutdown.spec.ts`](packages/data-provider/src/snotra/shutdown.spec.ts) (« reads the generation grace in milliseconds » ; « defaults the grace to 0, the upstream behaviour » ; « refuses %p instead of falling back to a default »)
+
+### Fonctionnalité : une réponse coupée par une mise à jour reprend seule
+
+Slug : shutdown-resume
+
+Changé à cette montée : le réglage quitte `snotra.shutdownResume` pour `snotra.shutdownResume` (schéma dans `packages/data-provider/src/snotra/shutdownResume.ts`) ; le tour de reprise grisé est dessiné par `packages/chat/src/snotra/ShutdownResumeText.tsx` (le corps des messages a quitté le client), ses chaînes vont dans `client/src/locales/snotra/`.
+
+Réglage `snotra.shutdownResume` du yaml (`enabled`, `maxAgeMs`, `maxConsecutive`),
+absent par défaut : sans lui, rien ne change. Le texte de reprise est fixe : « Il y a eu une
+coupure pour cause de mise à jour. Reprends là où tu en étais. »
+
+Limite connue : un Stop cliqué pendant la grâce de l'arrêt arrive sur la nouvelle instance, qui
+ne connaît pas la génération (« Job not found ») ; la génération continue sur l'ancienne, puis
+est reprise. Le Stop ne laisse aucune trace en base hors des envois programmés : l'adaptateur ne
+peut pas le lire.
+
+#### Scénario : la réponse coupée reprend sur l'instance suivante
+
+- Étant donné le réglage posé, un agent enregistré, une réponse en cours à la fin de la grâce de l'arrêt, et la nouvelle instance déjà en ligne (mise à jour progressive)
+- Quand l'ancienne instance s'arrête
+- Alors la nouvelle ne prend la reprise qu'après la sortie forcée de l'ancienne ; la conversation reçoit, une seule fois, le message de reprise sous la réponse coupée, puis la suite écrite par l'agent
+
+Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« queues one resume per cut generation, once, and the stopping instance claims none » ; « opens one resume turn on the cut reply, with the cut tool output, and the /goal goes on » ; « lets a single instance claim a queued resume ») ; [`packages/api/src/agents/shutdownResume/deposit.spec.ts`](packages/api/src/agents/shutdownResume/deposit.spec.ts) (« runs after the generation grace and before the task that stops the generations » ; « holds the resume until after the forced exit of the stopping instance ») ; joué en navigateur le 23/12 (faux modèle, deux instances sur la même base, la seconde démarrée avant l'arrêt de la première)
+
+#### Scénario : le message de reprise se lit en gris
+
+- Étant donné une conversation reprise après une coupure
+- Quand la personne l'ouvre
+- Alors le message de reprise s'affiche en gris, dans sa langue, précédé de « ↻ » ; un message tapé à la main qui ressemble sans être identique s'affiche normalement
+
+Test : [`packages/chat/src/snotra/__tests__/ShutdownResumeText.spec.tsx`](packages/chat/src/snotra/__tests__/ShutdownResumeText.spec.tsx) (« shows the shutdown resume message greyed out and translated » ; « shows any other text as it is ») ; joué en navigateur le 23/12
+
+#### Scénario : un outil coupé est signalé au modèle
+
+- Étant donné une réponse coupée pendant un appel d'outil sans résultat
+- Quand la reprise s'ouvre
+- Alors le modèle lit pour cet appel un résultat explicite (l'outil a pu tourner ou non), et non un résultat vide
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« gets the explicit cut output, which the model reads in place of an empty result ») ; [`packages/api/src/agents/shutdownResume/rules.spec.ts`](packages/api/src/agents/shutdownResume/rules.spec.ts) (« writes the cut output into named tool calls without a result only »)
+
+#### Scénario : la carte d'accord est reposée, aucune action approuvée
+
+- Étant donné une réponse en pause sur une carte d'accord au moment de la coupure
+- Quand la reprise s'ouvre sur l'instance suivante
+- Alors l'appel en attente reçoit le résultat de coupure, qui dit que l'accord n'a pas été donné ; rien n'est exécuté ni approuvé, et si le modèle refait l'appel, une nouvelle carte se pose
+
+Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« resumes a reply paused on an approval card without approving the waiting call ») ; la nouvelle carte : non jouée en navigateur
+
+#### Scénario : la personne a écrit depuis la coupure
+
+- Étant donné une reprise en file
+- Quand la personne a envoyé un message après la réponse coupée
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when the person wrote after the cut »)
+
+#### Scénario : une génération tourne déjà
+
+- Étant donné une reprise en file
+- Quand une autre génération tourne dans la conversation
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when another generation already runs in the conversation »)
+
+#### Scénario : la réponse était finie
+
+- Étant donné une reprise en file
+- Quand la réponse enregistrée n'est pas inachevée
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when the reply was finished »)
+
+#### Scénario : une commande en fond attend
+
+- Étant donné une reprise en file
+- Quand une commande lancée en fond n'a pas encore rendu son résultat ; c'est son réveil qui rouvrira le tour
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume while a background command waits: its wake-up opens the turn »)
+
+#### Scénario : la coupure est trop ancienne
+
+- Étant donné une reprise en file
+- Quand la coupure date de plus de `maxAgeMs`
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops a delivery older than maxAgeMs »)
+
+#### Scénario : l'agent n'est pas enregistré
+
+- Étant donné une reprise en file
+- Quand la conversation n'a pas d'agent enregistré
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops a conversation without a saved agent »)
+
+#### Scénario : l'agent a été supprimé
+
+- Étant donné une reprise en file
+- Quand l'agent a été supprimé depuis la coupure
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops a conversation whose agent was deleted since the cut »)
+
+#### Scénario : le réglage a disparu
+
+- Étant donné une reprise en file
+- Quand l'instance qui livre la reprise n'a plus le réglage, ou l'a désactivé
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when the setting is gone on the instance that delivers it »)
+
+#### Scénario : une reprise coupée ne reprend pas en boucle
+
+- Étant donné `maxConsecutive` à 1
+- Quand une réponse de reprise est coupée à son tour par une mise à jour
+- Alors elle ne reprend pas une seconde fois
+
+Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« does not resume twice in a row: a cut resume is not resumed again »)
+
+#### Scénario : la relance d'un /goal pendant l'arrêt n'est plus perdue
+
+- Étant donné un /goal actif dont le tour finit pendant la grâce de l'arrêt
+- Quand sa relance est demandée
+- Alors elle entre dans la file au lieu d'être refusée, l'objectif reste actif, et l'instance suivante la joue ; toute autre livraison reste refusée pendant l'arrêt
+
+Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« queues the relaunch of a /goal turn that ends during the grace; the goal stays active ») ; [`packages/api/src/agents/shutdownResume/queue.spec.ts`](packages/api/src/agents/shutdownResume/queue.spec.ts) (« queues a delivery of an admitted internal source during the shutdown, and refuses any other »)
+
+##### Contrôle, non joué en navigateur : le réglage se valide au démarrage
+
+- Étant donné un bloc `shutdownResume` dans le yaml
+- Quand une valeur est fausse (`maxAgeMs` sous 60 000, `maxConsecutive` hors 1 à 10)
+- Alors la configuration est refusée au lieu de reprendre une valeur par défaut ; un bloc vide prend `enabled: true`, 30 minutes et 1
+
+Test : [`packages/data-provider/src/shutdownResume.spec.ts`](packages/data-provider/src/shutdownResume.spec.ts) (« refuses an invalid value instead of falling back to a default » ; « fills its defaults when the block is set » ; « stays absent when the yaml has no block »)
+
+### Fonctionnalité : le fork range ses réglages et ses chaînes dans ses propres fichiers
+
+Slug : snotra-seams
+
+Les coutures de la montée du 22/12 (P4 de la note de maintenabilité) : une clé `snotra:` de
+`librechat.yaml` et des fichiers de traduction à nous, branchés par une ligne dans les fichiers de
+l'amont.
+
+#### Scénario : un réglage du fork se lit sous `snotra:`
+
+- Étant donné un `librechat.yaml` qui porte une clé `snotra:`
+- Quand la configuration est chargée
+- Alors la clé est gardée telle quelle ; sans elle, rien ne change ; une sous-clé inconnue est refusée au chargement
+
+Test : [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the snotra key when the config is parsed » ; « leaves the snotra key out when librechat.yaml has none » ; « refuses a key it does not know, so a typo never passes silently »)
+
+#### Scénario : une chaîne du fork s'affiche en anglais et en français
+
+- Étant donné une chaîne dans `client/src/locales/snotra/en.json` et `fr.json`
+- Quand l'interface est en anglais, puis passe en français
+- Alors la chaîne du fork s'affiche dans chaque langue, et les chaînes de l'amont restent servies
+
+Test : [`client/src/locales/snotra/snotra.spec.ts`](client/src/locales/snotra/snotra.spec.ts) (« serves a fork string in English from the start » ; « serves a fork string in French once French is loaded »)
+
+### Fonctionnalité : un sous-agent avec état garde sa route d'exécution
+
+Slug : stateful-subagent-route
+
+Correctif candidat à l'amont (quatre lignes hors test) : son test reste dans le fichier de test de
+l'amont.
+
+#### Scénario : un outil sans code chez un sous-agent avec état
+
+Repris tel quel.
+
+- Étant donné un sous-agent avec état (`stateful_code_sessions`) d'un run qui partage ses fichiers
+- Quand il appelle `file_search` ou un outil MCP
+- Alors l'appel passe, sans « The shared-file execution environment changed during this run. »
+
+Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« keeps the shared stateful route of a file-sharing subagent when it calls %s »)
+
+### Fonctionnalité : un compte machine gère les agents sans organisation (tenant)
+
+Slug : tenantless-machine-account
+
+Une liaison de `endpoints.agents.managementApi.auth.clients` peut omettre `tenantId` : c'est le
+cas d'un LibreChat à une seule organisation, dont les comptes n'ont pas de tenant.
+
+#### Scénario : un client sans tenant gère les agents de son compte
+
+Repris tel quel. Sur la nouvelle base, la recherche de l'agent passe par
+`authorizeAgentManagementTarget` de l'amont ; le test observe toujours la recherche.
+
+- Étant donné une liaison sans `tenantId` vers un compte sans tenant
+- Quand le client appelle l'API de gestion avec un jeton vérifié (liste, lecture, création, modification, suppression, fichiers)
+- Alors l'appel aboutit, et chaque recherche d'agent ou de fichier porte `tenantId: null` : la partition sans tenant
+
+Test : [`packages/data-provider/src/config.spec.ts`](packages/data-provider/src/config.spec.ts) (« accepts a binding without tenant, for a single-organization deployment ») ; [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« resolves a User without tenant and runs without tenant context ») ; [`packages/api/src/agents/reads.spec.ts`](packages/api/src/agents/reads.spec.ts) (« lists and retrieves only in the tenantless partition for a user without tenant ») ; [`packages/api/src/agents/creates.spec.ts`](packages/api/src/agents/creates.spec.ts) (« creates for a user without tenant, in the tenantless partition ») ; [`packages/api/src/agents/updates.spec.ts`](packages/api/src/agents/updates.spec.ts) (« looks up only the tenantless partition for a user without tenant ») ; [`packages/api/src/agents/deletion.spec.ts`](packages/api/src/agents/deletion.spec.ts) (« looks up and deletes only in the tenantless partition for a user without tenant ») ; [`packages/api/src/agents/files.spec.ts`](packages/api/src/agents/files.spec.ts) (« lists files only in the tenantless partition for a user without tenant »)
+
+#### Scénario : un client sans tenant n'atteint jamais un tenant
+
+Repris tel quel.
+
+- Étant donné une liaison sans `tenantId` dont l'utilisateur trouvé a un tenant
+- Quand le client appelle l'API
+- Alors 401, sans passer au handler
+
+Test : [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« never reaches a User who has a tenant »)
+
+#### Scénario : un client avec tenant n'atteint jamais la partition sans tenant
+
+Repris tel quel.
+
+- Étant donné une liaison avec `tenantId`
+- Quand son utilisateur n'a pas de tenant, ou quand le client lit un agent
+- Alors 401 pour l'utilisateur sans tenant ; aucune recherche ne porte `tenantId: null`
+
+Test : [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« refuses a tenant-bound client whose User has no tenant ») ; [`packages/api/src/agents/updates.spec.ts`](packages/api/src/agents/updates.spec.ts) (« never looks up the tenantless partition for a user with a tenant »)
+
+### Fonctionnalité : un fichier texte mal typé par le navigateur passe dans un projet
+
+Slug : text-file-mime
+
+Tenue par l'amont (#19447, dans la base). Aucun réglage. La liste du boîtier dans `librechat.yaml`
+garde `text/x-lua` : un navigateur qui annonce `text/x-lua` n'est pas ramené à `text/plain` par
+l'amont.
+
+#### Scénario : un `.lua` annoncé en `application/octet-stream`
+
+- Étant donné un fichier `plugin.lua` que le navigateur annonce en `application/octet-stream`
+- Quand la personne le joint à un projet
+- Alors il est accepté comme `text/plain`, sans l'erreur « Unsupported file type »
+
+Tenu par l'amont.
+
+Test : [`packages/data-provider/src/snotra/fileMime.snotra.spec.ts`](packages/data-provider/src/snotra/fileMime.snotra.spec.ts) (« is typed text/plain and accepted »)
+(« is typed text/plain and accepted » ; rouge sur `file-config.ts` d'avant #19447). Test de
+l'amont, même règle sur `.ps1` : [`packages/data-provider/src/file-config.spec.ts`](packages/data-provider/src/file-config.spec.ts)
+(« should fall back to extension mapping when browser reports application/octet-stream »). Le cas
+`.lua` côté navigateur (`validateFiles.spec.ts`) n'a plus de test : même fonction `inferMimeType`.
+
+#### Scénario : un `.reg` ou un `.ps1` sans type fiable, côté serveur
+
+- Étant donné un envoi de `settings.reg` ou `script.ps1` en `application/octet-stream`, en `text/x-ms-regedit` ou sans type
+- Quand le serveur filtre le fichier
+- Alors il l'accepte et le range en `text/plain`
+
+Tenu par l'amont.
+
+Test : [`api/server/routes/files/multer.spec.js`](api/server/routes/files/multer.spec.js) (« should normalize %s (%s) to text/plain and accept the upload », test de l'amont)
+(« should normalize %s (%s) to text/plain and accept the upload »).
+
+#### Scénario : une extension inconnue reste refusée
+
+- Étant donné un fichier `unknown.xyz` annoncé en `application/octet-stream`
+- Quand la personne le joint
+- Alors le navigateur le refuse (« Unsupported file type: application/octet-stream ») et le serveur répond 415
+
+Tenu par l'amont.
+
+Test : [`packages/data-provider/src/snotra/fileMime.snotra.spec.ts`](packages/data-provider/src/snotra/fileMime.snotra.spec.ts) (« keeps refusing an unknown extension ») ; [`client/src/utils/__tests__/validateFiles.spec.ts`](client/src/utils/__tests__/validateFiles.spec.ts) (« rejects unknown extensions that report application/octet-stream », test de l'amont) ; [`api/server/routes/files/multer.spec.js`](api/server/routes/files/multer.spec.js) (« should reject an unknown extension with application/octet-stream with a 415 », test de l'amont)
+(« rejects unknown extensions that report application/octet-stream ») ;
+[`api/server/routes/files/multer.spec.js`](api/server/routes/files/multer.spec.js) (« should reject an
+unknown extension with application/octet-stream with a 415 »). Test à nous :
+[`packages/data-provider/src/snotra/fileMime.snotra.spec.ts`](packages/data-provider/src/snotra/fileMime.snotra.spec.ts) (« keeps refusing an unknown extension »).
+
+### Fonctionnalité : un titre de conversation part sans raisonnement
+
+Slug : title-request-fields
+
+Tenue par l'amont **et un réglage** : l'endpoint du boîtier nomme dans `titleEndpoint` un second
+endpoint custom du même serveur, `Qwen4-titres`, dont les `addParams` portent
+`chat_template_kwargs.enable_thinking: false` en plus des champs DRY. `titleEndpoint` et
+`titleModel` se posent sur la même couche : l'amont les prend ensemble
+(`resolveTitleConfig`, `packages/api/src/endpoints/config/providers.ts`). Clé du yaml qui change :
+`endpoints.custom[Qwen4-35B-A3B].titleAddParams` → `endpoints.custom[Qwen4-titres].addParams`
+(avec `titleEndpoint: "Qwen4-titres"` sur l'endpoint du boîtier).
+
+Interface : le sélecteur de la conversation ne montre que les endpoints de
+`modelSpecs.addedEndpoints` (`agents` chez Snotra, `client/src/hooks/Endpoint/useEndpoints.ts`) :
+`Qwen4-titres` n'y paraît pas. Le constructeur d'agents, lui, liste tous les endpoints sauf si
+`endpoints.agents.allowedProviders` est posé (`client/src/components/SidePanel/Agents/AgentPanel.tsx`) :
+le diff du yaml le pose à `Qwen4-35B-A3B` et `Inkling`.
+
+#### Scénario : le titre part sans raisonnement, la conversation garde le sien
+
+- Étant donné l'endpoint du boîtier avec `titleEndpoint: "Qwen4-titres"`, et `Qwen4-titres` qui porte dans ses `addParams` le champ qui coupe le raisonnement
+- Quand LibreChat écrit le titre d'une conversation du boîtier
+- Alors l'appel du titre porte ce champ, sur le même modèle et la même adresse ; les conversations de l'endpoint ne le reçoivent pas
+
+Tenu par l'amont avec le réglage.
+
+Test : [`packages/api/src/snotra/titleEndpoint.snotra.spec.ts`](packages/api/src/snotra/titleEndpoint.snotra.spec.ts) (« sends the title endpoint fields with the title call, on the same model » ; « keeps reasoning on for the conversations of the endpoint »)
+(« reads the title endpoint and model from the conversation endpoint, with its prompt » ; « sends
+the title endpoint fields with the title call, on the same model » ; « keeps reasoning on for the
+conversations of the endpoint »). Il rejoue le chemin de `titleConvo` hors du client. Bascule vers
+un endpoint custom dans le client, test de l'amont :
+[`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« should forward the title endpoint token config with
+crossEndpoint: true when titleEndpoint is freeOfCharge »).
+
+**Retiré : le bloc `endpoints.all`.** L'ancien réglage pouvait venir du bloc `all` ; un
+`titleEndpoint` posé dans `all` marche aussi chez l'amont, mais Snotra ne s'en sert pas.
+
+##### Scénario retiré : un titre ne montre jamais le raisonnement du modèle de titre
+
+L'ancienne garde écartait une réponse de plus de 12 mots. Elle sort (Q7, réponse a) : le titre
+part sans raisonnement par la configuration. L'amont retire seulement les blocs `<think>` et coupe
+à 200 caractères (`packages/api/src/utils/sanitizeTitle.ts`) ; un modèle qui raisonnerait en
+clair malgré le réglage donnerait un titre long. Non vérifié sur le boîtier avec la nouvelle
+image.
+
+### Fonctionnalité : ce fichier suit les fonctionnalités ajoutées, et l'amont chaque nuit
+
+Slug : upstream-tracking
+
+Repris de l'ancienne section « ce fichier suit les commits ajoutés », adapté à la nouvelle
+règle : le carnet suit des fonctionnalités (ligne `Snotra-Feature`), plus des hashes, et la base
+est un commit de `main` de l'amont. Retirés : « le commit qui met ce fichier à jour » (plus aucun
+hash ici, donc plus de commit qui ne touche que ce fichier) et « une branche `snotra` refaite par
+rebase » sous sa forme « doit contenir le premier commit du contrôle » (remplacé par la règle
+d'avance, plus bas, qui laisse passer la fusion `ours`).
+
+#### Scénario : un commit ajouté sans sa fonctionnalité
+
+- Étant donné un commit ajouté depuis la base (lu par `git log --first-parent`) sans ligne `Snotra-Feature: <slug>`, ou avec plusieurs, ou avec un slug mal formé
+- Quand le contrôle tourne
+- Alors il échoue en nommant le commit
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a commit without feature, with two, with a bad slug, and a merge that names one » ; « real repository: a commit without its feature line, or citing a missing test, is refused »)
+
+#### Scénario : une fonctionnalité et sa section vont ensemble
+
+- Étant donné un commit dont la fonctionnalité n'a pas de section ici, ou une section qu'aucun commit ajouté ne nomme
+- Quand le contrôle tourne
+- Alors il échoue en nommant la fonctionnalité
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a commit without feature, with two, with a bad slug, and a merge that names one » ; « refuses a carnet section that no added commit names, and a cited test absent from the commit »)
+
+#### Scénario : chaque scénario a son test, et le test existe
+
+- Étant donné une section sans ligne « Slug : », un slug donné deux fois, une section sans scénario, un scénario sans ligne « Test : » qui cite un fichier, ou un fichier de test cité absent du commit poussé
+- Quand le contrôle tourne
+- Alors il échoue en nommant la section, le scénario ou le fichier
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a feature without slug, a slug twice, a feature without scenario, a scenario without test » ; « refuses a carnet section that no added commit names, and a cited test absent from the commit » ; « reads the base, each feature with its slug, its scenarios and the files their tests cite »)
+
+#### Scénario : le carnet ne cite aucun hash
+
+- Étant donné un hash de commit dans ce fichier, ailleurs que sur la ligne « Commit de base »
+- Quand le contrôle tourne
+- Alors il échoue : le carnet suit des fonctionnalités, plus des commits
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a commit hash in the carnet: it follows features, not commits »)
+
+#### Scénario : le fichier manque ou n'a pas de base
+
+- Étant donné un commit du fork sans `UPSTREAM.md`, ou dont le fichier n'a pas de « Commit de base »
+- Quand le contrôle tourne
+- Alors il échoue en une phrase, sans pile d'appels
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« refuses a fork commit without UPSTREAM.md, and an UPSTREAM.md without base » ; « refuses a carnet without its base line, in one sentence » ; « reads the base line with the separators the image workflow reads, and no other »)
+
+#### Scénario : la base est le dernier commit de `main` de l'amont que la branche contient
+
+- Étant donné un « Commit de base » qui n'est sur aucune branche `main` d'un dépôt distant, qui n'est pas un ancêtre du commit poussé, ou qu'une fusion de l'amont a laissé en arrière ; ou une base déplacée qui ne laisse aucun commit ajouté
+- Quand le contrôle tourne
+- Alors il échoue ; si la base manque ici, il donne la commande pour récupérer `main` de l'amont
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a base that is no upstream main commit, or not an ancestor, is refused » ; « real repository: an upstream merge that leaves the base behind is refused » ; « refuses a branch that adds no commit, the sign of a base moved over the fork »)
+
+#### Scénario : une fusion de l'amont n'ajoute rien à nommer
+
+- Étant donné `main` de l'amont fusionné dans la branche, la fusion mettant à jour la ligne « Commit de base »
+- Quand le contrôle tourne
+- Alors il passe : les commits de l'amont arrivent en second parent et ne réclament pas de `Snotra-Feature`, la fusion non plus
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: an upstream merge that moves the base adds no commit to name » ; « reads the first-parent commits, their merges and their Snotra-Feature lines »)
+
+#### Scénario : une branche refaite rejoint `snotra` sans push en force
+
+- Étant donné une branche refaite sur une nouvelle base, qui a fusionné l'ancienne `snotra` avec `git merge -s ours`
+- Quand Yvonnick la pousse vers `snotra`
+- Alors le contrôle passe : l'arbre est celui de la branche refaite, l'ancienne histoire reste un ancêtre, et le push est une avance simple
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a rebuilt branch joined to the old snotra by an ours merge passes and fast-forwards »)
+
+#### Scénario : un push vers `snotra` qui perdrait des commits poussés
+
+- Étant donné un push vers `snotra` qui n'est pas une avance de la branche distante (une branche refaite sans la fusion `ours`, un rebase, un push en force), ou qui supprime `snotra`, ou qui la recrée après une suppression
+- Quand le `pre-push` tourne
+- Alors le push est refusé en une phrase qui donne la fusion `ours` ; si le commit distant manque ici, il demande `git fetch origin snotra`
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a rebuilt branch pushed to snotra without the ours merge is refused » ; « real repository: a snotra commit unknown here asks to fetch it before the push » ; « real repository: deleting snotra, then pushing it anew, is refused at both steps »). Une suppression faite hors de ce dépôt (interface GitHub, autre poste sans le crochet) : non couverte par le `pre-push` ; seule une protection de branche GitHub sur `snotra` la bloque (non posée le 23/12).
+
+#### Scénario : un commit du fork poussé vers `main`
+
+- Étant donné un commit du fork (il porte `UPSTREAM.md`, que l'amont n'a pas)
+- Quand il est poussé vers `main`
+- Alors le push est refusé : `main` reste la copie de l'origine
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« real repository: a fork commit pushed to main is refused »)
+
+#### Scénario : le push contrôle ce qu'il envoie
+
+- Étant donné un push de branches (y compris `git push origin HEAD:snotra`), de tags et de suppressions
+- Quand le `pre-push` tourne
+- Alors il lance les tests du contrôle, puis contrôle le `UPSTREAM.md` de chaque commit poussé qui porte ce fichier, et de tout commit poussé vers `snotra` ; les suppressions, les tags et les branches de l'amont passent sans contrôle
+
+Test : [`scripts/snotra-upstream.test.mts`](scripts/snotra-upstream.test.mts) (« checks the pushed fork branches only: no deletion, no tag, no upstream branch »). Le branchement dans `.husky/pre-push` : non vérifié le 22/12 (aucun push cette nuit) ; à faire au premier push de `snotra` : un push rouge (commit sans `Snotra-Feature`) puis vert.
+
+#### Scénario : chaque nuit, la fusion à sec avec l'amont
+
+- Étant donné `snotra` et `main` de l'amont
+- Quand le contrôle de nuit tourne
+- Alors il fusionne les deux en mémoire, sans toucher la copie de travail, et liste les fichiers en conflit ; au premier relevé, il nomme pour chacun les commits de l'amont qui l'ont touché depuis la base commune
+
+Test : [`scripts/snotra-upstream-watch.test.mts`](scripts/snotra-upstream-watch.test.mts) (« lists the files a merge of upstream main would leave in conflict, without touching the worktree » ; « first night: reports every conflict with the upstream commits that touched it »)
+
+#### Scénario : un rapport seulement quand quelque chose change
+
+- Étant donné le relevé de la nuit d'avant
+- Quand la nuit n'apporte ni nouveau conflit, ni conflit résolu, ni nouvelle version du SDK
+- Alors aucun rapport n'est écrit ; sinon le rapport nomme les nouveaux fichiers en conflit avec les commits de l'amont de la nuit seulement, et ceux qui ne le sont plus ; un relevé de la veille illisible arrête le contrôle en le nommant
+
+Test : [`scripts/snotra-upstream-watch.test.mts`](scripts/snotra-upstream-watch.test.mts) (« a night where nothing changes writes no report » ; « a new conflict is named with the upstream commits of the night only; a gone one is said » ; « a previous state whose upstream commit is unknown here still compares the conflict lists » ; « reads the state of the previous night, and names an unreadable one instead of guessing »)
+
+#### Scénario : la version du SDK épinglée par l'amont
+
+- Étant donné une nouvelle version de `@librechat/agents` dans le `package-lock.json` de l'amont
+- Quand le contrôle de nuit tourne
+- Alors le rapport la donne, avec l'ancienne et celle de la branche, même sans nouveau conflit ; un fichier de verrou illisible arrête le contrôle au lieu de passer pour « pas de SDK »
+
+Test : [`scripts/snotra-upstream-watch.test.mts`](scripts/snotra-upstream-watch.test.mts) (« a new SDK version pinned by upstream is reported, even without a new conflict » ; « reads the SDK version the lock file of a commit pins » ; « a lock file that exists but cannot be read stops the run instead of reading as no SDK » ; « reads a lock file larger than the default output buffer of a child process »). Le workflow planifié [`.github/workflows/snotra-upstream-watch.yml`](.github/workflows/snotra-upstream-watch.yml) : non vérifié (jamais lancé sur GitHub) ; à faire : un lancement manuel (`workflow_dispatch`), puis deux nuits de suite pour voir le second relevé se taire.
+
+#### Scénario : le carnet s'assemble d'un fichier par fonctionnalité
+
+- Étant donné l'en-tête du carnet et un fichier par fonctionnalité, écrits à part quand la branche est refaite
+- Quand on les assemble
+- Alors les sections suivent l'en-tête dans l'ordre des slugs, titres remis à leur niveau ; un fichier sans slug ou sans titre, ou un slug donné deux fois, est refusé et rien n'est écrit ; ce que le contrôle refuserait (scénario sans test) est signalé
+
+Test : [`scripts/snotra-carnet-assemble.test.mts`](scripts/snotra-carnet-assemble.test.mts) (« puts the header first, then one section per file in slug order, headings at their level » ; « refuses a file without slug, a file without feature title, and a slug given twice » ; « warns about what the push check would refuse in the assembled carnet »)
+
+### Fonctionnalité : la recherche et la liste du PC acceptent le chemin `workspace/…`
+
+Slug : workspace-path-prefix
+
+Les outils de fichier de l'environnement de code exigent `workspace/…` et retirent ce préfixe
+avant l'envoi ; la recherche et la liste affichent leurs résultats avec `workspace/` devant, mais
+l'amont envoyait leur `path` (et l'`after_path` de pagination de la liste) tel quel. Un modèle qui reprenait `workspace/src` recevait un 422
+NOT_FOUND (mesuré le 18/12). Aucun réglage.
+
+#### Scénario : `workspace/src` rend la même chose que `src`
+
+- Étant donné un PC attaché dont le projet contient `src/app.ts` et `src/worker.ts`
+- Quand l'agent cherche ou liste dans `workspace/src`
+- Alors il reçoit la même réponse que dans `src`, et le service reçoit le chemin `src`
+
+Test : [`packages/api/src/agents/workspacePrefix.snotra.spec.ts`](packages/api/src/agents/workspacePrefix.snotra.spec.ts) (« search in workspace/src gives what search in src gives » ; « listing workspace/src gives what listing src gives »)
+
+#### Scénario : la suite d'une liste accepte `workspace/…`
+
+- Étant donné le même PC attaché
+- Quand l'agent liste `workspace/src` en reprenant `after_path: "workspace/src/app.ts"`, tel
+  qu'il lit l'entrée dans les résultats
+- Alors il reçoit la même suite qu'avec `after_path: "src/app.ts"`, et le service reçoit le
+  chemin sans préfixe
+
+Test : [`packages/api/src/agents/workspacePrefix.snotra.spec.ts`](packages/api/src/agents/workspacePrefix.snotra.spec.ts) (« listing after workspace/src/app.ts continues as after src/app.ts »)
+
+#### Scénario : `workspace` seul vise la racine
+
+- Étant donné le même PC attaché
+- Quand l'agent cherche ou liste dans `workspace` ou `workspace/`
+- Alors il reçoit tout le projet, comme sans chemin, et aucun chemin n'est envoyé au service
+
+Test : [`packages/api/src/agents/workspacePrefix.snotra.spec.ts`](packages/api/src/agents/workspacePrefix.snotra.spec.ts) (« workspace alone, or workspace/, lists and searches the root »)
+
+### Fonctionnalité : le refus workspace nomme le champ fautif
+
+Slug : workspace-refusal-field
+
+#### Scénario : un champ fautif est nommé, la valeur n'est jamais recopiée
+
+Repris tel quel.
+
+- Étant donné une requête workspace dont un champ est invalide (cwd absolu, path absolu,
+  commande vide)
+- Quand le serveur refuse la requête
+- Alors le message reçu par le modèle nomme le champ et la règle, par une phrase fixe, et
+  ne contient aucune valeur de la requête
+
+Test : [`packages/api/src/code/workspace.spec.ts`](packages/api/src/code/workspace.spec.ts) (« names the path field for an absolute read path without echoing the value » ; « names the cwd field for an absolute command cwd without echoing the value » ; « names the command field for an empty command »)
+
+#### Scénario : un refus hors champs de requête garde le message seul
+
+Adapté : l'amont a ajouté les requêtes de worktree (`create_worktree`, `remove_worktree`), qui
+n'ont pas de chemin ; sans ce cas, une requête de worktree invalide recevait une phrase sur un
+chemin qu'elle n'a pas.
+
+- Étant donné un réglage d'hôte invalide, hors des champs de la requête, ou une requête de
+  worktree invalide
+- Quand le serveur refuse
+- Alors le message reste « Workspace tool request invalid », sans détail
+
+Test : [`packages/api/src/code/workspace.spec.ts`](packages/api/src/code/workspace.spec.ts) (« keeps the generic message for an invalid host setting outside the request fields » ; « keeps the generic message for an invalid worktree request, which has no path »)
