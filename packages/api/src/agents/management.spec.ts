@@ -98,6 +98,20 @@ describe('Agent Management contract', () => {
           .code_environment_ids,
       ).toEqual(code_environment_ids);
     });
+    it('passes shareFiles through the management response', () => {
+      const subagents = { enabled: true, allowSelf: true, shareFiles: true, agent_ids: [] };
+      expect(
+        projectAgentManagementResponse({ ...persistedAgent, subagents }).subagents,
+      ).toEqual(subagents);
+      expect(
+        agentManagementCreateSchema.safeParse({
+          provider: 'openAI',
+          model: 'gpt-5',
+          subagents,
+        }).success,
+      ).toBe(true);
+    });
+
     it('keeps create and update fields aligned with the browser Agent validators', () => {
       expect(
         agentManagementCreateSchema.parse({
