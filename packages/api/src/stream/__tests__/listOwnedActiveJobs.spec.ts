@@ -117,6 +117,26 @@ describe('listing the generations this process owns', () => {
     await manager.destroy();
   });
 
+  it('does not list a card another instance posed again after resuming it', async () => {
+    const { manager, jobStore } = await configureOwningManager();
+    const job = await manager.createJob('stream-again', 'user-1', 'conversation-again');
+    const first = await showApprovalCard(manager, 'stream-again');
+
+    /** The click lands on another instance, whose resumed run stops on a second card: the
+     *  same epoch, a new action, and this process heard nothing of it. */
+    await jobStore.updateJob(
+      'stream-again',
+      {
+        status: 'requires_action',
+        pendingAction: { ...first, actionId: 'action-posed-elsewhere' },
+      },
+      job.createdAt,
+    );
+
+    await expect(manager.listOwnedActiveJobs()).resolves.toEqual([]);
+    await manager.destroy();
+  });
+
   it('lists nothing when this process owns no generation', async () => {
     const { manager } = await configureOwningManager();
     await expect(manager.listOwnedActiveJobs()).resolves.toEqual([]);
