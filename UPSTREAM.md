@@ -150,6 +150,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `b53cfec8f` fix(snotra): keep the sign-in button on its call after the turn
 - `1bb60fc59` fix(snotra): break the sign-in prompt import cycle and sort its imports
 - `1a3e292fa` fix(snotra): take a saved agent's MCP instructions from its tools only
+- `d49d195bf` — feat(snotra): resume a reply cut by an update on the next instance
 
 ## 3. QA
 
@@ -1364,6 +1365,137 @@ Commit : `989532a8b` — Test : [`packages/api/src/stream/__tests__/shutdownGrac
 - Alors le démarrage échoue au lieu de reprendre une valeur par défaut ; sinon la sortie forcée tombe à ce délai, compté depuis le signal
 
 Commit : `989532a8b` — Test : [`packages/api/src/app/shutdown.spec.ts`](packages/api/src/app/shutdown.spec.ts) (« refuses a value out of range or not an integer, instead of falling back silently » ; « refuses a delay and a grace that leave no time before the forced exit » ; « forces the exit at SHUTDOWN_TIMEOUT_MS, counted from the signal »)
+
+### Fonctionnalité : une réponse coupée par une mise à jour reprend seule
+
+Réglage `endpoints.agents.shutdownResume` du yaml (`enabled`, `maxAgeMs`, `maxConsecutive`),
+absent par défaut : sans lui, rien ne change. Le texte de reprise est fixe : « Il y a eu une
+coupure pour cause de mise à jour. Reprends là où tu en étais. »
+
+Limite connue : un Stop cliqué pendant la grâce de l'arrêt arrive sur la nouvelle instance, qui
+ne connaît pas la génération (« Job not found ») ; la génération continue sur l'ancienne, puis
+est reprise. Le Stop ne laisse aucune trace en base hors des envois programmés : l'adaptateur ne
+peut pas le lire.
+
+#### Scénario : la réponse coupée reprend sur l'instance suivante
+
+- Étant donné le réglage posé, un agent enregistré, une réponse en cours à la fin de la grâce de l'arrêt, et la nouvelle instance déjà en ligne (mise à jour progressive)
+- Quand l'ancienne instance s'arrête
+- Alors la nouvelle ne prend la reprise qu'après la sortie forcée de l'ancienne ; la conversation reçoit, une seule fois, le message de reprise sous la réponse coupée, puis la suite écrite par l'agent
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« queues one resume per cut generation, once, and the stopping instance claims none » ; « opens one resume turn on the cut reply, with the cut tool output, and the /goal goes on » ; « lets a single instance claim a queued resume ») ; [`packages/api/src/agents/shutdownResume/deposit.spec.ts`](packages/api/src/agents/shutdownResume/deposit.spec.ts) (« runs after the generation grace and before the task that stops the generations » ; « holds the resume until after the forced exit of the stopping instance ») ; joué en navigateur le 23/12 (faux modèle, deux instances sur la même base, la seconde démarrée avant l'arrêt de la première)
+
+#### Scénario : le message de reprise se lit en gris
+
+- Étant donné une conversation reprise après une coupure
+- Quand la personne l'ouvre
+- Alors le message de reprise s'affiche en gris, dans sa langue, précédé de « ↻ » ; un message tapé à la main qui ressemble sans être identique s'affiche normalement
+
+Commit : `d49d195bf` — Test : [`client/src/components/Chat/Messages/Content/__tests__/MessageContent.shutdownResume.spec.tsx`](client/src/components/Chat/Messages/Content/__tests__/MessageContent.shutdownResume.spec.tsx) (« shows the shutdown resume message greyed out and translated » ; « shows any other text as it is ») ; joué en navigateur le 23/12
+
+#### Scénario : un outil coupé est signalé au modèle
+
+- Étant donné une réponse coupée pendant un appel d'outil sans résultat
+- Quand la reprise s'ouvre
+- Alors le modèle lit pour cet appel un résultat explicite (l'outil a pu tourner ou non), et non un résultat vide
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« gets the explicit cut output, which the model reads in place of an empty result ») ; [`packages/api/src/agents/shutdownResume/rules.spec.ts`](packages/api/src/agents/shutdownResume/rules.spec.ts) (« writes the cut output into named tool calls without a result only »)
+
+#### Scénario : la carte d'accord est reposée, aucune action approuvée
+
+- Étant donné une réponse en pause sur une carte d'accord au moment de la coupure
+- Quand la reprise s'ouvre sur l'instance suivante
+- Alors l'appel en attente reçoit le résultat de coupure, qui dit que l'accord n'a pas été donné ; rien n'est exécuté ni approuvé, et si le modèle refait l'appel, une nouvelle carte se pose
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« resumes a reply paused on an approval card without approving the waiting call ») ; la nouvelle carte : non jouée en navigateur
+
+#### Scénario : la personne a écrit depuis la coupure
+
+- Étant donné une reprise en file
+- Quand la personne a envoyé un message après la réponse coupée
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when the person wrote after the cut »)
+
+#### Scénario : une génération tourne déjà
+
+- Étant donné une reprise en file
+- Quand une autre génération tourne dans la conversation
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when another generation already runs in the conversation »)
+
+#### Scénario : la réponse était finie
+
+- Étant donné une reprise en file
+- Quand la réponse enregistrée n'est pas inachevée
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when the reply was finished »)
+
+#### Scénario : une commande en fond attend
+
+- Étant donné une reprise en file
+- Quand une commande lancée en fond n'a pas encore rendu son résultat ; c'est son réveil qui rouvrira le tour
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume while a background command waits: its wake-up opens the turn »)
+
+#### Scénario : la coupure est trop ancienne
+
+- Étant donné une reprise en file
+- Quand la coupure date de plus de `maxAgeMs`
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops a delivery older than maxAgeMs »)
+
+#### Scénario : l'agent n'est pas enregistré
+
+- Étant donné une reprise en file
+- Quand la conversation n'a pas d'agent enregistré
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops a conversation without a saved agent »)
+
+#### Scénario : l'agent a été supprimé
+
+- Étant donné une reprise en file
+- Quand l'agent a été supprimé depuis la coupure
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops a conversation whose agent was deleted since the cut »)
+
+#### Scénario : le réglage a disparu
+
+- Étant donné une reprise en file
+- Quand l'instance qui livre la reprise n'a plus le réglage, ou l'a désactivé
+- Alors aucun tour ne s'ouvre et la livraison se clôt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« drops the resume when the setting is gone on the instance that delivers it »)
+
+#### Scénario : une reprise coupée ne reprend pas en boucle
+
+- Étant donné `maxConsecutive` à 1
+- Quand une réponse de reprise est coupée à son tour par une mise à jour
+- Alors elle ne reprend pas une seconde fois
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« does not resume twice in a row: a cut resume is not resumed again »)
+
+#### Scénario : la relance d'un /goal pendant l'arrêt n'est plus perdue
+
+- Étant donné un /goal actif dont le tour finit pendant la grâce de l'arrêt
+- Quand sa relance est demandée
+- Alors elle entre dans la file au lieu d'être refusée, l'objectif reste actif, et l'instance suivante la joue ; toute autre livraison reste refusée pendant l'arrêt
+
+Commit : `d49d195bf` — Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« queues the relaunch of a /goal turn that ends during the grace; the goal stays active ») ; [`packages/api/src/agents/shutdownResume/queue.spec.ts`](packages/api/src/agents/shutdownResume/queue.spec.ts) (« queues a delivery of an admitted internal source during the shutdown, and refuses any other »)
+
+#### Contrôle, non joué en navigateur : le réglage se valide au démarrage
+
+- Étant donné un bloc `shutdownResume` dans le yaml
+- Quand une valeur est fausse (`maxAgeMs` sous 60 000, `maxConsecutive` hors 1 à 10)
+- Alors la configuration est refusée au lieu de reprendre une valeur par défaut ; un bloc vide prend `enabled: true`, 30 minutes et 1
+
+Commit : `d49d195bf` — Test : [`packages/data-provider/src/shutdownResume.spec.ts`](packages/data-provider/src/shutdownResume.spec.ts) (« refuses an invalid value instead of falling back to a default » ; « fills its defaults when the block is set » ; « stays absent when the yaml has no block »)
 
 ### Fonctionnalité : un serveur MCP à connecter ne bloque pas le tour
 
