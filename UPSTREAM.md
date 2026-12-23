@@ -153,6 +153,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `d49d195bf` — feat(snotra): resume a reply cut by an update on the next instance
 - `4b52cf3fd` — feat(snotra): give the MCP Apps of a named server a sandbox origin of their own
 - `448485c23` — refactor(snotra): retire the canvas-drop page card for its MCP App
+- `aa4833dad` style(snotra): sort the imports the canvas-drop page App added
 
 ## 3. QA
 
@@ -934,7 +935,7 @@ Commit : `4b52cf3fd` — Test : [`client/src/components/MCPUIResource/__tests__/
 - Quand la personne clique le lien de cette page dans une réponse, même après avoir fermé le panneau
 - Alors le panneau se rouvre sur l'app, sans demander la page au serveur ; sans app qui la montre, le lien ouvre la page dans un nouvel onglet
 
-Commit : `4b52cf3fd`, `448485c23` — Test : [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« reopens the App that shows the page in the pane, instead of the tab » ; « opens a page no App of the conversation shows in a new tab, without asking the server ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« reopens the App in the pane from a link to its page, history included » ; « lets a link reopen the pane after the person closed it, and the server opens again » ; « finds nothing for a page no App names » ; « finds no App of a server without a sandbox host of its own, even naming the page »)
+Commit : `4b52cf3fd`, `448485c23`, `aa4833dad` — Test : [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« reopens the App that shows the page in the pane, instead of the tab » ; « opens a page no App of the conversation shows in a new tab, without asking the server ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« reopens the App in the pane from a link to its page, history included » ; « lets a link reopen the pane after the person closed it, and the server opens again » ; « finds nothing for a page no App names » ; « finds no App of a server without a sandbox host of its own, even naming the page »)
 
 ### Fonctionnalité : `/goal` relance un agent jusqu'à ce que l'objectif soit atteint
 
