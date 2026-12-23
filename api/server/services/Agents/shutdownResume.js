@@ -3,6 +3,7 @@ const {
   registerShutdownResumeDeposit,
   GenerationJobManager,
 } = require('@librechat/api');
+const { shutdownResumeConfigSchema } = require('librechat-data-provider');
 const methods = require('~/models');
 
 /**
@@ -14,12 +15,19 @@ const methods = require('~/models');
 
 let adapter;
 
+/** The setting with its defaults: the loaded config keeps librechat.yaml as written, so a block
+ * written short would leave its bounds undefined (as `readGoalConfig` does for `/goal`). */
+const withDefaults = (appConfig) => {
+  const setting = appConfig?.config?.snotra?.shutdownResume;
+  return setting == null ? undefined : shutdownResumeConfigSchema.parse(setting);
+};
+
 /** Read when the delivery runs, on the instance that delivers it. Required here, not at
  * load: the config service would otherwise load with the trigger service. */
 const readShutdownResumeSetting = async () => {
   const { getAppConfig } = require('~/server/services/Config');
   const appConfig = await getAppConfig({ baseOnly: true });
-  return appConfig?.config?.snotra?.shutdownResume;
+  return withDefaults(appConfig);
 };
 
 /** The `prepareContinue` adapter of the `shutdown-resume` source, built on first use. */
@@ -38,7 +46,7 @@ const prepareShutdownResume = (envelope, context) => {
  */
 const registerShutdownResume = ({ appConfig, enqueue }) =>
   registerShutdownResumeDeposit({
-    getConfig: () => appConfig?.config?.snotra?.shutdownResume,
+    getConfig: () => withDefaults(appConfig),
     listOwnedActiveJobs: () => GenerationJobManager.listOwnedActiveJobs(),
     enqueue,
   });

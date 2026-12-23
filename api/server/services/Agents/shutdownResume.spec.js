@@ -46,10 +46,28 @@ describe('shutdown resume composition (fork snotra)', () => {
     await prepareShutdownResume({}, {});
     const [deps] = mockCreateShutdownResumeAdapter.mock.calls[0];
 
-    await expect(deps.getConfig()).resolves.toBe(setting);
+    await expect(deps.getConfig()).resolves.toEqual(setting);
     expect(mockGetAppConfig).toHaveBeenCalledWith({ baseOnly: true });
     mockGetAppConfig.mockResolvedValue({ config: {} });
     await expect(deps.getConfig()).resolves.toBeUndefined();
+  });
+
+  it('fills the defaults of a block written short, as the yaml is kept as written', async () => {
+    // The loaded config keeps librechat.yaml as written, without the schema defaults: an empty
+    // block would otherwise leave maxConsecutive undefined, and a cut resume resumed forever.
+    mockGetAppConfig.mockResolvedValue({ config: { snotra: { shutdownResume: {} } } });
+    const { prepareShutdownResume, registerShutdownResume } = require('./shutdownResume');
+    await prepareShutdownResume({}, {});
+    const [adapterDeps] = mockCreateShutdownResumeAdapter.mock.calls[0];
+    const filled = { enabled: true, maxAgeMs: 1_800_000, maxConsecutive: 1 };
+    await expect(adapterDeps.getConfig()).resolves.toEqual(filled);
+
+    registerShutdownResume({
+      appConfig: { config: { snotra: { shutdownResume: { maxConsecutive: 2 } } } },
+      enqueue: jest.fn(),
+    });
+    const [depositDeps] = mockRegisterShutdownResumeDeposit.mock.calls[0];
+    expect(depositDeps.getConfig()).toEqual({ ...filled, maxConsecutive: 2 });
   });
 
   it('registers the shutdown deposit with the startup setting, the owned jobs and the queue', async () => {
@@ -62,7 +80,7 @@ describe('shutdown resume composition (fork snotra)', () => {
     });
 
     const [deps] = mockRegisterShutdownResumeDeposit.mock.calls[0];
-    expect(deps.getConfig()).toBe(setting);
+    expect(deps.getConfig()).toEqual(setting);
     expect(deps.enqueue).toBe(enqueue);
     await deps.listOwnedActiveJobs();
     expect(mockGenerationJobManager.listOwnedActiveJobs).toHaveBeenCalledTimes(1);
