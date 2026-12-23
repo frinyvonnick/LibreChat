@@ -149,6 +149,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `047b1ed32` fix(snotra): show the sign-in prompt and hand the turn back at once
 - `b53cfec8f` fix(snotra): keep the sign-in button on its call after the turn
 - `1bb60fc59` fix(snotra): break the sign-in prompt import cycle and sort its imports
+- `1a3e292fa` fix(snotra): take a saved agent's MCP instructions from its tools only
 
 ## 3. QA
 
@@ -707,7 +708,7 @@ Commit : `6a0830ba7` — Test : [`packages/api/src/agents/__tests__/compaction-p
 - Quand le message système se construit sans elles
 - Alors une seconde ligne `error` du journal porte le nom de l'erreur (`TypeError`, par exemple), sans son message, sa pile ni un nom de serveur ; la ligne amont reste telle quelle
 
-Commit : à poser au commit — Test : [`packages/api/src/agents/mcpInstructionServers.spec.ts`](packages/api/src/agents/mcpInstructionServers.spec.ts) (« keeps the system message when the browser selection changes between turns » ; « keeps both instruction blocks when a selection naming only servers without instructions empties » ; « keeps the system message when the browser selection names servers the agent has no tools from » ; « logs the error name only, without its message or stack »)
+Commit : `1a3e292fa` — Test : [`packages/api/src/agents/mcpInstructionServers.spec.ts`](packages/api/src/agents/mcpInstructionServers.spec.ts) (« keeps the system message when the browser selection changes between turns » ; « keeps both instruction blocks when a selection naming only servers without instructions empties » ; « keeps the system message when the browser selection names servers the agent has no tools from » ; « logs the error name only, without its message or stack »)
 
 Limite : ce patch rend le message système stable face à la sélection du navigateur. Il ne couvre pas deux autres façons de perdre ces consignes : le masquage des serveurs de `librechat.yaml` qui retient tout quand la configuration de la personne ne se lit pas ([`packages/api/src/mcp/registry/hidden.ts`](packages/api/src/mcp/registry/hidden.ts), ligne `withholding hideable librechat.yaml servers`), et une erreur de lecture des consignes, toujours avalée, dont seul le nom est désormais journalisé. L'amont (#14425) garde le message de l'erreur hors de ce journal, car il peut reprendre du contenu : on s'y tient, et ses tests restent tels quels.
 
