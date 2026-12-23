@@ -1,3 +1,5 @@
+const { getLatestEventActorSummary } = require('@librechat/api');
+
 /**
  * Fork (snotra): the conversation summary a run paused on an approval card ran with. The SDK
  * keeps the summary out of the checkpoint and puts it in front of the history at each model
@@ -19,4 +21,16 @@ function readPausedSummary(summary) {
   return { text, tokenCount };
 }
 
-module.exports = { readPausedSummary };
+/**
+ * The summary to store at the pause: the last one the run compacted to before the card, recorded
+ * in the turn's content, else the one the run started with.
+ *
+ * @param {unknown} contentParts
+ * @param {{ text: string, tokenCount: number } | undefined} runSummary
+ * @returns {{ text: string, tokenCount: number } | undefined}
+ */
+function summaryAtPause(contentParts, runSummary) {
+  return readPausedSummary(getLatestEventActorSummary(contentParts)) ?? runSummary;
+}
+
+module.exports = { readPausedSummary, summaryAtPause };

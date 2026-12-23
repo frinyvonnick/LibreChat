@@ -297,6 +297,7 @@ const {
 } = require('librechat-data-provider');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { readGoalHistory } = require('~/server/services/Agents/goalConfig'); // fork (snotra)
+const { summaryAtPause } = require('~/server/controllers/agents/pausedSummary'); // fork (snotra)
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
 const {
@@ -4079,7 +4080,7 @@ class AgentClient extends BaseClient {
       },
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
-    pendingAction.initialSummary = this.runInitialSummary; // fork (snotra): see pausedSummary.js
+    pendingAction.initialSummary = summaryAtPause(this.contentParts, this.runInitialSummary); // fork (snotra)
 
     // Job-replacement guard: streamId == conversationId is reused per conversation, so a
     // newer request can replace this run's job. If this (older) run hits an interrupt

@@ -78,10 +78,11 @@ jest.mock('~/config', () => ({
  * of the history at each model call; without it, the resumed request loses that message and the
  * provider cache restarts after the system message.
  */
-const { Constants, EModelEndpoint } = require('librechat-data-provider');
+const { Constants, ContentTypes, EModelEndpoint } = require('librechat-data-provider');
 const { getMessages } = require('~/models');
 const { getAgentCheckpointer } = require('@librechat/api');
 const { asTurn } = require('../../../../test/helpers/turn');
+const { readPausedSummary } = require('../pausedSummary');
 const AgentClient = require('../client');
 const { GenerationJobManager, toClientPendingAction } = jest.requireActual('@librechat/api');
 const { HumanMessage } = jest.requireActual('@librechat/agents/langchain/messages');
@@ -147,12 +148,12 @@ function approvalInterrupt(conversationId, toolCallId) {
   };
 }
 
-function pausingRun(interrupt) {
+function pausingRun(interrupt, onStream = async () => undefined) {
   return {
     Graph: null,
     graphRunnable: { getState: jest.fn().mockResolvedValue({ values: { messages: [] } }) },
     resume: jest.fn().mockResolvedValue(),
-    processStream: jest.fn().mockResolvedValue(),
+    processStream: jest.fn(onStream),
     getCalibrationRatio: jest.fn(() => 0),
     getInterrupt: jest.fn(() => interrupt),
   };
@@ -172,7 +173,7 @@ async function releasePauseBarrier(conversationId) {
 }
 
 /** A turn that runs with a conversation summary and pauses on an approval card. */
-async function pauseOnApprovalCard(conversationId) {
+async function pauseOnApprovalCard(conversationId, compactedSummary) {
   const client = makeClient(conversationId);
   const job = await GenerationJobManager.createJob(conversationId, 'user-123', conversationId);
   client.jobCreatedAt = job.createdAt;
@@ -186,7 +187,19 @@ async function pauseOnApprovalCard(conversationId) {
     summary: SUMMARY,
     boundaryTokenAdjustment: undefined,
   });
-  mockCreateRun.mockResolvedValueOnce(pausingRun(approvalInterrupt(conversationId, 'call-1')));
+  mockCreateRun.mockResolvedValueOnce(
+    pausingRun(approvalInterrupt(conversationId, 'call-1'), async () => {
+      /** A compaction in the middle of the run records its summary in the turn's content. */
+      if (compactedSummary != null) {
+        client.contentParts.push({
+          type: ContentTypes.SUMMARY,
+          content: [{ type: ContentTypes.TEXT, text: compactedSummary.text }],
+          tokenCount: compactedSummary.tokenCount,
+          boundary: { messageId: 'step_summary', contentIndex: 0 },
+        });
+      }
+    }),
+  );
   await client.chatCompletion({ payload: built.prompt });
   const pausedInput = mockCreateRun.mock.calls[0][0];
   await releasePauseBarrier(conversationId);
@@ -211,7 +224,7 @@ async function resumeFrom(conversationId, pausedJob, nextInterrupt) {
   mockCreateRun.mockResolvedValueOnce(pausingRun(nextInterrupt));
   await client.resumeCompletion({
     resumeValue: { 'call-1': { type: 'approve' } },
-    initialSummary: pendingAction.initialSummary,
+    initialSummary: readPausedSummary(pendingAction.initialSummary),
   });
   getAgentCheckpointer.mockReset();
   return mockCreateRun.mock.calls[0][0];
@@ -245,6 +258,14 @@ describe('AgentClient resume after an approval card', () => {
 
     expect(resumedInput.initialSummary).toEqual(pausedInput.initialSummary);
     expect(resumedInput.agents[0].instructions).toBe(pausedInput.agents[0].instructions);
+  });
+
+  it('stores the summary the run compacted to before the card, not the one it started with', async () => {
+    const compacted = { text: 'Summary written while the run went on.', tokenCount: 4 };
+
+    const { pausedJob } = await pauseOnApprovalCard('convo-compacted', compacted);
+
+    expect(pausedJob.metadata.pendingAction.initialSummary).toEqual(compacted);
   });
 
   it('keeps the summary when the resumed run pauses on a second card', async () => {
