@@ -1,14 +1,18 @@
 /**
  * Fork (snotra): on resume the server replays a subagent's consecutive fragments of one block as
- * one event holding their concatenated text (`packages/api/src/stream/subagentReplay.ts`). The
- * panel must come out the same as from the fragments one by one.
+ * one event holding their concatenated text, merged per subagent run even when another subagent
+ * wrote in between (`packages/api/src/stream/subagentReplay.ts`). The panel, built by the reducer
+ * the stream uses, must come out the same as from the fragments one by one.
  */
 import type { SubagentUpdateEvent } from 'librechat-data-provider';
-import { aggregateSubagentContent } from '../../__fixtures__/subagents';
+import { reduceSubagentProgress } from '../../../react/subagents/state';
 
-const makeEvent = (overrides: Partial<SubagentUpdateEvent>): SubagentUpdateEvent => ({
+const makeEvent = (
+  subagentRunId: string,
+  overrides: Partial<SubagentUpdateEvent>,
+): SubagentUpdateEvent => ({
   runId: 'parent-run',
-  subagentRunId: 'child-run',
+  subagentRunId,
   subagentType: 'self',
   subagentAgentId: 'child',
   parentAgentId: 'parent',
@@ -17,45 +21,65 @@ const makeEvent = (overrides: Partial<SubagentUpdateEvent>): SubagentUpdateEvent
   ...overrides,
 });
 
-const thought = (think: string) =>
-  makeEvent({
+const thought = (run: string, think: string) =>
+  makeEvent(run, {
     phase: 'reasoning_delta',
-    data: { id: 'step-think', delta: { content: [{ type: 'think', think }] } },
+    data: { id: `${run}-think`, delta: { content: [{ type: 'think', think }] } },
   });
-const words = (text: string) =>
-  makeEvent({
+const words = (run: string, text: string) =>
+  makeEvent(run, {
     phase: 'message_delta',
-    data: { id: 'step-words', delta: { content: [{ type: 'text', text }] } },
+    data: { id: `${run}-words`, delta: { content: [{ type: 'text', text }] } },
   });
-const toolStep = makeEvent({
-  phase: 'run_step',
-  data: {
-    id: 'step-tool',
-    stepDetails: {
-      type: 'tool_calls',
-      tool_calls: [{ id: 'call-1', name: 'bash', args: '{}', type: 'tool_call' }],
+const toolStep = (run: string) =>
+  makeEvent(run, {
+    phase: 'run_step',
+    data: {
+      id: `${run}-tool`,
+      stepDetails: {
+        type: 'tool_calls',
+        tool_calls: [{ id: `${run}-call`, name: 'bash', args: '{}', type: 'tool_call' }],
+      },
     },
-  },
-});
+  });
+
+/** The panel of one subagent, as the stream reducer builds it from the events it receives. */
+function panel(run: string, events: SubagentUpdateEvent[]) {
+  let progress = null as ReturnType<typeof reduceSubagentProgress>;
+  for (const event of events) {
+    if (event.subagentRunId === run) progress = reduceSubagentProgress(progress, [event], 'parent');
+  }
+  return progress?.contentParts;
+}
 
 describe('a subagent panel rebuilt from merged replay fragments', () => {
-  it('is the panel the fragments built one by one', () => {
+  it('is the panel the fragments built one by one, with two subagents writing in turn', () => {
     const fragments = [
-      thought('I will '),
-      thought('run it.'),
-      toolStep,
-      thought('Lessons: '),
-      thought('the third'),
-      words('Partial '),
-      words('answer'),
+      makeEvent('a', {}),
+      makeEvent('b', {}),
+      thought('a', 'I will '),
+      thought('b', 'Me '),
+      thought('a', 'run it.'),
+      thought('b', 'too.'),
+      toolStep('a'),
+      thought('a', 'Lessons: '),
+      words('b', 'Partial '),
+      thought('a', 'the third'),
+      words('b', 'answer'),
     ];
     const merged = [
-      thought('I will run it.'),
-      toolStep,
-      thought('Lessons: the third'),
-      words('Partial answer'),
+      makeEvent('a', {}),
+      makeEvent('b', {}),
+      thought('a', 'I will run it.'),
+      thought('b', 'Me too.'),
+      toolStep('a'),
+      thought('a', 'Lessons: the third'),
+      words('b', 'Partial answer'),
     ];
 
-    expect(aggregateSubagentContent(merged)).toEqual(aggregateSubagentContent(fragments));
+    for (const run of ['a', 'b']) {
+      expect(panel(run, merged)).toEqual(panel(run, fragments));
+    }
+    expect(JSON.stringify(panel('a', merged))).toContain('Lessons: the third');
   });
 });

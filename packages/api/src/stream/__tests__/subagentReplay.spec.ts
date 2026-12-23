@@ -5,12 +5,13 @@
  */
 import { GraphEvents, createContentAggregator } from '@librechat/agents';
 import type { SubagentActivityUpdateEvent } from '~/agents/subagentActivity';
+import type { SubagentReplayCaps } from '../subagentReplay';
 import type { ServerSentEvent } from '~/types';
 import { InMemoryEventTransport } from '~/stream/implementations/InMemoryEventTransport';
+import { appendSubagentReplayEvent, SUBAGENT_REPLAY_CAPS } from '../subagentReplay';
 import { InMemoryJobStore } from '~/stream/implementations/InMemoryJobStore';
 import { GenerationJobManagerClass } from '~/stream/GenerationJobManager';
 import { feedSubagentAggregator } from '~/agents/aggregation';
-import { appendSubagentReplayEvent } from '../subagentReplay';
 
 jest.spyOn(console, 'log').mockImplementation();
 
@@ -136,39 +137,116 @@ describe('the updates of a subagent, kept for the stream resume', () => {
     expect(replayEvents.length).toBeLessThan(live.length / 2);
   });
 
-  it('keeps no more events per subagent than its cap, and the other subagents still', () => {
-    let replayEvents: ServerSentEvent[] = [];
-    const caps = { maxEventsPerSubagent: 3, maxMergedTextChars: 1000 };
-    for (const index of [1, 2, 3, 4]) {
-      replayEvents = appendSubagentReplayEvent(
-        replayEvents,
-        messageStep(`step-${index}`, index),
-        caps,
-      );
-    }
-    replayEvents = appendSubagentReplayEvent(replayEvents, update('start', {}, 'call-other'), caps);
+  const caps = (overrides: Partial<SubagentReplayCaps>): SubagentReplayCaps => ({
+    ...SUBAGENT_REPLAY_CAPS,
+    ...overrides,
+  });
+  const phases = (events: ServerSentEvent[]) =>
+    events.map((event) => (event as unknown as { data: { phase: string } }).data.phase);
+  const appendAll = (events: ServerSentEvent[], limits: SubagentReplayCaps) =>
+    events.reduce<ServerSentEvent[]>(
+      (kept, event) => appendSubagentReplayEvent(kept, event, limits),
+      [],
+    );
 
-    expect(
-      replayEvents.map((event) => (event as unknown as { data: { phase: string } }).data.phase),
-    ).toEqual(['run_step', 'run_step', 'run_step', 'start']);
+  it('keeps no more events per subagent than its cap, but its closing events and the others', () => {
+    const limits = caps({ maxEventsPerSubagent: 3 });
+    const replayEvents = appendAll(
+      [
+        ...[1, 2, 3, 4].map((index) => messageStep(`step-${index}`, index)),
+        toolDone('tool-1', 1, 'call-1'),
+        update('start', {}, 'call-other'),
+      ],
+      limits,
+    );
+
+    expect(phases(replayEvents)).toEqual([
+      'run_step',
+      'run_step',
+      'run_step',
+      'run_step_completed',
+      'start',
+    ]);
+  });
+
+  it('keeps no more events per job than its cap, all subagents together', () => {
+    const limits = caps({ maxEventsPerJob: 2 });
+    const replayEvents = appendAll(
+      [update('start', {}, 'call-a'), update('start', {}, 'call-b'), update('start', {}, 'call-c')],
+      limits,
+    );
+
+    expect(replayEvents).toHaveLength(2);
   });
 
   it('keeps the head of a block longer than the cap rather than nothing', () => {
-    let replayEvents: ServerSentEvent[] = [messageStep('think', 0)];
-    const caps = { maxEventsPerSubagent: 10, maxMergedTextChars: 12 };
-    for (const fragment of ['First ', 'words, ', 'then more ', 'and more']) {
-      replayEvents = appendSubagentReplayEvent(replayEvents, thought('think', fragment), caps);
-    }
+    const limits = caps({ maxMergedTextChars: 12 });
+    const replayEvents = appendAll(
+      [
+        messageStep('think', 0),
+        ...['First ', 'words, ', 'then more ', 'and more'].map((text) => thought('think', text)),
+      ],
+      limits,
+    );
 
     expect(replayEvents).toHaveLength(2);
-    expect(replayEvents[1]).toEqual(thought('think', 'First words, '));
+    expect(replayEvents[1]).toEqual(thought('think', 'First words,'));
+  });
+
+  it('stops keeping text past the text budget of the job', () => {
+    const limits = caps({ maxTextCharsPerJob: 10 });
+    const replayEvents = appendAll(
+      [thought('a', '123456'), thought('a', '789012'), words('b', 'more')],
+      limits,
+    );
+
+    expect(replayEvents).toEqual([thought('a', '1234567890')]);
+  });
+
+  it('keeps nothing that would take the list past its JSON budget, closing events included', () => {
+    const start = update('start', {});
+    const limits = caps({ maxReplayJsonCharsPerJob: JSON.stringify([start]).length + 10 });
+    const replayEvents = appendAll([start, toolDone('tool-1', 1, 'call-1')], limits);
+
+    expect(replayEvents).toEqual([start]);
+  });
+
+  it('merges each subagent into its own block when two write in turn', () => {
+    const a = (text: string) => thought('think-a', text);
+    const b = (text: string) =>
+      update(
+        'reasoning_delta',
+        {
+          id: 'think-b',
+          delta: { content: [{ type: 'think', think: text }] },
+        },
+        'call-b',
+      );
+    const replayEvents = appendAll([a('I '), b('Me '), a('run.'), b('too.')], SUBAGENT_REPLAY_CAPS);
+
+    expect(replayEvents).toEqual([a('I run.'), b('Me too.')]);
+  });
+
+  it('keeps neither the numbered updates of a threaded subagent nor tool argument deltas', () => {
+    const numbered = update('start', {}) as unknown as { event: string; data: object };
+    const replayEvents = appendAll(
+      [
+        {
+          ...numbered,
+          data: { ...numbered.data, activitySequence: 0 },
+        } as unknown as ServerSentEvent,
+        update('run_step_delta', { id: 'tool-1', delta: { tool_calls: [{ args: '{"a"' }] } }),
+      ],
+      SUBAGENT_REPLAY_CAPS,
+    );
+
+    expect(replayEvents).toEqual([]);
   });
 
   it('leaves the list as it is for any other event', () => {
     const replayEvents: ServerSentEvent[] = [];
-    const caps = { maxEventsPerSubagent: 10, maxMergedTextChars: 100 };
     const other = { event: 'on_run_step', data: { id: 'step' } } as unknown as ServerSentEvent;
 
-    expect(appendSubagentReplayEvent(replayEvents, other, caps)).toBe(replayEvents);
+    expect(appendSubagentReplayEvent(replayEvents, other)).toBe(replayEvents);
   });
 });
