@@ -205,10 +205,28 @@ describe('the updates of a subagent, kept for the stream resume', () => {
 
   it('keeps nothing that would take the list past its JSON budget, closing events included', () => {
     const start = update('start', {});
-    const limits = caps({ maxReplayJsonCharsPerJob: JSON.stringify([start]).length + 10 });
+    const limits = caps({
+      maxReplayJsonCharsPerJob: JSON.stringify([start]).length + 10,
+      closingReserveJsonChars: 0,
+    });
     const replayEvents = appendAll([start, toolDone('tool-1', 1, 'call-1')], limits);
 
     expect(replayEvents).toEqual([start]);
+  });
+
+  it('keeps room in the JSON budget for the closing events', () => {
+    const start = update('start', {});
+    const control = update('control', {});
+    const stop = update('stop', {});
+    const controlChars = JSON.stringify(control).length + 1;
+    /** Without the reserve `control` fits and `stop`, which comes after, no longer does. */
+    const limits = caps({
+      maxReplayJsonCharsPerJob: JSON.stringify([start]).length + controlChars,
+      closingReserveJsonChars: controlChars,
+    });
+    const replayEvents = appendAll([start, control, stop], limits);
+
+    expect(phases(replayEvents)).toEqual(['start', 'stop']);
   });
 
   it('merges each subagent into its own block when two write in turn', () => {

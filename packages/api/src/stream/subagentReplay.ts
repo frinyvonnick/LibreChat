@@ -28,6 +28,8 @@ export const SUBAGENT_REPLAY_CAPS = {
   maxTextCharsPerJob: 200_000,
   /** JSON characters of the whole replay list, tool outputs included; past it nothing is kept. */
   maxReplayJsonCharsPerJob: 1_000_000,
+  /** Part of that budget only closing events may use, so a panel never stays « running ». */
+  closingReserveJsonChars: 50_000,
 };
 
 export type SubagentReplayCaps = typeof SUBAGENT_REPLAY_CAPS;
@@ -101,8 +103,12 @@ function withinBudget(
   replayEvents: ServerSentEvent[],
   next: ServerSentEvent[],
   caps: SubagentReplayCaps,
+  closing: boolean,
 ): ServerSentEvent[] {
-  return JSON.stringify(next).length > caps.maxReplayJsonCharsPerJob ? replayEvents : next;
+  const budget = closing
+    ? caps.maxReplayJsonCharsPerJob
+    : caps.maxReplayJsonCharsPerJob - caps.closingReserveJsonChars;
+  return JSON.stringify(next).length > budget ? replayEvents : next;
 }
 
 /**
@@ -167,11 +173,11 @@ export function appendSubagentReplayEvent(
     } as ServerSentEvent;
     const next = replayEvents.slice();
     next[lastIndex] = merged;
-    return withinBudget(replayEvents, next, caps);
+    return withinBudget(replayEvents, next, caps, false);
   }
   const closing = CLOSING_PHASES.has(envelope.phase as string);
   if (!closing && (ownCount >= caps.maxEventsPerSubagent || jobCount >= caps.maxEventsPerJob)) {
     return replayEvents;
   }
-  return withinBudget(replayEvents, [...replayEvents, event], caps);
+  return withinBudget(replayEvents, [...replayEvents, event], caps, closing);
 }
