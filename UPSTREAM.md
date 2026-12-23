@@ -1096,6 +1096,17 @@ conversation une fois. Ça ne vaut pas de faire échouer le tour.
 
 Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« gives a resumed turn the system instructions of the paused one, and stores its context », fichier de contexte compris) ; [`packages/api/src/snotra/promptCache.storage.spec.ts`](packages/api/src/snotra/promptCache.storage.spec.ts) (« says at warn that the job could not be read, and lets the turn go on without it »)
 
+#### Scénario : un tour repris après une carte garde le résumé de la conversation
+
+Repris de la prod ; sur cette base, le test fabrique son run par `createRunLoop` et nomme son
+flux par `asTurn`, comme le reste du dépôt.
+
+- Étant donné une conversation de Coder qui porte déjà un résumé, et un tour qui appelle un outil `ask` (par exemple `git push` par code-machine)
+- Quand la personne attend 60 à 120 s puis approuve la carte
+- Alors au relais, la clé de conversation ne change pas, la première différence avec la requête d'avant est l'appel d'outil ajouté et le message système est identique ; la ligne `prompt reuse` de llama montre plus de 90 % du prompt repris ; un message neuf envoyé ensuite dans la conversation reprend lui aussi plus de 90 % ; si le tour s'est résumé avant la carte, c'est ce résumé-là qui revient ; si la reprise s'arrête sur une seconde carte, le résumé reste ; le résumé ne part pas au navigateur avec la carte
+
+Test : [`api/server/controllers/agents/__tests__/client.resumeSummary.spec.js`](api/server/controllers/agents/__tests__/client.resumeSummary.spec.js) (« keeps the conversation summary of the paused turn on its pending action, server side only » ; « gives the resumed run the conversation summary the paused turn ran with » ; « stores the summary the run compacted to before the card, not the one it started with » ; « keeps the summary when the resumed run pauses on a second card »), la pause posée par le contrôleur et `approvals.pause` ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« gives the resumed run the conversation summary its paused turn ran with » ; « resumes without a summary when the stored one is malformed ») ; non joué sur le boîtier
+
 #### Scénario : là où le contexte reste dans le message système
 
 - Étant donné l'endpoint OpenAI natif, `stableContext` coupé, un tour déclenché par un événement,
@@ -1519,7 +1530,15 @@ Test : [`packages/data-provider/src/snotra/shutdownResume.spec.ts`](packages/dat
 - Quand on déploie LibreChat (mise à jour progressive, deux instances sur la même base)
 - Alors l'ancienne instance dépose une livraison `shutdown-resume` pour cette conversation, sans attendre la carte pendant la grâce, et la carte passe à « Annulé » ; après la sortie forcée de l'ancienne instance plus 15 s, la conversation reçoit une seule fois le message de reprise en gris ; l'appel en attente reçoit le résultat de coupure (accord non donné) ; si l'agent refait l'appel, une carte neuve s'affiche, et rien n'est exécuté sans clic
 
-Test : [`packages/api/src/stream/__tests__/listOwnedActiveJobs.spec.ts`](packages/api/src/stream/__tests__/listOwnedActiveJobs.spec.ts) (« lists running and approval-paused generations with what a resume needs » ; « lists an approved card once, as the running generation it became » ; « no longer lists a card that expired or a paused generation that was stopped » ; « does not list a paused generation that another instance resumed ») ; [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« resumes a reply paused on an approval card without approving the waiting call ») ; [`packages/api/src/stream/pausedJobs.spec.ts`](packages/api/src/stream/pausedJobs.spec.ts) (« notes a pause and forgets it on resume, passing the fence and the resume work through »). Non joué en navigateur.
+Test : [`packages/api/src/stream/__tests__/listOwnedActiveJobs.spec.ts`](packages/api/src/stream/__tests__/listOwnedActiveJobs.spec.ts) (« lists running and approval-paused generations with what a resume needs » ; « lists an approved card once, as the running generation it became » ; « no longer lists a card that expired or a paused generation that was stopped » ; « does not list a paused generation that another instance resumed » ; « does not list a card another instance posed again after resuming it ») ; [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« resumes a reply paused on an approval card without approving the waiting call ») ; [`packages/api/src/stream/__tests__/pausedJobs.spec.ts`](packages/api/src/stream/__tests__/pausedJobs.spec.ts) (« notes a card on pause and forgets it on resume or expiry » ; « keeps a card when an older epoch of the same stream ends » ; « notes a pause and forgets it on resume, passing the fence and the resume work through »). Non joué en navigateur.
+
+Une carte se retient avec son action : une carte reposée par une autre instance après reprise
+garde la même époque mais pas la même action, et l'instance qui s'arrête ne la liste plus.
+
+Limite connue : avec des jobs dans Redis, la carte survit à l'arrêt et reste cliquable sur
+l'autre instance ; la livraison déposée se clôt alors sans tour (une génération tourne déjà dans
+la conversation). Non testé.
+
 
 ### Fonctionnalité : le fork range ses réglages et ses chaînes dans ses propres fichiers
 
@@ -1561,6 +1580,44 @@ Repris tel quel.
 - Alors l'appel passe, sans « The shared-file execution environment changed during this run. »
 
 Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« keeps the shared stateful route of a file-sharing subagent when it calls %s »)
+
+### Fonctionnalité : le panneau d'un sous-agent se retrouve entier au retour dans la conversation
+
+Slug : subagent-replay
+
+Repris de la prod tel quel : l'amont garde pour la reprise les repères de durée des outils et
+les invitations OAuth, jamais les mises à jour d'un sous-agent non numérotées.
+
+Au retour dans une conversation dont la réponse tourne encore, le serveur rejoue au navigateur
+ce que le sous-agent a déjà fait. Les morceaux qui se suivent dans un même bloc de texte ou de
+pensée d'un sous-agent sont rejoués en un seul, même quand deux sous-agents écrivent en
+alternance. Des plafonds nommés bornent ce qui est gardé (`SUBAGENT_REPLAY_CAPS` : événements par
+sous-agent et par réponse, texte par réponse, taille de la liste, longueur d'un bloc dont on
+garde le début) ; au-delà, la suite n'arrive qu'en direct, sauf les fins d'étape ; la fin d'un
+sous-agent (arrêt ou erreur) a une part réservée de la taille de la liste. Au retour sans
+rechargement (coupure réseau, onglet revenu au premier plan), le panneau encore affiché repart du
+début rejoué au lieu de doubler son texte.
+
+Limites connues : un sous-agent « threadé » (événements numérotés) n'est pas rejoué par ce
+chemin, il garde sa propre reprise par le flux d'activité détaché. Avec le magasin Redis, chaque
+morceau gardé relit et réécrit la liste dans le hash du job : non mesuré, la prod tourne avec le
+magasin en mémoire.
+
+#### Scénario : quitter la conversation pendant le travail d'un sous-agent, puis y revenir
+
+- Étant donné un agent qui lance un sous-agent chargé de trois outils lents
+- Quand la personne quitte la conversation après le premier outil et revient après le deuxième, ou recharge la page
+- Alors le panneau du sous-agent montre en entier les étapes 1 et 2 et la pensée en cours, depuis son premier mot ; puis l'étape 3 arrive en direct
+
+Test : [`packages/api/src/stream/__tests__/subagentReplay.spec.ts`](packages/api/src/stream/__tests__/subagentReplay.spec.ts) (« rebuilds the steps and the thought in progress from the first word on resume » ; « merges each subagent into its own block when two write in turn » ; « keeps no more events per subagent than its cap, but its closing events and the others » ; « keeps nothing that would take the list past its JSON budget, closing events included » ; « keeps room in the JSON budget for the closing events » ; « keeps the reserve for stop and error, not for tool outputs » ; « keeps neither the numbered updates of a threaded subagent nor tool argument deltas ») ; [`packages/chat/src/core/subagents/__tests__/replayMerge.spec.ts`](packages/chat/src/core/subagents/__tests__/replayMerge.spec.ts) (« is the panel the fragments built one by one, with two subagents writing in turn », par le reducer du flux) ; non joué en navigateur
+
+#### Scénario : une coupure réseau pendant le travail d'un sous-agent
+
+- Étant donné le panneau d'un sous-agent ouvert pendant qu'il pense
+- Quand le réseau coupe puis revient, sans rechargement de la page
+- Alors le panneau montre une seule fois ce qui était déjà écrit, puis la suite en direct
+
+Test : [`packages/chat/src/react/subagents/__tests__/replayRestart.spec.ts`](packages/chat/src/react/subagents/__tests__/replayRestart.spec.ts) (« rebuilds from the replayed updates instead of doubling its text » ; « keeps the panel of another run, and numbered updates as they are ») ; non joué en navigateur
 
 ### Fonctionnalité : un compte machine gère les agents sans organisation (tenant)
 
