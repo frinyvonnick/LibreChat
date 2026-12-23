@@ -151,6 +151,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `1bb60fc59` fix(snotra): break the sign-in prompt import cycle and sort its imports
 - `1a3e292fa` fix(snotra): take a saved agent's MCP instructions from its tools only
 - `4b52cf3fd` — feat(snotra): give the MCP Apps of a named server a sandbox origin of their own
+- `448485c23` — refactor(snotra): retire the canvas-drop page card for its MCP App
 
 ## 3. QA
 
@@ -158,7 +159,7 @@ Une « Fonctionnalité » par ajout visible. Chaque « Scénario » se lit de l'
 voit la personne, ou ce que reçoit le modèle. Sous chaque scénario, le ou les commits qui y
 répondent et le test qui le prouve. « Test : aucun » marque un trou à combler.
 
-Le fonctionnement du panneau canvas-drop est décrit dans la spec du dépôt Snotra,
+La carte et le panneau canvas-drop retirés le 23/12 étaient décrits dans la spec du dépôt Snotra,
 [`docs/reference/spec-canvas-panneau-librechat.md`](https://github.com/frinyvonnick/Snotra/blob/dev/docs/reference/spec-canvas-panneau-librechat.md) ;
 la queue dynamique et le cache de prompt dans
 [`docs/journal/2026-12-15-cache-qwen4-queue-du-message-systeme/README.md`](https://github.com/frinyvonnick/Snotra/blob/dev/docs/journal/2026-12-15-cache-qwen4-queue-du-message-systeme/README.md).
@@ -249,73 +250,14 @@ Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.gith
 
 Commit : `f164f7890` — Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« a push refused by a newer main starts again from it » ; « a push refused every time fails after the attempts »)
 
-### Fonctionnalité : le serveur donne un lien d'intégration pour une page canvas-drop
+### Fonctionnalité : un lien vers une page canvas-drop dans une réponse
 
-Route `POST /api/canvas-drop/embed-link`.
-
-#### Scénario : la page demandée, et rien d'autre
-
-- Étant donné une personne connectée à canvas-drop et une page publiée
-- Quand le panneau demande le lien d'intégration de cette page
-- Alors la réponse porte le lien à usage unique, son expiration et l'hôte vérifié, rien d'autre
-
-Commit : `79e8d374e`, `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« returns the embed link of the page and the host it checked, and nothing else ») ; [`api/server/canvasDropEmbed.mount.spec.js`](api/server/canvasDropEmbed.mount.spec.js)
-
-#### Scénario : une requête valide n'appelle que `create_embed_link`
-
-- Étant donné une requête qui ne porte que l'identifiant de la page
-- Quand le serveur la traite
-- Alors il appelle `create_embed_link` du serveur canvas-drop, au nom de la personne connectée, et aucun autre outil
-
-Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« calls only create_embed_link on the canvas-drop server, as the signed-in person »)
-
-#### Scénario : le corps de la requête ne choisit ni l'outil ni le serveur
-
-- Étant donné une requête dont le corps nomme un autre outil ou un autre serveur MCP
-- Quand le serveur la reçoit
-- Alors il la refuse (400 `INVALID_REQUEST`) sans appeler canvas-drop
-
-Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« cannot be steered to another tool or another server by the body »)
-
-#### Scénario : reconnexion demandée tout de suite
-
-- Étant donné une personne dont la connexion à canvas-drop manque ou a expiré
-- Quand le panneau demande un lien
-- Alors le serveur répond `MCP_REAUTH_REQUIRED` sans attendre une connexion que personne ne fera
-
-Commit : `4524df0a8` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« asks to reconnect canvas-drop at once, without waiting for a sign-in nobody will do » ; « asks to reconnect canvas-drop when the credential is rejected »)
-
-#### Scénario : un lien hors contrat est refusé
-
-- Étant donné une réponse de canvas-drop dont le lien sort du contrat (autre hôte que celui configuré, autre chemin, jeton absent)
-- Quand le serveur la lit
-- Alors il ne la transmet pas, et une autre panne devient `UPSTREAM_ERROR` sans son message
-
-Commit : `79e8d374e`, `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« refuses a link that is not a canvas-drop entry address of the configured host » ; « hides any other failure behind UPSTREAM_ERROR, without its message » ; `readEmbedLink`)
-
-#### Scénario : sans serveur canvas-drop configuré
-
-- Étant donné un `librechat.yaml` sans serveur MCP canvas-drop
-- Quand le panneau demande un lien
-- Alors le serveur répond `EMBED_DISABLED`
-
-Commit : `79e8d374e` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« reports EMBED_DISABLED when no canvas-drop server is configured »)
-
-#### Scénario : une autre instance de canvas-drop
-
-- Étant donné un serveur canvas-drop qui sert ses pages sur un autre hôte (recette, essai local)
-- Quand le panneau demande un lien
-- Alors le serveur accepte les pages de cet hôte-là, et le renvoie
-
-Commit : `b73b4432b` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« serves the pages of another canvas-drop instance, on its own host »)
-
-#### Scénario : le lien n'entre pas dans la télémétrie
-
-- Étant donné la télémétrie RUM active dans le navigateur
-- Quand le panneau appelle la route du lien
-- Alors l'appel est exporté sans les corps de la requête et de la réponse, qui portent le jeton
-
-Commit : `85901187c`, `9b724094d` — Test : [`client/src/lib/rum/canvasDropPrivacy.spec.ts`](client/src/lib/rum/canvasDropPrivacy.spec.ts) (« treats %s as a credential route » ; « exports the embed-link span without its request and response bodies »)
+L'app MCP de canvas-drop montre ses pages (fonctionnalité « l'app d'un serveur désigné par
+l'opérateur a son propre bac à sable »). La carte de page sous les appels canvas-drop, son cadre
+dans le panneau des artefacts et les routes `POST /api/canvas-drop/embed-link` et
+`POST /api/canvas-drop/resolve-page` sont retirés le 23/12. Leurs commits restent dans la liste et
+dans les lignes « Commit : » ci-dessous ; leurs anciens scénarios se lisent dans l'historique de
+ce fichier, au commit qui précède leur retrait.
 
 #### Scénario : l'hôte des pages vient de la configuration
 
@@ -325,203 +267,37 @@ Commit : `85901187c`, `9b724094d` — Test : [`client/src/lib/rum/canvasDropPriv
 
 Commit : `b73b4432b`, `7050885ce` — Test : [`api/server/routes/__tests__/config.canvasDrop.spec.js`](api/server/routes/__tests__/config.canvasDrop.spec.js)
 
-### Fonctionnalité : une page canvas-drop s'ouvre dans le panneau des artefacts
+#### Scénario : une conversation d'avant l'app ouvre la page dans un onglet
 
-#### Scénario : la page s'ouvre dans un cadre verrouillé
+- Étant donné une conversation enregistrée avant l'app : un appel de publication canvas-drop, sans app, puis une réponse qui cite l'adresse d'une page de l'hôte configuré
+- Quand la personne clique ce lien, pendant que la réponse s'écrit ou une fois finie
+- Alors la page s'ouvre dans un nouvel onglet (`target="_blank"`, `rel="noopener noreferrer"`), le panneau ne change pas et rien n'est demandé au serveur ; une icône après le lien ouvre aussi l'onglet. Quand une app de la conversation montre la page, le clic rouvre l'app à la place (scénario « le lien d'une page dans une réponse rouvre l'app qui la montre »)
 
-- Étant donné une page enregistrée par une carte de la conversation
-- Quand le panneau s'ouvre, ou quand la personne clique sur « Recharger »
-- Alors il demande un lien neuf et ouvre la page dans un cadre restreint (sandbox fixe, sans référent)
-
-Commit : `541f94a07` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« asks the server for a link and opens it in a locked-down frame » ; « asks for a new link at every opening, since a link serves once » ; « asks for a new link on Reload »)
-
-#### Scénario : l'aperçu seul
-
-- Étant donné une page canvas-drop dans le panneau
-- Quand la personne regarde les onglets
-- Alors seul l'aperçu est proposé, jamais l'onglet de code
-
-Commit : `541f94a07` — Test : [`client/src/components/Artifacts/ArtifactTabs.canvasPage.test.tsx`](client/src/components/Artifacts/ArtifactTabs.canvasPage.test.tsx) ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« offers the preview only, never a code tab »)
-
-#### Scénario : un lien vers la page publique
-
-- Étant donné une page dans le panneau
-- Quand la personne cherche à l'ouvrir ailleurs
-- Alors « Ouvrir dans un onglet » mène à l'adresse publique de la page, sur l'hôte des pages
-
-Commit : `541f94a07`, `70e3594b3` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« always links to the public page address in a tab » ; « falls back to the page origin when the tool answer had no address »)
-
-#### Scénario : chaque échec a son message
-
-- Étant donné une page introuvable, non publiée, indisponible, ou une connexion à canvas-drop expirée
-- Quand le panneau s'ouvre
-- Alors il affiche « Page introuvable ou accès retiré. », « Cette page n'est pas encore publiée. », « La page ne peut pas s'afficher ici pour l'instant. » ou « Reconnecter canvas-drop », et garde le lien d'onglet
-
-Commit : `541f94a07` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« shows %s and keeps the tab link » ; « shows a network failure as unavailable » ; « offers to reconnect canvas-drop, and opens its consent page »)
-
-#### Scénario : le cadre reste sur l'hôte des pages
-
-- Étant donné un lien d'un autre site, ou un artefact de type page qu'aucune carte n'a enregistré (un message peut en déclarer un dans son texte)
-- Quand le panneau le reçoit
-- Alors il n'ouvre rien
-
-Commit : `70e3594b3` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« refuses a well-formed entry address on another site » ; « ignores an artifact of this type that no page card registered »)
-
-#### Scénario : la page d'une autre instance
-
-- Étant donné un serveur qui a vérifié le lien contre un autre hôte de pages
-- Quand le panneau reçoit ce lien
-- Alors il l'ouvre ; il refuse une réponse sans hôte ou avec un hôte d'un seul mot
-
-Commit : `b73b4432b` — Test : [`client/src/components/Artifacts/CanvasPageFrame.test.tsx`](client/src/components/Artifacts/CanvasPageFrame.test.tsx) (« opens a page of another canvas-drop host, the one the server checked » ; « refuses an entry address %s »)
-
-### Fonctionnalité : une carte de page sous les appels canvas-drop
-
-#### Scénario : la publication ouvre la page pendant la réponse
-
-- Étant donné le modèle qui publie une page (`deploy_canvas`, `publish_changes`…) pendant la réponse
-- Quand l'appel aboutit
-- Alors une carte de la page apparaît sous l'appel et le panneau s'ouvre seul sur la page
-
-Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« registers the page without any token and opens the panel during the reply ») ; [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx)
-
-#### Scénario : relire une conversation n'ouvre rien seul
-
-- Étant donné une conversation déjà écrite, qui a publié une page
-- Quand la personne la relit
-- Alors la carte attend un clic, et le clic ouvre la page
-
-Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« waits for a click when the conversation is read again ») ; [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx) (« shows the page row in history without opening the panel, and opens it on click »)
-
-#### Scénario : créer une page ne l'ouvre pas
-
-- Étant donné un appel `create_canvas` ou `update_canvas` pendant la réponse
-- Quand il aboutit
-- Alors la carte attend un clic
-
-Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« only draws a card to click for create_canvas, even during the reply ») ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« draws a card to click for %s »)
-
-#### Scénario : un appel raté n'a pas de carte
-
-- Étant donné un appel de publication qui échoue, plié ou non dans un groupe d'outils
-- Quand la réponse s'affiche
-- Alors aucune carte de page n'apparaît
-
-Commit : `498c7a66e`, `48523d421` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« draws nothing for a failed call ») ; [`client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx) (« draws no page card for a failed publication in a collapsed group »)
-
-#### Scénario : une carte par page
-
-- Étant donné deux appels qui publient la même page
-- Quand la réponse s'affiche
-- Alors une seule carte apparaît
-
-Commit : `498c7a66e` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« draws one card per page when two calls publish the same page »)
-
-#### Scénario : lire une page avec `get_canvas` l'ouvre
-
-- Étant donné le modèle qui lit avec `get_canvas` une page publiée, en la désignant par sa référence (son slug)
-- Quand l'appel aboutit pendant la réponse
-- Alors une carte de la page apparaît et le panneau s'ouvre sur cette page ; après un rechargement, la carte reste, fermée
-
-Commit : `1fd9171b0`, `75eff4c4c` — Test : [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« takes the id from the answer of get_canvas, called by reference » ; « opens the panel on its own for %s ») ; [`e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts`](e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts) (« draws the card and opens the panel, then keeps the card after a reload »)
-
-#### Scénario : un `get_canvas` raté n'a pas de carte
-
-- Étant donné un appel `get_canvas` qui échoue
-- Quand la réponse s'affiche
-- Alors aucune carte de page n'apparaît
-
-Commit : `1fd9171b0` — Test : [`e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts`](e2e/specs/mock/canvas-drop-get-canvas-card.spec.ts) (« draws no card under a failed get_canvas »)
-
-#### Scénario : les autres outils gardent leur carte d'origine
-
-- Étant donné un appel d'un outil canvas-drop qui ne désigne pas une page (`get_canvas_file`), ou un outil du même nom sur un autre serveur
-- Quand la réponse s'affiche
-- Alors il garde la carte d'outil ordinaire, sans carte de page ; l'outil caché du lien d'intégration n'est jamais routé
-
-Commit : `498c7a66e`, `541f94a07`, `1fd9171b0` — Test : [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx) ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« never routes the hidden embed-link tool »)
-
-#### Scénario : une adresse hors de l'hôte configuré est écartée
-
-- Étant donné une réponse d'outil dont l'adresse de page sort de l'hôte que le serveur a configuré
-- Quand la carte la lit
-- Alors elle ne garde pas cette adresse
-
-Commit : `b73b4432b` — Test : [`client/src/components/Artifacts/CanvasPageCard.test.tsx`](client/src/components/Artifacts/CanvasPageCard.test.tsx) (« keeps the page address of the canvas-drop host the server configured » ; « drops a page address outside the configured host »)
-
-#### Scénario : la carte reste visible quand les outils se replient
-
-- Étant donné des appels canvas-drop dans un groupe d'outils ou une phase d'activité repliés
-- Quand la page est publiée
-- Alors le panneau s'ouvre et la carte reste visible hors du pli ; ouvert, le groupe ne la dessine pas une seconde fois
-
-Commit : `87494949e` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ToolCallGroup.canvasDrop.test.tsx) ; [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx) (« opens the page in the panel on publication and keeps its row after the tools fold »)
-
-#### Scénario : un panneau fermé reste fermé
-
-- Étant donné une personne qui a fermé le panneau ouvert à la publication
-- Quand une phase d'activité replie ensuite la carte
-- Alors le panneau ne se rouvre pas
-
-Commit : `48523d421` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasDrop.test.tsx) (« never opens the panel again once the reader closed it, when a phase folds the card »)
-
-### Fonctionnalité : un lien vers une page canvas-drop dans une réponse ouvre la page
-
-#### Scénario : une page connue de la conversation
-
-- Étant donné une réponse du modèle qui contient l'adresse d'une page qu'une carte de la conversation a enregistrée
-- Quand la réponse s'affiche
-- Alors l'adresse est un bouton qui ouvre la page dans le panneau, suivi d'une icône qui l'ouvre dans un onglet
-
-Commit : `cc71c9768` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« is a button that opens the page in the panel, with a link to open it in a tab »)
-
-#### Scénario : une page publiée ailleurs
-
-- Étant donné l'adresse d'une page qu'aucune carte de la conversation ne connaît
-- Quand la personne clique sur le bouton
-- Alors le serveur nomme la page (`POST /api/canvas-drop/resolve-page`) et le panneau l'ouvre
-
-Commit : `66eeb3f54` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« opens a page published elsewhere, once the server named it ») ; [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« returns the id and address of the page, and nothing else »)
-
-#### Scénario : le serveur ne nomme que la page demandée
-
-- Étant donné une demande de résolution d'une adresse de page
-- Quand le serveur la traite
-- Alors il appelle seulement `get_canvas` sur l'origine de la page, au nom de la personne, et ne rend ni lien d'intégration ni jeton ; une adresse hors de l'hôte configuré est refusée
-
-Commit : `66eeb3f54` — Test : [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« asks canvas-drop for the page host only, with get_canvas, as the signed-in person » ; `POST /api/canvas-drop/resolve-page`)
-
-#### Scénario : une page introuvable redevient un lien
-
-- Étant donné une adresse de page que canvas-drop ne connaît pas ou cache
-- Quand la personne clique
-- Alors le bouton redevient un lien simple
-
-Commit : `66eeb3f54` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« turns back into a plain link when the server cannot find the page ») ; [`api/server/routes/canvasDropEmbed.spec.js`](api/server/routes/canvasDropEmbed.spec.js) (« names an unknown or hidden page CANVAS_NOT_FOUND »)
-
-#### Scénario : une connexion à renouveler
-
-- Étant donné une connexion à canvas-drop expirée
-- Quand la personne clique sur le bouton
-- Alors il propose de reconnecter canvas-drop, comme le panneau
-
-Commit : `66eeb3f54` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« offers to reconnect canvas-drop when the sign-in is needed »)
+Commit : `cc71c9768`, `66eeb3f54`, `fc0e142f4`, `448485c23` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« opens the page in a new tab, the panel closed and the server not asked » ; « is a page link as soon as the reply being written holds the whole address ») ; [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« opens a page no App of the conversation shows in a new tab, without asking the server » ; « opens the page in a new tab where no pane host is mounted ») ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« accepts a page on the default host, and on the host it is given » ; « refuses %p » ; « keeps to the host it is given »)
 
 #### Scénario : les autres liens ne changent pas
 
-- Étant donné un lien vers un autre hôte, ou un lien dans un message écrit par la personne
-- Quand il s'affiche
-- Alors il reste le lien d'origine
+- Étant donné une réponse qui cite une adresse hors de l'hôte des pages, ou un message écrit par la personne qui cite une page
+- Quand la conversation s'affiche
+- Alors le lien reste celui d'origine, sans icône d'onglet
 
-Commit : `cc71c9768` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« keeps a plain link for another host » ; « stays a plain link in a message the person wrote »)
+Commit : `cc71c9768` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« keeps a plain link for another host » ; « stays a plain link in a message the person wrote ») ; [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« keeps a plain link for another host »)
 
-#### Scénario : l'adresse tient au fil de la conversation
+#### Scénario : un appel canvas-drop garde sa seule carte d'outil
 
-- Étant donné une page publiée, puis un appel qui la touche sans nommer son adresse (`update_canvas`)
-- Quand la réponse cite l'adresse, pendant qu'elle s'écrit ou une fois finie, même avec les outils repliés
-- Alors le lien ouvre toujours la page ; si deux pages ont eu le même hôte tour à tour, il ouvre la plus récente
+- Étant donné un appel canvas-drop fini qui nomme une page (`deploy_canvas`, `get_canvas`), dans une conversation d'avant l'app ou d'après
+- Quand la conversation s'affiche, outils repliés ou non
+- Alors seule la carte d'outil d'origine s'affiche : ni carte de page, ni ouverture du panneau
 
-Commit : `fc0e142f4` — Test : [`client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/ContentParts.canvasPageLink.test.tsx) (« keeps the page address after a later call about the page that names none » ; « is a button as soon as the reply being written holds the whole address » ; « opens the page from history when a phase folds the publishing tools ») ; [`client/src/components/Artifacts/canvasDropTools.test.ts`](client/src/components/Artifacts/canvasDropTools.test.ts) (« opens the newest of two pages that had the same host »)
+Commit : `498c7a66e`, `541f94a07`, `70e3594b3`, `87494949e`, `48523d421`, `1fd9171b0`, `75eff4c4c`, `448485c23` — Test : [`client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.canvasDrop.test.tsx) (« draws only the tool card for %s »)
+
+#### Scénario : le serveur n'a plus de route canvas-drop
+
+- Étant donné le serveur LibreChat du fork
+- Quand il monte ses routes
+- Alors rien n'est monté sous `/api/canvas-drop` : plus de lien d'intégration à demander ni à écarter de la télémétrie
+
+Commit : `79e8d374e`, `85901187c`, `4524df0a8`, `9b724094d`, `448485c23` — Test : [`api/server/canvasDropRoutes.spec.js`](api/server/canvasDropRoutes.spec.js) (« mounts nothing under /api/canvas-drop »)
 
 ### Fonctionnalité : le boîtier garde la conversation dans son cache de prompt
 
@@ -988,7 +764,7 @@ Commit : `3e08b147c` — Test : [`packages/api/src/middleware/management.spec.ts
 
 ### Fonctionnalité : une MCP App passe du fil au panneau des artefacts
 
-Comme une page canvas-drop, une MCP App affichée dans le fil peut passer dans le panneau latéral
+Une MCP App affichée dans le fil peut passer dans le panneau latéral
 des artefacts, sous le type d'artefact `application/vnd.snotra.mcp-app`. Le panneau en montre une
 à la fois.
 
@@ -1088,7 +864,10 @@ et [`client/src/components/MCPUIResource/mcpAppPanel.tsx`](client/src/components
 
 Test de comportement extérieur, à jouer par un agent en navigateur, avec le serveur canvas-drop
 réglé comme ci-dessus (ou le banc local de l'essai du 23/12 : profil e2e mock, faux canvas-drop sur
-8795, bac dédié `http://canvas-drop.sandbox.localhost:3080/api/mcp/sandbox`) :
+8795, bac dédié `http://canvas-drop.sandbox.localhost:3080/api/mcp/sandbox` ; depuis le retrait
+de la carte de page, le profil e2e mock n'a plus d'entrée `canvas-drop` : rejouer ce banc demande
+de la remettre localement, sur `http://localhost:8795/mcp`, avec `http://localhost:8795` dans les
+domaines permis de `mcpSettings`) :
 
 1. Demander une publication. Le panneau s'ouvre seul sur l'app ; la carte du fil dit « Affichée
    dans le panneau ». Dans l'app : la vue tourne sur l'hôte dédié (pas `null`), la page s'affiche
@@ -1152,9 +931,9 @@ Commit : `4b52cf3fd` — Test : [`client/src/components/MCPUIResource/__tests__/
 
 - Étant donné une app de la conversation dont le résultat nomme la page (`structuredContent.url`), d'un serveur qui a son propre bac à sable (une app d'un autre serveur n'est jamais retrouvée ainsi)
 - Quand la personne clique le lien de cette page dans une réponse, même après avoir fermé le panneau
-- Alors le panneau se rouvre sur l'app, sans demander la page au serveur ; sans app qui la montre, le lien garde son chemin d'avant (cadre de page)
+- Alors le panneau se rouvre sur l'app, sans demander la page au serveur ; sans app qui la montre, le lien ouvre la page dans un nouvel onglet
 
-Commit : `4b52cf3fd` — Test : [`client/src/components/Artifacts/CanvasPageLink.mcpApp.test.tsx`](client/src/components/Artifacts/CanvasPageLink.mcpApp.test.tsx) (« reopens the App that shows the page, without asking the server » ; « keeps the page frame path when no App shows the page ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« reopens the App in the pane from a link to its page, history included » ; « lets a link reopen the pane after the person closed it, and the server opens again » ; « finds nothing for a page no App names » ; « finds no App of a server without a sandbox host of its own, even naming the page »)
+Commit : `4b52cf3fd`, `448485c23` — Test : [`client/src/components/Artifacts/CanvasPageLink.test.tsx`](client/src/components/Artifacts/CanvasPageLink.test.tsx) (« reopens the App that shows the page in the pane, instead of the tab » ; « opens a page no App of the conversation shows in a new tab, without asking the server ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« reopens the App in the pane from a link to its page, history included » ; « lets a link reopen the pane after the person closed it, and the server opens again » ; « finds nothing for a page no App names » ; « finds no App of a server without a sandbox host of its own, even naming the page »)
 
 ### Fonctionnalité : `/goal` relance un agent jusqu'à ce que l'objectif soit atteint
 
