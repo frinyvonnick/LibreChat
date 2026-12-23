@@ -4241,7 +4241,12 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
 
     it("gives the resumed run the paused turn's run context, by agent", async () => {
       // Fork (snotra): memories and attached files' text, as the paused system message held them.
-      const runContexts = { 'agent-123': '# Existing memory about the user:\nLives in Nantes.' };
+      const runContexts = {
+        'agent-123': {
+          files: 'Attached report.txt: old artifacts.',
+          memories: '# Existing memory about the user:\nLives in Nantes.',
+        },
+      };
       mockGenerationJobManager.getJob.mockResolvedValue(
         makeToolApprovalJob({ metadata: { pendingAction: { runContexts } } }),
       );

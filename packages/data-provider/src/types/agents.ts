@@ -669,8 +669,9 @@ export namespace Agents {
     toolApprovalBindings?: Record<string, ToolApprovalGrantBinding>;
     /** Fork (snotra): server-only conversation summary the paused run ran with. */
     initialSummary?: { text: string; tokenCount: number };
-    /** Fork (snotra): server-only run context the paused run's system message ended with, by agent. */
-    runContexts?: Record<string, string>;
+    /** Fork (snotra): server-only run context the paused run's system message ended with, by
+     *  agent: the attached files' text and the memory block, apart for the resume's filters. */
+    runContexts?: Record<string, { files: string; memories: string }>;
     /**
      * Server-only MCP key-spelling pairs the paused run knew for the tools it offered
      * "Always allow", including pairs lazily resolved subagents reported. Resume rechecks

@@ -299,6 +299,7 @@ const { filterFilesByAgentAccess } = require('~/server/services/Files/permission
 const { readGoalHistory } = require('~/server/services/Agents/goalConfig'); // fork (snotra)
 const { summaryAtPause } = require('~/server/controllers/agents/pausedSummary'); // fork (snotra)
 const {
+  resumedModelBoundContent,
   resumedRunContext,
   withRunContext,
 } = require('~/server/controllers/agents/pausedRunContext'); // fork (snotra)
@@ -2841,6 +2842,7 @@ class AgentClient extends BaseClient {
     ) => {
       normalizeInstructions(agent);
       const agentRunContextParts = [sharedRunContext];
+      let agentMemoryContext = ''; // fork (snotra): stored apart for the resume's filters
       const agentMemoryContexts = [];
       const agentHasMemory = agentHasInlineMemoryTools(agent);
       if (agentId === scope.agent.id || memoryAgentEnabled || agentHasMemory) {
@@ -2860,7 +2862,7 @@ class AgentClient extends BaseClient {
           modelBoundMemoryContexts.add(partitionMemories.withoutKeys);
           agentMemoryContexts.push(partitionMemories.withoutKeys);
         }
-        const agentMemoryContext = formatMemoryContext(
+        agentMemoryContext = formatMemoryContext(
           agentHasMemory ? partitionMemories?.withKeys : partitionMemories?.withoutKeys,
           { announceEmpty: agentHasMemory || memoryAgentEnabled },
         );
@@ -2876,7 +2878,7 @@ class AgentClient extends BaseClient {
       this.runContexts = withRunContext(
         this.runContexts,
         agentId,
-        changingRunContext,
+        { files: sharedRunContext, memories: agentMemoryContext ?? '' },
         holdsRunContext,
       ); // fork (snotra)
 
@@ -5121,7 +5123,7 @@ class AgentClient extends BaseClient {
    * @param {import('@librechat/api').ActivityPhaseSnapshot} [params.activityPhaseSnapshot]
    * @param {import('@librechat/data-schemas').ICompactionSemanticIndexProjection} [params.compactionSemanticIndex]
    * @param {{ text: string, tokenCount: number }} [params.initialSummary] Fork (snotra): the paused turn's conversation summary
-   * @param {Record<string, string>} [params.runContexts] Fork (snotra): the paused turn's run context, by agent
+   * @param {Record<string, { files: string, memories: string }>} [params.runContexts] Fork (snotra): the paused turn's run context, by agent
    * @param {Array} [params.storedMessages] - persisted user messages restored for the resume
    * @param {AbortController} [params.abortController]
    * @param {Pick<import('@langchain/langgraph').Command, 'update' | 'goto'>} [params.commandOptions]
@@ -5400,7 +5402,7 @@ class AgentClient extends BaseClient {
               filters: this.options.req.config?.filters,
               legacyPii: this.options.req.config?.messageFilter?.pii,
               agents: [agent],
-              files: scopedContext ? [scopedContext] : [],
+              ...resumedModelBoundContent(this.runContexts, agent.id, scopedContext), // fork (snotra)
             });
           }),
       );
@@ -5503,7 +5505,7 @@ class AgentClient extends BaseClient {
                   filters: req.config?.filters,
                   legacyPii: req.config?.messageFilter?.pii,
                   agents: [agent],
-                  files: scopedContext ? [scopedContext] : [],
+                  ...resumedModelBoundContent(this.runContexts, agent.id, scopedContext), // fork (snotra)
                 });
                 validatedResumeAgents.add(agent);
               }

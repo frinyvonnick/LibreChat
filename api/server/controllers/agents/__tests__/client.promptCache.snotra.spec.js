@@ -78,7 +78,7 @@ jest.mock('~/config', () => ({
   getMCPManager: jest.fn(() => ({ formatInstructionsForContext: mockFormatInstructions })),
 }));
 
-const { Constants, ContentTypes, EModelEndpoint } = require('librechat-data-provider');
+const { Constants, ContentTypes, EModelEndpoint, ErrorTypes } = require('librechat-data-provider');
 const { getMessages } = require('~/models');
 const AgentClient = require('../client');
 const { getAgentCheckpointer } = require('@librechat/api');
@@ -461,6 +461,7 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
     const SECOND_FILE_TEXT = 'Runbook: deploys happen on Tuesdays.';
     const ATTACHED_TEXT = 'Attached report.txt: the build folder holds old artifacts.';
     const LATER_MEMORY = '1. [2026-12-23]. Moved to Rennes.';
+    const PAUSED_SECRET = 'sk-paused-run-context-secret';
     const secondAgent = () => ({
       id: 'agent-456',
       endpoint: CUSTOM_ENDPOINT,
@@ -484,9 +485,9 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       mockBuildAgentScopedContext.mockResolvedValue(new Map());
     });
 
-    function pausingClient(withSecondAgent) {
-      const client = makeClient({ stableContext: false });
-      client.contextHandlers = { createContext: async () => ATTACHED_TEXT };
+    function pausingClient(withSecondAgent, { memories, attachedText = ATTACHED_TEXT } = {}) {
+      const client = makeClient({ stableContext: false, memories });
+      client.contextHandlers = { createContext: async () => attachedText };
       if (withSecondAgent) {
         client.agentConfigs = new Map([['agent-456', secondAgent()]]);
       }
@@ -498,7 +499,7 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       conversationId,
       pausedInput,
       pausedJob,
-      { withSecondAgent, nextCard },
+      { withSecondAgent, nextCard, filters },
     ) {
       mockCreateRun.mockClear();
       const { pendingAction } = pausedJob.metadata;
@@ -512,8 +513,10 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       if (withSecondAgent) {
         resumed.agentConfigs = new Map([['agent-456', secondAgent()]]);
       }
+      resumed.options.req.config.filters = filters;
       updateChatTurnState(resumed.options.req, { streamId: conversationId });
       resumed.conversationId = conversationId;
+      resumed.parentMessageId = 'u2';
       resumed.jobCreatedAt = pausedJob.createdAt;
       getAgentCheckpointer.mockResolvedValue({
         getTuple: jest.fn().mockResolvedValue({
@@ -541,7 +544,8 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       expect(pausedSystem).toContain(ATTACHED_TEXT);
       expect(pausedSystem).toContain(FILE_TEXT);
       const { pendingAction } = pausedJob.metadata;
-      expect(pendingAction.runContexts['agent-123']).toContain(MEMORY);
+      expect(pendingAction.runContexts['agent-123'].memories).toContain(MEMORY);
+      expect(pendingAction.runContexts['agent-123'].files).toBe(ATTACHED_TEXT);
       expect(toClientPendingAction(pendingAction)).not.toHaveProperty('runContexts');
 
       const resumedInput = await resumeFrom('convo-card', pausedInput, pausedJob, {});
@@ -588,11 +592,45 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       expect(pausedAgain.metadata.pendingAction.payload.action_requests[0].tool_call_id).toBe(
         'call-2',
       );
-      expect(pausedAgain.metadata.pendingAction.runContexts?.['agent-123']).toContain(MEMORY);
+      expect(pausedAgain.metadata.pendingAction.runContexts?.['agent-123']?.memories).toContain(
+        MEMORY,
+      );
       expect(pausedAgain.metadata.pendingAction.runContexts).toEqual(
         pausedJob.metadata.pendingAction.runContexts,
       );
     });
+    it.each([
+      [
+        'a memory',
+        { memories: { withKeys: PAUSED_SECRET, withoutKeys: PAUSED_SECRET } },
+        { memories: { pii: { fields: ['value'], starterPatterns: ['sk_prefix'] } } },
+      ],
+      [
+        "an attached file's text",
+        { attachedText: `Attached keys.txt: ${PAUSED_SECRET}` },
+        { files: { pii: { fields: ['content'], starterPatterns: ['sk_prefix'] } } },
+      ],
+    ])(
+      'inspects the stored run context again on resume and blocks %s the filters refuse',
+      async (_label, pausedWith, filters) => {
+        const conversationId = `convo-card-filter-${Object.keys(filters)[0]}`;
+        const { pausedInput, pausedJob } = await pauseOnApprovalCard(
+          pausingClient(false, pausedWith),
+          conversationId,
+        );
+        expect(pausedInput.agents[0].additional_instructions).toContain(PAUSED_SECRET);
+
+        await expect(
+          resumeFrom(conversationId, pausedInput, pausedJob, { filters }),
+        ).rejects.toMatchObject({
+          name: 'ContentFilterError',
+          code: ErrorTypes.CONTENT_FILTER_BLOCK,
+        });
+
+        expect(mockCreateRun).not.toHaveBeenCalled();
+        mockCreateRun.mockReset();
+      },
+    );
   });
 
   it.each([
