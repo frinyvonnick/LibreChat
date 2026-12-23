@@ -135,6 +135,7 @@ import { ApprovalLifecycle, pausePersistenceActionId } from './ApprovalLifecycle
 import { projectPendingMCPOAuthPrompts } from '~/mcp/oauth/resume';
 import { isPrivateScheduleStream } from '~/schedules/private';
 import { sanitizeJobMetadata, isListedChatJob, partialAssistantFields } from './metadata';
+import { listOwnedActiveJobs as readOwnedActiveJobs } from './ownedActiveJobs'; // fork (snotra)
 
 /** Un-awaited coalesced publications allowed per stream before the emitter
  * awaits a receipt. Healthy settlement keeps outstanding counts in the single
@@ -11399,6 +11400,10 @@ class GenerationJobManagerClass {
   getOwnedJobCount(): number {
     return this.ownedJobs.size;
   }
+
+  // fork (snotra): the generations to resume after a shutdown, see ownedActiveJobs.ts
+  listOwnedActiveJobs = (): Promise<SerializableJobData[]> =>
+    readOwnedActiveJobs(this.ownedJobs, this.jobStore); // fork (snotra)
 
   /**
    * Stop accepting jobs and close only this process's attached SSE responses.

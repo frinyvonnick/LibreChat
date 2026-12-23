@@ -42,8 +42,11 @@ jest.mock('@librechat/api', () => ({
   BACKGROUND_TOOL_COMPLETION_SOURCE: 'background-tool-completion',
   SUBAGENT_COMPLETION_SOURCE: 'subagent-completion',
   AGENT_QUEUED_TURN_SOURCE: 'agent-queued-turn',
+  GOAL_CONTINUE_SOURCE: 'goal-continue', // fork (snotra)
+  SHUTDOWN_RESUME_SOURCE: 'shutdown-resume', // fork (snotra)
   GenerationJobManager: mockGenerationJobManager,
 }));
+jest.mock('./shutdownResume', () => ({ prepareShutdownResume: jest.fn() })); // fork (snotra)
 
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 
@@ -204,5 +207,20 @@ describe('agent trigger service composition', () => {
       address: 'local',
       completionResultBatchSize: 12,
     });
+  });
+
+  // fork (snotra): a reply cut by an update is resumed through the durable queue
+  it('queues /goal relaunches and shutdown resumes during shutdown, and resumes through its adapter', () => {
+    require('./triggers');
+    const [dependencies] = mockCreateAgentTriggerService.mock.calls[0];
+    expect([...dependencies.shutdownAdmittedSources].sort()).toEqual([
+      'goal-continue',
+      'shutdown-resume',
+    ]);
+    const { createAgentContinuationResolver } = require('@librechat/api');
+    const [{ internalSources }] = createAgentContinuationResolver.mock.calls[0];
+    expect(internalSources.get('shutdown-resume')).toBe(
+      require('./shutdownResume').prepareShutdownResume,
+    );
   });
 });

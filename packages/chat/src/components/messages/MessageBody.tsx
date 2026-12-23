@@ -4,6 +4,7 @@ import { Constants, parseThinkingContent } from 'librechat-data-provider';
 import type { NamedExoticComponent, ReactNode } from 'react';
 import type { TMessage } from 'librechat-data-provider';
 import type { MessageBodySlotProps } from '../../react/messages/host';
+import ShutdownResumeText, { isShutdownResumeText } from '../../snotra/ShutdownResumeText'; // fork (snotra)
 import GoalRelaunchText, { isGoalRelaunchText } from '../../snotra/GoalRelaunchText';
 import { renderMarkdown as defaultRenderMarkdown } from '../renderers';
 import ErrorMessage, { ErrorBox } from '../errors/ErrorMessage';
@@ -53,6 +54,7 @@ export function DisplayMessage({
     if (isGoalRelaunchText(text)) {
       return <GoalRelaunchText text={text} />; // fork (snotra): a /goal relaunch
     }
+    if (isShutdownResumeText(text)) return <ShutdownResumeText />; // fork (snotra)
     if (enableUserMsgMarkdown) {
       return renderMarkdown({ content: text, variant: 'lite', isLatestMessage });
     }

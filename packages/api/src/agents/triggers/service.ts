@@ -40,6 +40,7 @@ import type {
 import type { AgentTriggerEnqueueOptions, PreparedAgentTriggerDelivery } from './delivery';
 import type { AgentTriggerEnvelope } from './envelope';
 import type { BoundAddress } from '../../app/origin';
+import { closeClaimsDuringShutdown, shutdownAdmissionMethods } from '../shutdownResume/queue'; // fork (snotra)
 import { AgentTriggerDeliveryDeferredError, createAgentTriggerDeliveryEngine } from './engine';
 import { generateAgentTriggerToken, generateFixedScheduleToken } from '../../crypto/jwt';
 import { BACKGROUND_TOOL_COMPLETION_SOURCE } from '../backgroundCompletionWakeup';
@@ -128,6 +129,7 @@ export interface AgentTriggerServiceDeps {
   subscribeGenerationSettled?: (
     listener: (event: AgentTriggerGenerationSettledEvent) => void,
   ) => () => void;
+  shutdownAdmittedSources?: ReadonlySet<string>; // fork (snotra): internal sources still queued while shutting down
 }
 
 /** The part of a settled generation that decides which waiting deliveries it may unblock. */
@@ -356,7 +358,8 @@ function createDeliveryStore(
   wakeMaintenance: () => void,
   sourceCapabilities: string[] = [],
 ): AgentTriggerDeliveryStore {
-  return {
+  return closeClaimsDuringShutdown({
+    // fork (snotra)
     claimNext: (input) =>
       methods.claimNextAgentTriggerDelivery({
         ...input,
@@ -395,7 +398,7 @@ function createDeliveryStore(
         (recovery) => methods.deadLetterAgentTriggerDelivery(input, recovery),
         wakeMaintenance,
       ),
-  };
+  }); // fork (snotra)
 }
 
 /** A stored delivery status as callers read it: the queue's internal states are not theirs. */
@@ -878,7 +881,7 @@ export function createAgentTriggerService(deps: AgentTriggerServiceDeps = {}): A
     stop,
     dispatch: dispatchForActivePrincipal,
     enqueue: async (envelope, options) => {
-      const methods = requireMethods();
+      const methods = shutdownAdmissionMethods(envelope, deps, deliveryEngine) ?? requireMethods(); // fork (snotra)
       const prepared = prepareAgentTriggerDelivery(envelope, options);
       const awaitTerminalHandling =
         prepared.envelope.mode === 'continue' &&

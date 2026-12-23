@@ -126,6 +126,7 @@ const {
   enqueueAgentTrigger,
   isAgentTriggerServiceReady,
 } = require('./services/Agents/triggers');
+const { registerShutdownResume } = require('./services/Agents/shutdownResume'); // fork (snotra)
 const {
   initializeBackgroundResponses,
   configureBackgroundResponseQueue,
@@ -658,6 +659,7 @@ const startServer = async () => {
     appConfig?.endpoints?.agents?.channels?.discord?.worker?.placement,
     GenerationJobManager.isRedis,
   );
+  registerShutdownResume({ appConfig, enqueue: enqueueAgentTrigger }); // fork (snotra)
 
   configureBackgroundResponseQueue({
     enqueue: enqueueAgentTrigger,

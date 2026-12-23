@@ -18,6 +18,7 @@ const {
   completePromotedSteerHandoff,
   AGENT_QUEUED_TURN_SOURCE,
   GOAL_CONTINUE_SOURCE,
+  SHUTDOWN_RESUME_SOURCE, // fork (snotra)
   GenerationJobManager,
   SUBSCRIPTION_SOURCE,
   createWatchContinueResolver,
@@ -33,6 +34,7 @@ const {
 const methods = require('~/models');
 const subscriptions = createSubscriptions(mongoose);
 const { getGoalService, setGoalRelaunchQueue } = require('./goals');
+const { prepareShutdownResume } = require('./shutdownResume'); // fork (snotra)
 
 const getGenerationAdmissionEvidence = (userId, clientRequestId, streamId, conversationId) =>
   GenerationJobManager.getGenerationAdmissionEvidence(
@@ -140,6 +142,7 @@ service = createAgentTriggerService({
   supportsDetachedActionCompletion: () => GenerationJobManager.supportsDetachedAgentEventActions,
   subscribeGenerationSettled: (listener) => GenerationJobManager.onGenerationSettled(listener),
   settleSourceBeforeDeadLetter: queuedTurnLifecycle.settleBeforeDeadLetter,
+  shutdownAdmittedSources: new Set([GOAL_CONTINUE_SOURCE, SHUTDOWN_RESUME_SOURCE]), // fork (snotra)
   prepareContinue: createAgentContinuationResolver({
     eventActor: eventActorAdapter,
     internalSources: new Map([
@@ -150,6 +153,7 @@ service = createAgentTriggerService({
         GOAL_CONTINUE_SOURCE,
         (envelope, context) => getGoalService().prepareContinue(envelope, context),
       ],
+      [SHUTDOWN_RESUME_SOURCE, prepareShutdownResume], // fork (snotra)
     ]),
     sources: new Map([[SUBSCRIPTION_SOURCE, watchContinueAdapter]]),
   }),

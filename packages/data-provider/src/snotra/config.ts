@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { shutdownResumeConfigSchema } from './shutdownResume';
 import { snotraShutdownSchema } from './shutdown';
 import { goalConfigSchema } from './goal-config';
 
@@ -70,6 +71,8 @@ export const snotraConfigSchema = z
     goal: goalConfigSchema.optional(),
     runFiles: snotraRunFilesSchema.optional(),
     shutdown: snotraShutdownSchema.optional(),
+    /** Resume a reply cut by an update: `shutdownResume.ts`. */
+    shutdownResume: shutdownResumeConfigSchema.optional(),
   })
   .strict();
 
