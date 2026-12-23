@@ -1,11 +1,11 @@
 name: Snotra upstream watch
 
-# Every night, merges main of upstream LibreChat into snotra-next in memory
+# Every night, merges main of upstream LibreChat into snotra in memory
 # (scripts/snotra-upstream-watch.mts: git merge-tree, no worktree, no model),
 # and compares the files left in conflict, and the pinned @librechat/agents,
 # with the previous night. A report is written only when something changed:
 # it goes to the run summary and to an artifact. Nothing is pushed, nothing is
-# merged: snotra-next and snotra move only by hand.
+# merged: snotra moves only by hand.
 #
 # GitHub runs a scheduled workflow from the default branch of the repository
 # only: this file must sit on that branch (snotra) for the schedule to fire.
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   watch:
-    name: Dry merge of upstream main into snotra-next
+    name: Dry merge of upstream main into snotra
     # Upstream and other forks have nothing to watch.
     if: github.repository == 'frinyvonnick/LibreChat'
     runs-on: ubuntu-latest
@@ -35,10 +35,10 @@ jobs:
       # Untracked, inside the workspace: the cache and the artifact read it from there.
       WATCH_DIR: .snotra-upstream-watch
     steps:
-      - name: Checkout snotra-next
+      - name: Checkout snotra
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: snotra-next
+          ref: snotra
           # Full history: the merge base with upstream main must be here.
           fetch-depth: 0
           persist-credentials: false
@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           report=$(node scripts/snotra-upstream-watch.mts \
-            --upstream https://github.com/danny-avila/LibreChat.git \
+            --upstream https://github.com/LibreChat-AI/LibreChat.git \
             --branch HEAD \
             --state "$WATCH_DIR/state.json" \
             --report-dir "$WATCH_DIR/reports")
