@@ -384,7 +384,10 @@ router.get('/', async function (req, res) {
       /** Fork (snotra): the `/` menu lists `/goal` when librechat.yaml sets `snotra.goal`. */
       ...(hasGoalConfig(appConfig) ? { goalEnabled: true } : {}),
       ...buildCanvasDropPayload(appConfig), // fork (snotra)
-      ...buildDedicatedSandboxesPayload(readDeploymentSandboxes(appConfig?.mcpAppSandbox?.url)), // fork (snotra)
+      ...buildDedicatedSandboxesPayload(
+        readDeploymentSandboxes(appConfig?.mcpAppSandbox?.url),
+        appConfig?.mcpConfig,
+      ), // fork (snotra)
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,

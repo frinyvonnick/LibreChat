@@ -125,11 +125,23 @@ function readDedicatedSandboxes(raw, { reservedUrls = [], onRejected = () => {} 
 }
 
 /**
+ * The client gives a dedicated sandbox to the Apps of a server by its name. Only the servers of
+ * `librechat.yaml` get one: upstream reserves their names, so no server a person adds can take
+ * the name, and with it the origin and the trust, of an operator's server.
  * @param {Record<string, string>} sandboxes
+ * @param {Record<string, unknown> | undefined} configuredServers - `appConfig.mcpConfig`, the
+ *   MCP servers of librechat.yaml
  * @returns {{ mcpAppDedicatedSandboxes?: Record<string, string> }} the startup config field
  */
-function buildDedicatedSandboxesPayload(sandboxes) {
-  return Object.keys(sandboxes).length > 0 ? { mcpAppDedicatedSandboxes: sandboxes } : {};
+function buildDedicatedSandboxesPayload(sandboxes, configuredServers) {
+  const kept = Object.fromEntries(
+    Object.entries(sandboxes).filter(
+      ([serverName]) =>
+        configuredServers != null &&
+        Object.prototype.hasOwnProperty.call(configuredServers, serverName),
+    ),
+  );
+  return Object.keys(kept).length > 0 ? { mcpAppDedicatedSandboxes: kept } : {};
 }
 
 /**

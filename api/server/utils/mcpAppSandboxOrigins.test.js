@@ -71,14 +71,27 @@ describe('readDedicatedSandboxes', () => {
 });
 
 describe('buildDedicatedSandboxesPayload', () => {
+  const configured = { 'canvas-drop': { url: 'https://yvonnickfrin.page/mcp' } };
+
   it('hands the client the dedicated sandbox of each server', () => {
-    expect(buildDedicatedSandboxesPayload({ 'canvas-drop': CANVAS_URL })).toEqual({
+    expect(buildDedicatedSandboxesPayload({ 'canvas-drop': CANVAS_URL }, configured)).toEqual({
       mcpAppDedicatedSandboxes: { 'canvas-drop': CANVAS_URL },
     });
   });
 
   it('adds nothing when no server has one', () => {
-    expect(buildDedicatedSandboxesPayload({})).toEqual({});
+    expect(buildDedicatedSandboxesPayload({}, configured)).toEqual({});
+  });
+
+  it('gives a sandbox host only to a server of librechat.yaml, never to one a person added', () => {
+    expect(buildDedicatedSandboxesPayload({ 'canvas-drop': CANVAS_URL }, {})).toEqual({});
+    expect(buildDedicatedSandboxesPayload({ 'canvas-drop': CANVAS_URL }, undefined)).toEqual({});
+    expect(
+      buildDedicatedSandboxesPayload(
+        { 'canvas-drop': CANVAS_URL, other: 'https://other-sandbox.example.com/api/mcp/sandbox' },
+        configured,
+      ),
+    ).toEqual({ mcpAppDedicatedSandboxes: { 'canvas-drop': CANVAS_URL } });
   });
 });
 
