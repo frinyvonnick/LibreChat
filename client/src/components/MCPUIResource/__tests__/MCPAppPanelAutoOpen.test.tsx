@@ -281,11 +281,14 @@ describe('opening on its own, by who the page belongs to (decision of 23/12)', (
     ]);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(pane()).toBeNull();
+    expect(
+      screen.getByTestId('thread').querySelector('[data-mcp-app-view="get_canvas"]'),
+    ).not.toBeNull();
   });
 
   it('draws no App for a public or unknown page: the link card of the reply stays the way in', async () => {
     fullscreen();
-    for (const pageAccess of ['public', 'unknown']) {
+    for (const pageAccess of ['public', 'unknown', null, 'weird', 1]) {
       const { unmount } = renderHost([
         {
           attachments: [
@@ -297,6 +300,7 @@ describe('opening on its own, by who the page belongs to (decision of 23/12)', (
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(pane()).toBeNull();
       expect(mockUseMCPAppFrame).not.toHaveBeenCalled();
+      expect(screen.getByTestId('thread').querySelector('[data-mcp-app-view]')).toBeNull();
       unmount();
     }
     expect(mockRead).not.toHaveBeenCalled();
