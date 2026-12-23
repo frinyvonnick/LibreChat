@@ -34,6 +34,10 @@ poussé et refuse :
 - Commit de base : `f445c04b73675af84b80c66b4fa9c62a919620a8`
 - Date du commit de base : 19/12/2026 (« 🌍 i18n: Update translation.json with latest
   translations (#20704) ») ; branche refaite sur cette base le 23/12/2026, à partir de la prod du jour.
+  Cette montée part avec un commit Snotra fait à la main (réglages `snotra.goal` et
+  `snotra.shutdownResume`, endpoints Qwen4-titres et Qwen4-evaluateur, version de base
+  `main-20261219-f445c04b7` dans le Dockerfile de la charte) : son push porte
+  `Snotra-Deploy: manual`, et le job « Bump Snotra » laisse Snotra intact.
 
 La base n'est plus le commit d'un tag `vX.Y.Z` : la branche suit `main` de l'amont. C'est le
 dernier commit de `main` de l'amont que la branche contient ; une fusion de l'amont la déplace.
