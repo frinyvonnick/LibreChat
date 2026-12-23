@@ -26,6 +26,7 @@ import {
   buildResolvedAskUserQuestion,
   appendResolvedAskUserQuestion,
   findAskUserQuestionContentIndex,
+  DECLINED_TOOL_CALL_REASON,
 } from './resume';
 
 describe('mapToolApprovalResolutions', () => {
@@ -43,6 +44,21 @@ describe('mapToolApprovalResolutions', () => {
       c: { type: 'edit', updatedInput: { x: 1 } },
       d: { type: 'respond', responseText: 'done' },
     });
+  });
+
+  test('tells the model the person declined when a reject carries no reason', () => {
+    const resolutions: Agents.ToolApprovalResolution[] = [
+      { tool_call_id: 'a', decision: 'reject' },
+      { tool_call_id: 'b', decision: 'reject', reason: '   ' },
+    ];
+    // Without a reason the SDK falls back to the hook's ask reason ("asks for your approval
+    // every time"), which reads to the model as a block to retry, not as the person's refusal.
+    expect(mapToolApprovalResolutions(resolutions)).toEqual({
+      a: { type: 'reject', reason: DECLINED_TOOL_CALL_REASON },
+      b: { type: 'reject', reason: DECLINED_TOOL_CALL_REASON },
+    });
+    expect(DECLINED_TOOL_CALL_REASON).toMatch(/person declined/);
+    expect(DECLINED_TOOL_CALL_REASON).toMatch(/do not run it again/i);
   });
 
   test('defaults missing edit args to {} and missing respond text to "" rather than throwing', () => {
@@ -70,7 +86,9 @@ describe('mapToolApprovalResolutions', () => {
       { tool_call_id: 'a', decision: 'approve' },
       { tool_call_id: 'a', decision: 'reject' },
     ];
-    expect(mapToolApprovalResolutions(resolutions)).toEqual({ a: { type: 'reject' } });
+    expect(mapToolApprovalResolutions(resolutions)).toEqual({
+      a: { type: 'reject', reason: DECLINED_TOOL_CALL_REASON },
+    });
   });
 });
 
@@ -301,7 +319,12 @@ describe('resolveToolApprovalResume', () => {
         { tool_call_id: 'a', decision: 'approve' },
         { tool_call_id: 'b', decision: 'reject' },
       ]),
-    ).toEqual({ resumeValue: { a: { type: 'approve' }, b: { type: 'reject' } } });
+    ).toEqual({
+      resumeValue: {
+        a: { type: 'approve' },
+        b: { type: 'reject', reason: DECLINED_TOOL_CALL_REASON },
+      },
+    });
   });
 });
 

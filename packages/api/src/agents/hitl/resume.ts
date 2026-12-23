@@ -76,12 +76,23 @@ export function stampApprovalDecisions(
   visit(content);
 }
 
+/**
+ * What the model reads after a reject that carries no reason. Without it the SDK falls back to
+ * the ask reason of the hook that raised the card ("asks for your approval every time"), which
+ * the model reads as a block to retry, not as the person's refusal.
+ */
+export const DECLINED_TOOL_CALL_REASON =
+  'The person declined this tool call. Do not run it again or work around it; tell them it was not done.';
+
 function toSdkDecision(resolution: Agents.ToolApprovalResolution): ToolApprovalDecision {
   switch (resolution.decision) {
     case 'approve':
       return { type: 'approve' };
     case 'reject':
-      return { type: 'reject', reason: resolution.reason };
+      return {
+        type: 'reject',
+        reason: resolution.reason?.trim() ? resolution.reason : DECLINED_TOOL_CALL_REASON,
+      };
     case 'edit':
       // `editedArguments` is required for edit on the wire; default to {} so a
       // malformed payload re-runs the tool with empty args rather than throwing.

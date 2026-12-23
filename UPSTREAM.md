@@ -1371,6 +1371,28 @@ Ajouté à la relecture du 23/12.
 
 Test : [`packages/api/src/agents/files/read-tool.spec.ts`](packages/api/src/agents/files/read-tool.spec.ts) (« names the sheet-name cap in its refusal ») ; [`packages/api/src/files/documents/workbook-cells.spec.ts`](packages/api/src/files/documents/workbook-cells.spec.ts) (« refuses the inverted range %s by name ») ; [`packages/api/src/agents/files/session.snotra.spec.ts`](packages/api/src/agents/files/session.snotra.spec.ts) (« records each read in the audit, and no refused one »)
 
+### Fonctionnalité : un refus sans motif dit au modèle que la personne a refusé
+
+Slug : rejected-call-reason
+
+#### Scénario : la carte d'un crochet refusée sans motif ne se relance pas
+
+- Étant donné une carte levée par un crochet d'approbation qui donne son motif (le `git push` de
+  Snotra : « il demande ton accord à chaque fois »)
+- Quand la personne refuse la carte sans écrire de motif
+- Alors le modèle reçoit « The person declined this tool call. Do not run it again or work around
+  it; tell them it was not done. », et non le motif de la carte, qu'il lisait comme un blocage à
+  contourner
+
+Test : [`packages/api/src/agents/hitl/resume.spec.ts`](packages/api/src/agents/hitl/resume.spec.ts) (« tells the model the person declined when a reject carries no reason ») ; non vérifié en prod : rejouer l'essai D1 du carnet de QA de Snotra, refus de la carte `git push`, puis lire la sortie de l'outil et l'absence de seconde carte
+
+#### Scénario : un motif écrit par la personne passe tel quel
+
+- Étant donné une carte refusée avec un motif écrit
+- Alors le modèle reçoit ce motif, inchangé
+
+Test : [`packages/api/src/agents/hitl/resume.spec.ts`](packages/api/src/agents/hitl/resume.spec.ts) (« maps each decision type to the SDK discriminated shape, keyed by tool_call_id »)
+
 ### Fonctionnalité : une mise à jour progressive laisse finir les réponses en cours
 
 Slug : rolling-update
