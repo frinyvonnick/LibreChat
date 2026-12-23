@@ -4239,6 +4239,37 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       expect(client.resumeCompletion.mock.calls[0][0].initialSummary).toBeUndefined();
     });
 
+    it("gives the resumed run the paused turn's run context, by agent", async () => {
+      // Fork (snotra): memories and attached files' text, as the paused system message held them.
+      const runContexts = { 'agent-123': '# Existing memory about the user:\nLives in Nantes.' };
+      mockGenerationJobManager.getJob.mockResolvedValue(
+        makeToolApprovalJob({ metadata: { pendingAction: { runContexts } } }),
+      );
+      await post(approveBody());
+      await settled;
+      await flush();
+
+      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ runContexts }),
+      );
+    });
+
+    it('resumes without the run context when the stored one is malformed', async () => {
+      mockGenerationJobManager.getJob.mockResolvedValue(
+        makeToolApprovalJob({
+          metadata: { pendingAction: { runContexts: { 'agent-123': { text: 7 } } } },
+        }),
+      );
+      await post(approveBody());
+      await settled;
+      await flush();
+
+      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+      expect(client.resumeCompletion).toHaveBeenCalledTimes(1);
+      expect(client.resumeCompletion.mock.calls[0][0].runContexts).toBeUndefined();
+    });
+
     it('carries only server-owned approval bindings through the claimed resume', async () => {
       const bindings = {
         tc1: {

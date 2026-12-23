@@ -1107,6 +1107,19 @@ flux par `asTurn`, comme le reste du dépôt.
 
 Test : [`api/server/controllers/agents/__tests__/client.resumeSummary.spec.js`](api/server/controllers/agents/__tests__/client.resumeSummary.spec.js) (« keeps the conversation summary of the paused turn on its pending action, server side only » ; « gives the resumed run the conversation summary the paused turn ran with » ; « stores the summary the run compacted to before the card, not the one it started with » ; « keeps the summary when the resumed run pauses on a second card »), la pause posée par le contrôleur et `approvals.pause` ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« gives the resumed run the conversation summary its paused turn ran with » ; « resumes without a summary when the stored one is malformed ») ; non joué sur le boîtier
 
+#### Scénario : sans `stableContext`, un tour repris après une carte garde son message système
+
+Sans `stableContext`, les souvenirs et le texte des fichiers joints ferment le message système.
+La pause range ce texte exact sur son action en attente, côté serveur seulement ; la reprise le
+remet tel quel, suivi des fichiers de contexte de l'agent, sans relire les souvenirs. Un contexte
+rangé illisible fait reprendre sans lui.
+
+- Étant donné un agent avec mémoire, `stableContext` coupé, un fichier joint au tour, et un tour arrêté sur une carte
+- Quand les souvenirs changent en base, puis la personne approuve la carte
+- Alors le message système envoyé à la reprise est celui d'avant la carte, à l'octet près, anciens souvenirs et texte du fichier joint compris, pour chaque agent du run ; si la reprise s'arrête sur une seconde carte, le contexte rangé reste ; ce texte ne part pas au navigateur avec la carte
+
+Test : [`api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« a turn resumed after a card, without stableContext » : « gives it the paused turn's system message byte for byte, though the memories changed » ; « gives each agent of the run its own system message back » ; « keeps the run context when the resumed run pauses on a second card ») ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« gives the resumed run the paused turn's run context, by agent » ; « resumes without the run context when the stored one is malformed ») ; non joué sur le boîtier
+
 #### Scénario : là où le contexte reste dans le message système
 
 - Étant donné l'endpoint OpenAI natif, `stableContext` coupé, un tour déclenché par un événement,

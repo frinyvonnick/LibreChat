@@ -82,7 +82,7 @@ const { Constants, ContentTypes, EModelEndpoint } = require('librechat-data-prov
 const { getMessages } = require('~/models');
 const AgentClient = require('../client');
 const { getAgentCheckpointer } = require('@librechat/api');
-const { GenerationJobManager, memoryInstructions, updateChatTurnState } =
+const { GenerationJobManager, memoryInstructions, toClientPendingAction, updateChatTurnState } =
   jest.requireActual('@librechat/api');
 const { formatAgentMessages } = jest.requireActual('@librechat/agents');
 
@@ -194,6 +194,51 @@ async function runTurn(client, storedRows = rows(), latestMessageId = 'u2') {
   mockCreateRun.mockResolvedValueOnce(fakeRun());
   await client.chatCompletion({ payload: built.prompt });
   return mockCreateRun.mock.calls.at(-1)[0];
+}
+
+/** The interrupt the SDK raises when a tool call waits on its approval card. */
+function approvalInterrupt(conversationId, toolCallId) {
+  return {
+    interruptId: `interrupt-${toolCallId}`,
+    threadId: conversationId,
+    payload: {
+      type: 'tool_approval',
+      action_requests: [
+        { tool_call_id: toolCallId, name: 'bash', arguments: { command: 'rm -rf build' } },
+      ],
+      review_configs: [{ tool_call_id: toolCallId, allowed_decisions: ['approve', 'reject'] }],
+    },
+  };
+}
+
+/** A turn of a conversation without `stableContext` that stops on an approval card; returns
+ *  the paused run's input and the job as `request.js` leaves it once the reply is saved. */
+async function pauseOnApprovalCard(client, conversationId) {
+  updateChatTurnState(client.options.req, { streamId: conversationId });
+  client.conversationId = conversationId;
+  const job = await GenerationJobManager.createJob(conversationId, 'user-123', conversationId);
+  client.jobCreatedAt = job.createdAt;
+  getMessages.mockResolvedValue(rows());
+  const history = await client.loadHistory(conversationId, 'u2');
+  client.setModelBoundStoredMessages(history);
+  const built = await client.buildMessages(history, 'u2', {});
+  mockFormatAgentMessages.mockImplementationOnce(formatAgentMessages);
+  mockCreateRun.mockResolvedValueOnce({
+    ...fakeRun(),
+    getInterrupt: jest.fn(() => approvalInterrupt(conversationId, 'call-1')),
+  });
+  await client.chatCompletion({ payload: built.prompt });
+  const pausedInput = mockCreateRun.mock.calls.at(-1)[0];
+  const pausedJob = await GenerationJobManager.getJob(conversationId);
+  expect(pausedJob.status).toBe('requires_action');
+  expect(
+    await GenerationJobManager.approvals.finishPausePersistence(
+      conversationId,
+      pausedJob.metadata.pendingAction.actionId,
+      pausedJob.createdAt,
+    ),
+  ).toBe(true);
+  return { pausedInput, pausedJob: await GenerationJobManager.getJob(conversationId) };
 }
 
 describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
@@ -409,6 +454,145 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
     expect(JSON.stringify(firstMessages.at(-1))).toContain('image-1');
     expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages);
     expect(JSON.stringify(secondMessages.at(-1))).not.toContain('image-1');
+  });
+
+  describe('a turn resumed after a card, without stableContext', () => {
+    const FILE_TEXT = 'Handbook: the office opens at 9.';
+    const SECOND_FILE_TEXT = 'Runbook: deploys happen on Tuesdays.';
+    const ATTACHED_TEXT = 'Attached report.txt: the build folder holds old artifacts.';
+    const LATER_MEMORY = '1. [2026-12-23]. Moved to Rennes.';
+    const secondAgent = () => ({
+      id: 'agent-456',
+      endpoint: CUSTOM_ENDPOINT,
+      provider: EModelEndpoint.openAI,
+      instructions: 'Second agent instructions',
+      model_parameters: { model: CUSTOM_ENDPOINT },
+      tools: [],
+    });
+
+    beforeEach(() => {
+      mockBuildAgentScopedContext.mockResolvedValue(
+        new Map([
+          ['agent-123', FILE_TEXT],
+          ['agent-456', SECOND_FILE_TEXT],
+        ]),
+      );
+    });
+
+    afterEach(() => {
+      getAgentCheckpointer.mockReset();
+      mockBuildAgentScopedContext.mockResolvedValue(new Map());
+    });
+
+    function pausingClient(withSecondAgent) {
+      const client = makeClient({ stableContext: false });
+      client.contextHandlers = { createContext: async () => ATTACHED_TEXT };
+      if (withSecondAgent) {
+        client.agentConfigs = new Map([['agent-456', secondAgent()]]);
+      }
+      return client;
+    }
+
+    /** Approves the card and resumes as `resume.js` does, the memories changed in the meantime. */
+    async function resumeFrom(
+      conversationId,
+      pausedInput,
+      pausedJob,
+      { withSecondAgent, nextCard },
+    ) {
+      mockCreateRun.mockClear();
+      const { pendingAction } = pausedJob.metadata;
+      expect(
+        await GenerationJobManager.approvals.resolve(conversationId, pendingAction.actionId),
+      ).toBe(true);
+      const resumed = makeClient({
+        stableContext: false,
+        memories: { withKeys: LATER_MEMORY, withoutKeys: LATER_MEMORY },
+      });
+      if (withSecondAgent) {
+        resumed.agentConfigs = new Map([['agent-456', secondAgent()]]);
+      }
+      updateChatTurnState(resumed.options.req, { streamId: conversationId });
+      resumed.conversationId = conversationId;
+      resumed.jobCreatedAt = pausedJob.createdAt;
+      getAgentCheckpointer.mockResolvedValue({
+        getTuple: jest.fn().mockResolvedValue({
+          checkpoint: { channel_values: { messages: pausedInput.messages } },
+        }),
+      });
+      mockCreateRun.mockResolvedValueOnce({
+        ...fakeRun(),
+        resume: jest.fn().mockResolvedValue(),
+        getInterrupt: jest.fn(() =>
+          nextCard ? approvalInterrupt(conversationId, 'call-2') : undefined,
+        ),
+      });
+      await resumed.resumeCompletion({
+        resumeValue: { 'call-1': { type: 'approve' } },
+        runContexts: pendingAction.runContexts,
+      });
+      return mockCreateRun.mock.calls.at(-1)[0];
+    }
+
+    it("gives it the paused turn's system message byte for byte, though the memories changed", async () => {
+      const { pausedInput, pausedJob } = await pauseOnApprovalCard(pausingClient(), 'convo-card');
+      const pausedSystem = pausedInput.agents[0].additional_instructions;
+      expect(pausedSystem).toContain(MEMORY);
+      expect(pausedSystem).toContain(ATTACHED_TEXT);
+      expect(pausedSystem).toContain(FILE_TEXT);
+      const { pendingAction } = pausedJob.metadata;
+      expect(pendingAction.runContexts['agent-123']).toContain(MEMORY);
+      expect(toClientPendingAction(pendingAction)).not.toHaveProperty('runContexts');
+
+      const resumedInput = await resumeFrom('convo-card', pausedInput, pausedJob, {});
+      const resumedAgent = resumedInput.agents[0];
+
+      expect(resumedAgent.instructions).toBe(pausedInput.agents[0].instructions);
+      expect(resumedAgent.additional_instructions).toBe(pausedSystem);
+      expect(resumedAgent.additional_instructions).not.toContain(LATER_MEMORY);
+    });
+
+    it('gives each agent of the run its own system message back', async () => {
+      const { pausedInput, pausedJob } = await pauseOnApprovalCard(
+        pausingClient(true),
+        'convo-card-agents',
+      );
+      const pausedSystems = new Map(
+        pausedInput.agents.map((agent) => [agent.id, agent.additional_instructions]),
+      );
+      expect(pausedSystems.get('agent-456')).toContain(SECOND_FILE_TEXT);
+      expect(pausedSystems.get('agent-456')).not.toContain(FILE_TEXT);
+
+      const resumedInput = await resumeFrom('convo-card-agents', pausedInput, pausedJob, {
+        withSecondAgent: true,
+      });
+
+      expect(resumedInput.agents.map((agent) => agent.id).sort()).toEqual([
+        'agent-123',
+        'agent-456',
+      ]);
+      for (const agent of resumedInput.agents) {
+        expect(agent.additional_instructions).toBe(pausedSystems.get(agent.id));
+      }
+    });
+
+    it('keeps the run context when the resumed run pauses on a second card', async () => {
+      const { pausedInput, pausedJob } = await pauseOnApprovalCard(
+        pausingClient(),
+        'convo-card-twice',
+      );
+
+      await resumeFrom('convo-card-twice', pausedInput, pausedJob, { nextCard: true });
+
+      const pausedAgain = await GenerationJobManager.getJob('convo-card-twice');
+      expect(pausedAgain.metadata.pendingAction.payload.action_requests[0].tool_call_id).toBe(
+        'call-2',
+      );
+      expect(pausedAgain.metadata.pendingAction.runContexts?.['agent-123']).toContain(MEMORY);
+      expect(pausedAgain.metadata.pendingAction.runContexts).toEqual(
+        pausedJob.metadata.pendingAction.runContexts,
+      );
+    });
   });
 
   it.each([

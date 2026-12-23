@@ -142,6 +142,7 @@ const {
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
 const { readPausedSummary } = require('./pausedSummary'); // fork (snotra)
+const { readPausedRunContexts } = require('./pausedRunContext'); // fork (snotra)
 const { notifyGoalTurnEnd, goalTurnOutcome } = require('~/server/services/Agents/goals');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
@@ -1975,6 +1976,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           // An owner's resume keeps following the mode they choose; an unattended run's does not.
           followsCodeApprovalMode: !isUnattendedRun(job.metadata),
           initialSummary: readPausedSummary(pendingAction.initialSummary), // fork (snotra)
+          runContexts: readPausedRunContexts(pendingAction.runContexts), // fork (snotra)
         });
       const startPublic = execution.beginPublic(
         req.config?.endpoints?.agents?.redisGenerationLease,

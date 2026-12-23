@@ -298,6 +298,10 @@ const {
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { readGoalHistory } = require('~/server/services/Agents/goalConfig'); // fork (snotra)
 const { summaryAtPause } = require('~/server/controllers/agents/pausedSummary'); // fork (snotra)
+const {
+  resumedRunContext,
+  withRunContext,
+} = require('~/server/controllers/agents/pausedRunContext'); // fork (snotra)
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
 const {
@@ -2867,6 +2871,14 @@ class AgentClient extends BaseClient {
       if (scopedContext) {
         modelBoundFileContexts.add(scopedContext);
       }
+      const changingRunContext = agentRunContextParts.filter(Boolean).join('\n\n');
+      const holdsRunContext = this.prefixCache && agentId === scope.agent.id;
+      this.runContexts = withRunContext(
+        this.runContexts,
+        agentId,
+        changingRunContext,
+        holdsRunContext,
+      ); // fork (snotra)
 
       await applyContextToAgent({
         agent,
@@ -2877,11 +2889,8 @@ class AgentClient extends BaseClient {
         user: req.user,
         sharedRunContext: holdRunContext(
           agent,
-          {
-            changing: agentRunContextParts.filter(Boolean).join('\n\n'),
-            fixed: scopedContext ?? '',
-          },
-          this.prefixCache && agentId === scope.agent.id,
+          { changing: changingRunContext, fixed: scopedContext ?? '' },
+          holdsRunContext,
         ),
         ephemeralAgent: agentId === scope.agent.id ? ephemeralAgent : undefined,
       });
@@ -4081,6 +4090,7 @@ class AgentClient extends BaseClient {
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
     pendingAction.initialSummary = summaryAtPause(this.contentParts, this.runInitialSummary); // fork (snotra)
+    pendingAction.runContexts = this.runContexts; // fork (snotra): see pausedRunContext.js
 
     // Job-replacement guard: streamId == conversationId is reused per conversation, so a
     // newer request can replace this run's job. If this (older) run hits an interrupt
@@ -5111,6 +5121,7 @@ class AgentClient extends BaseClient {
    * @param {import('@librechat/api').ActivityPhaseSnapshot} [params.activityPhaseSnapshot]
    * @param {import('@librechat/data-schemas').ICompactionSemanticIndexProjection} [params.compactionSemanticIndex]
    * @param {{ text: string, tokenCount: number }} [params.initialSummary] Fork (snotra): the paused turn's conversation summary
+   * @param {Record<string, string>} [params.runContexts] Fork (snotra): the paused turn's run context, by agent
    * @param {Array} [params.storedMessages] - persisted user messages restored for the resume
    * @param {AbortController} [params.abortController]
    * @param {Pick<import('@langchain/langgraph').Command, 'update' | 'goto'>} [params.commandOptions]
@@ -5132,8 +5143,10 @@ class AgentClient extends BaseClient {
     compactionSemanticIndex,
     followsCodeApprovalMode = false,
     initialSummary, // fork (snotra): see pausedSummary.js
+    runContexts, // fork (snotra): see pausedRunContext.js
   }) {
     this.runInitialSummary = initialSummary; // fork (snotra)
+    this.runContexts = runContexts; // fork (snotra)
     restoreAuthoredSkills(
       this.options.eventHandlers?.[GraphEvents.ON_TOOL_EXECUTE],
       authoredSkills,
@@ -5378,7 +5391,7 @@ class AgentClient extends BaseClient {
               mcpManager: resumeMcpManager,
               resolveMCPConfig,
               user: this.options.req.user,
-              sharedRunContext: scopedContext ?? '',
+              sharedRunContext: resumedRunContext(this.runContexts, agent.id, scopedContext), // fork (snotra)
               ephemeralAgent:
                 agent === this.options.agent ? this.options.req.body.ephemeralAgent : undefined,
             });
@@ -5483,7 +5496,7 @@ class AgentClient extends BaseClient {
                   mcpManager: resumeMcpManager,
                   resolveMCPConfig,
                   user: req.user,
-                  sharedRunContext: scopedContext ?? '',
+                  sharedRunContext: resumedRunContext(this.runContexts, agent.id, scopedContext), // fork (snotra)
                 });
                 assertModelBoundContent({
                   onTraversalFailure: reportLocatorTraversalFailure,
