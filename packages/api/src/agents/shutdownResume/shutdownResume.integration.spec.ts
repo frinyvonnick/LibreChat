@@ -23,9 +23,11 @@ import {
 } from '../../app/shutdown';
 import { createConversationGoalService, GOAL_CONTINUE_SOURCE } from '../goal/service';
 import { createAgentContinuationResolver } from '../triggers/continuation';
+import { buildToolApprovalPayload } from '../hitl/__fixtures__/approval';
 import { createAgentTriggerExecutionHost } from '../triggers/host';
 import { createAgentTriggerService } from '../triggers/service';
 import { createShutdownResumeAdapter } from './adapter';
+import { buildPendingAction } from '../hitl/policy';
 
 jest.mock('@librechat/data-schemas', () => {
   const actual = jest.requireActual('@librechat/data-schemas');
@@ -108,6 +110,24 @@ async function generationJobs() {
   return { manager: GenerationJobManager, jobStore };
 }
 
+/** The approval card as `request.js` shows it at the HITL pause, through `approvals.pause`. */
+async function showApprovalCard(
+  manager: Awaited<ReturnType<typeof generationJobs>>['manager'],
+  conversationId: string,
+  responseMessageId: string,
+) {
+  const payload = buildToolApprovalPayload([
+    { name: 'bash', arguments: { command: 'rm -rf build' }, tool_call_id: 'call_rm' },
+  ]);
+  const action = buildPendingAction(payload, {
+    streamId: conversationId,
+    conversationId,
+    runId: `run-${conversationId}`,
+    responseMessageId,
+  });
+  expect(await manager.approvals.pause(conversationId, action)).toBe(true);
+}
+
 let sequence = 0;
 async function save(userId: string, conversationId: string, message: Record<string, unknown>) {
   sequence += 1;
@@ -147,7 +167,7 @@ afterEach(async () => {
 describe('a shutdown in the middle of replies', () => {
   it('queues one resume per cut generation, once, and the stopping instance claims none', async () => {
     const userId = new mongoose.Types.ObjectId().toString();
-    const { manager, jobStore } = await generationJobs();
+    const { manager } = await generationJobs();
     for (const conversationId of ['conversation-a', 'conversation-b']) {
       await manager.createJob(conversationId, userId, conversationId, {
         initialMetadata: {
@@ -157,14 +177,14 @@ describe('a shutdown in the middle of replies', () => {
         },
       });
     }
-    const paused = await manager.createJob('conversation-c', userId, 'conversation-c', {
+    await manager.createJob('conversation-c', userId, 'conversation-c', {
       initialMetadata: {
         agent_id: agentId,
         responseMessageId: 'reply-conversation-c',
         userMessage: { messageId: 'user-conversation-c' },
       },
     });
-    await jobStore.updateJob('conversation-c', { status: 'requires_action' }, paused.createdAt);
+    await showApprovalCard(manager, 'conversation-c', 'reply-conversation-c');
     const claims = jest.spyOn(methods, 'claimNextAgentTriggerDelivery');
     const service = createAgentTriggerService({
       methods,
@@ -482,15 +502,15 @@ describe('the next instance delivering a queued resume', () => {
         },
       ],
     });
-    const { manager, jobStore } = await generationJobs();
-    const paused = await manager.createJob(conversationId, userId, conversationId, {
+    const { manager } = await generationJobs();
+    await manager.createJob(conversationId, userId, conversationId, {
       initialMetadata: {
         agent_id: agentId,
         responseMessageId: 'reply-1',
         userMessage: { messageId: 'user-1' },
       },
     });
-    await jobStore.updateJob(conversationId, { status: 'requires_action' }, paused.createdAt);
+    await showApprovalCard(manager, conversationId, 'reply-1');
     const service = createAgentTriggerService({
       methods,
       deliveryOptions: { tickMs: 60_000 },

@@ -136,6 +136,8 @@ import { projectPendingMCPOAuthPrompts } from '~/mcp/oauth/resume';
 import { isPrivateScheduleStream } from '~/schedules/private';
 import { sanitizeJobMetadata, isListedChatJob, partialAssistantFields } from './metadata';
 import { listOwnedActiveJobs as readOwnedActiveJobs } from './ownedActiveJobs'; // fork (snotra)
+import { PausedJobs } from './pausedJobs'; // fork (snotra)
+import type { ApprovalLifecycleCallbacks } from './ApprovalLifecycle'; // fork (snotra)
 
 /** Un-awaited coalesced publications allowed per stream before the emitter
  * awaits a receipt. Healthy settlement keeps outstanding counts in the single
@@ -1074,6 +1076,7 @@ class GenerationJobManagerClass {
 
   /** Jobs actively owned by this process, pinned to their durable creation epoch. */
   private ownedJobs = new Map<string, number>();
+  private pausedJobs = new PausedJobs(); // fork (snotra): see pausedJobs.ts
 
   /**
    * This manager's identity on emitted chunks, with a count of everything it has emitted.
@@ -1325,6 +1328,7 @@ class GenerationJobManagerClass {
     }
 
     this.ownedJobs.clear();
+    this.pausedJobs.clear(); // fork (snotra)
     /** The trackers belong to the services being replaced; a stale one would make a later
      *  graceful destroy() wait its whole budget on an execution that can never drain. */
     this.releaseOpenProviderExecutions();
@@ -1462,7 +1466,7 @@ class GenerationJobManagerClass {
   }
 
   private createApprovalLifecycle(store: IJobStoreV2): ApprovalLifecycle {
-    return new ApprovalLifecycle(store, {
+    const callbacks: ApprovalLifecycleCallbacks = {
       hasProviderDrain: (streamId, createdAt, provider) =>
         this.hasProviderDrainReceipt(streamId, createdAt, provider),
       revokePausedWrites: async (job, epoch) =>
@@ -1492,7 +1496,8 @@ class GenerationJobManagerClass {
       onExpired: (streamId, createdAt) => this.releaseJobOwnership(streamId, createdAt),
       onPausePersistenceFailed: (streamId, createdAt, error, drainedSteers) =>
         this.finishTimedOutPausePersistence(streamId, createdAt, error, drainedSteers, true),
-    });
+    };
+    return new ApprovalLifecycle(store, this.pausedJobs.track(callbacks)); // fork (snotra): see pausedJobs.ts
   }
 
   /**
@@ -5193,6 +5198,7 @@ class GenerationJobManagerClass {
       }
 
       this.releaseJobOwnership(streamId, createdAt);
+      this.pausedJobs.forget(streamId, createdAt); // fork (snotra)
       this.terminalPublicationFailures.delete(claim);
       this.terminalErrorPublicationSuppressions.delete(claim);
       let metricStatus: 'completed' | 'error' | 'aborted' = 'aborted';
@@ -11403,7 +11409,7 @@ class GenerationJobManagerClass {
 
   // fork (snotra): the generations to resume after a shutdown, see ownedActiveJobs.ts
   listOwnedActiveJobs = (): Promise<SerializableJobData[]> =>
-    readOwnedActiveJobs(this.ownedJobs, this.jobStore); // fork (snotra)
+    readOwnedActiveJobs(this.ownedJobs, this.jobStore, this.pausedJobs.entries()); // fork (snotra)
 
   /**
    * Stop accepting jobs and close only this process's attached SSE responses.
@@ -11476,6 +11482,7 @@ class GenerationJobManagerClass {
     this.releaseOpenProviderExecutions();
     this.runtimeState.clear();
     this.ownedJobs.clear();
+    this.pausedJobs.clear(); // fork (snotra)
     this.syncRunningJobMetrics();
     this.runStepBuffers?.clear();
     this.replayEventWriteQueues.clear();
