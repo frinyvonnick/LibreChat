@@ -95,6 +95,7 @@ const {
   enqueueAgentTrigger,
   isAgentTriggerServiceReady,
 } = require('./services/Agents/triggers');
+const { registerShutdownResume } = require('./services/Agents/shutdownResume'); // fork (snotra)
 const {
   initializeBackgroundResponses,
   configureBackgroundResponseQueue,
@@ -541,6 +542,7 @@ const startServer = async () => {
   app.use(ErrorController);
 
   configureGenerationStreams();
+  registerShutdownResume({ appConfig, enqueue: enqueueAgentTrigger }); // fork (snotra)
 
   configureBackgroundResponseQueue({
     enqueue: enqueueAgentTrigger,

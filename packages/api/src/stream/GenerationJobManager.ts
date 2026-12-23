@@ -99,6 +99,7 @@ import { markAbortedCompactionContent } from '~/agents/compaction';
 import { ApprovalLifecycle, pausePersistenceActionId } from './ApprovalLifecycle';
 import { projectPendingMCPOAuthPrompts } from '~/mcp/oauth/resume';
 import { sanitizeJobMetadata, isListedChatJob } from './metadata';
+import { listOwnedActiveJobs as readOwnedActiveJobs } from './ownedActiveJobs'; // fork (snotra)
 
 /** Terminal error surfaced to a client still attached when its approval window lapses. */
 const APPROVAL_EXPIRED_ERROR = 'Approval expired before a decision was made';
@@ -10091,6 +10092,10 @@ class GenerationJobManagerClass {
     }
     return true;
   }
+
+  // fork (snotra): the generations to resume after a shutdown, see ownedActiveJobs.ts
+  listOwnedActiveJobs = (): Promise<SerializableJobData[]> =>
+    readOwnedActiveJobs(this.ownedJobs, this.jobStore); // fork (snotra)
 
   /**
    * Stop accepting jobs and close only this process's attached SSE responses.

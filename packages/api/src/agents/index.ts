@@ -90,6 +90,7 @@ export * from './hooks';
 export * from './steering';
 export * from './triggers';
 export * from './goal';
+export * from './shutdownResume'; // fork (snotra)
 export * from './activityLabels';
 export * from './activityPhases';
 export * from './subagentDelivery';

@@ -248,6 +248,16 @@ describe('Startup readiness wiring', () => {
     );
   });
 
+  // fork (snotra): the resume of a reply cut by the update is queued at shutdown
+  it('registers the shutdown resume deposit with the startup setting and the trigger queue', () => {
+    expect(source).toContain(
+      "const { registerShutdownResume } = require('./services/Agents/shutdownResume'); // fork (snotra)",
+    );
+    expect(source).toMatch(
+      /configureGenerationStreams\(\);\s*registerShutdownResume\(\{ appConfig, enqueue: enqueueAgentTrigger \}\); \/\/ fork \(snotra\)/,
+    );
+  });
+
   it('mounts the chat-start readiness gate before agent routes', () => {
     const readinessGateIndex = source.indexOf(
       "app.use('/api/agents/chat', rejectChatStartsUntilReady);",

@@ -1514,6 +1514,7 @@
   "com_ui_goal_none": "Pas encore d’objectif : écris /goal suivi de la condition à atteindre.",
   "com_ui_goal_relaunch": "↻ Objectif — relance {{0}}/{{1}} : {{2}}",
   "com_ui_goal_relaunches": "relance {{0}}/{{1}}",
+  "com_ui_shutdown_resume": "↻ Il y a eu une coupure pour cause de mise à jour. Reprends là où tu en étais.",
   "com_ui_goal_status_budget_exhausted": "Budget de l’objectif épuisé",
   "com_ui_goal_status_impossible": "Objectif impossible",
   "com_ui_goal_status_met": "Objectif atteint",

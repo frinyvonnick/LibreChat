@@ -40,6 +40,7 @@ import {
   scheduledMCPResourceBindingSchema,
   scheduledMCPReadOnlyPolicySchema,
 } from './types/scheduleConsent';
+import { shutdownResumeConfigSchema } from './shutdownResume'; // fork (snotra)
 import { partialWithoutDefaults } from './zod';
 
 export const tenantIdSchema = z
@@ -2407,6 +2408,7 @@ export const agentsEndpointSchema = baseEndpointSchema
             .default(DEFAULT_GOAL_MAX_TURNS_WITHOUT_TOOL),
         })
         .optional(),
+      shutdownResume: shutdownResumeConfigSchema.optional(), // fork (snotra): resume a reply cut by an update
       /** Optional trusted origin for in-process agent event delivery. */
       eventDriven: z
         .object({

@@ -10,6 +10,7 @@ import {
 } from '@librechat/chat/components';
 import type { TMessage } from 'librechat-data-provider';
 import type { TMessageContentProps, TDisplayProps } from '~/common';
+import ShutdownResumeText, { isShutdownResumeText } from './ShutdownResumeText'; // fork (snotra)
 import AttachmentRecoveryActions from '~/components/Messages/Content/Error/recovery';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import GoalRelaunchText, { isGoalRelaunchText } from './GoalRelaunchText';
@@ -114,6 +115,7 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
     if (isGoalRelaunchText(text)) {
       return <GoalRelaunchText text={text} />;
     }
+    if (isShutdownResumeText(text)) return <ShutdownResumeText />; // fork (snotra)
     if (enableUserMsgMarkdown) {
       return <MarkdownLite content={text} />;
     }
