@@ -1509,6 +1509,14 @@ Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.
 
 Test : [`packages/data-provider/src/snotra/shutdownResume.spec.ts`](packages/data-provider/src/snotra/shutdownResume.spec.ts) (« refuses an invalid value instead of falling back to a default » ; « fills its defaults when the block is set » ; « stays absent when the yaml has no block »)
 
+#### Scénario : une carte laissée sans réponse pendant une mise à jour est reprise
+
+- Étant donné un agent avec un outil MCP en mode `ask`, et un tour arrêté sur sa carte d'approbation, sans réponse
+- Quand on déploie LibreChat (mise à jour progressive, deux instances sur la même base)
+- Alors l'ancienne instance dépose une livraison `shutdown-resume` pour cette conversation, sans attendre la carte pendant la grâce, et la carte passe à « Annulé » ; après la sortie forcée de l'ancienne instance plus 15 s, la conversation reçoit une seule fois le message de reprise en gris ; l'appel en attente reçoit le résultat de coupure (accord non donné) ; si l'agent refait l'appel, une carte neuve s'affiche, et rien n'est exécuté sans clic
+
+Test : [`packages/api/src/stream/__tests__/listOwnedActiveJobs.spec.ts`](packages/api/src/stream/__tests__/listOwnedActiveJobs.spec.ts) (« lists running and approval-paused generations with what a resume needs » ; « lists an approved card once, as the running generation it became » ; « no longer lists a card that expired or a paused generation that was stopped » ; « does not list a paused generation that another instance resumed ») ; [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« resumes a reply paused on an approval card without approving the waiting call ») ; [`packages/api/src/stream/pausedJobs.spec.ts`](packages/api/src/stream/pausedJobs.spec.ts) (« notes a pause and forgets it on resume, passing the fence and the resume work through »). Non joué en navigateur.
+
 ### Fonctionnalité : le fork range ses réglages et ses chaînes dans ses propres fichiers
 
 Slug : snotra-seams
