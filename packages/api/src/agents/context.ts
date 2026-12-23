@@ -12,6 +12,7 @@ import type {
 } from '~/mcp/types';
 import type { MCPClientCapabilityProfile } from '~/mcp/capabilities';
 import type { MCPManager } from '~/mcp/MCPManager';
+import { describeInstructionsLookupError } from './mcpInstructionServers'; // fork (snotra)
 import { captureConfiguredAdditionalInstructions } from './instructionTail';
 import { getMCPSignInRunner } from '~/mcp/signin';
 
@@ -94,9 +95,12 @@ export async function getMCPInstructionsForServers(
       });
     }
     return mcpInstructions || '';
-  } catch {
+  } catch (error) {
     if (logger) {
       logger.error('[AgentContext] Failed to get MCP instructions');
+      logger.error(
+        `[AgentContext] MCP instructions lookup error: ${describeInstructionsLookupError(error)}`,
+      ); // fork (snotra)
     }
     return '';
   }
