@@ -150,6 +150,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `b53cfec8f` fix(snotra): keep the sign-in button on its call after the turn
 - `1bb60fc59` fix(snotra): break the sign-in prompt import cycle and sort its imports
 - `1a3e292fa` fix(snotra): take a saved agent's MCP instructions from its tools only
+- `4b52cf3fd` — feat(snotra): give the MCP Apps of a named server a sandbox origin of their own
 
 ## 3. QA
 
@@ -1055,6 +1056,105 @@ Commit : `b49e46198` — Test : [`client/src/components/Artifacts/Artifacts.mcpA
 - Alors le panneau ne monte rien ; sans hôte, le fil n'offre pas le bouton
 
 Commit : `b49e46198` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanel.test.tsx) (« mounts nothing for an app artifact that no thread card handed over » ; « offers no pane button where no pane host is mounted »)
+
+### Fonctionnalité : l'app d'un serveur désigné par l'opérateur a son propre bac à sable
+
+Pour qu'une MCP App encadre un site (les pages canvas-drop), sa vue doit avoir une vraie origine :
+une page encadrée hérite de l'opacité de son cadre parent, et une page opaque n'a ni stockage ni
+CORS. Les apps des autres serveurs gardent le bac partagé et la vue opaque d'origine. Le réglage
+`MCP_APP_DEDICATED_SANDBOXES` liste des paires `serveur=url`, chaque url étant la route du bac à
+sable (`/api/mcp/sandbox`) servie sur un nom d'hôte à elle, par le même LibreChat. Exemple de prod :
+`MCP_APP_DEDICATED_SANDBOXES=canvas-drop=https://canvas-drop-sandbox.yvonnickfrin.dev/api/mcp/sandbox`.
+`MCP_SANDBOX_FRAME_ANCESTORS` garde l'origine du chat. Côté canvas-drop, l'hôte exact va dans
+`CANVAS_DROP_EMBED_FRAME_ANCESTORS`. Jamais de joker : les apps des autres serveurs partageraient
+l'origine. Jamais non plus l'hôte du chat (`DOMAIN_CLIENT`, `DOMAIN_SERVER`) ni celui du bac
+partagé (`mcpAppSandbox.url`), et `https` hors des noms de boucle locale : LibreChat écarte ces
+entrées et avertit une fois par entrée dans son journal.
+
+Ce que ce choix coûte, à savoir avant de désigner un serveur :
+
+- Sur l'hôte dédié, la vue (`srcdoc` avec `allow-same-origin`) a la même origine que son proxy.
+  Le serveur désigné est donc cru sur parole : un défaut de sa vue donne la main sur ce proxy,
+  qui ne parle à LibreChat qu'au nom de ce serveur. Les appels d'outil de l'app restent soumis à
+  l'accord.
+- L'hôte dédié est du même site que le chat (`yvonnickfrin.dev`). Le navigateur lui envoie les
+  cookies `SameSite=Lax` posés pour `*.yvonnickfrin.dev`, et un script de la vue lit ceux qui ne
+  sont pas `HttpOnly` et portent `Domain=.yvonnickfrin.dev`. Ceux de LibreChat sont posés sans
+  `Domain` (constaté le 23/12) ; un autre service du domaine qui en poserait changerait ce constat.
+- Le commentaire d'origine de `client/public/mcp-sandbox.html` (« la vue reste opaque ») ne vaut
+  plus pour ce serveur : une ligne marquée le dit. Le code vit dans [`api/server/utils/mcpAppSandboxOrigins.js`](api/server/utils/mcpAppSandboxOrigins.js),
+[`client/src/components/MCPUIResource/mcpAppSandboxes.ts`](client/src/components/MCPUIResource/mcpAppSandboxes.ts)
+et [`client/src/components/MCPUIResource/mcpAppPanel.tsx`](client/src/components/MCPUIResource/mcpAppPanel.tsx).
+
+Test de comportement extérieur, à jouer par un agent en navigateur, avec le serveur canvas-drop
+réglé comme ci-dessus (ou le banc local de l'essai du 23/12 : profil e2e mock, faux canvas-drop sur
+8795, bac dédié `http://canvas-drop.sandbox.localhost:3080/api/mcp/sandbox`) :
+
+1. Demander une publication. Le panneau s'ouvre seul sur l'app ; la carte du fil dit « Affichée
+   dans le panneau ». Dans l'app : la vue tourne sur l'hôte dédié (pas `null`), la page s'affiche
+   sur son sous-domaine, son API répond 200 avec la session.
+2. Faire rendre une app par un autre serveur qui tente d'encadrer la même page : sa vue reste
+   opaque (origine `null`) sur le bac partagé, et la page ne s'affiche pas.
+3. Fermer le panneau, puis cliquer le lien de la page dans la réponse : le panneau se rouvre sur
+   l'app, avec un lien d'intégration neuf, sans fenêtre d'accord ni onglet.
+4. Recharger la conversation : rien ne s'ouvre seul ; « Open app » affiche la page avec un lien
+   neuf, sans rejouer l'appel d'outil ni demander d'accord.
+
+#### Scénario : seule la route servie sur un hôte dédié donne une origine à la vue
+
+- Étant donné `MCP_APP_DEDICATED_SANDBOXES` qui donne un hôte à un serveur
+- Quand le bac à sable est demandé sur cet hôte, puis sur l'hôte partagé
+- Alors seul le premier porte la marque qui autorise `allow-same-origin` ; le second reste celui d'origine, et le proxy refuse toujours les autres droits (`allow-popups`, `allow-top-navigation`…)
+
+Commit : `4b52cf3fd` — Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« serves the marked proxy on a dedicated host » ; « serves the unmarked proxy everywhere else » ; « matches the exact host, port included, case aside » ; « does not match the shared sandbox host, another port or a parent domain » ; « fails loudly when the proxy has no placeholder, rather than serving it unmarked ») ; [`client/src/utils/__tests__/mcpSandbox.spec.ts`](client/src/utils/__tests__/mcpSandbox.spec.ts) (« grants allow-same-origin on a dedicated sandbox origin » ; « still refuses tokens outside the allowlist on a dedicated sandbox origin »)
+
+#### Scénario : un réglage douteux ne donne d'hôte à personne
+
+- Étant donné un réglage avec un joker, un schéma autre que http(s), des identifiants, une requête, un nom de serveur mal formé, un serveur cité deux fois ou deux serveurs sur le même hôte
+- Quand LibreChat le lit
+- Alors l'entrée fautive est écartée, et sans entrée valide rien ne change par rapport à l'origine
+
+Commit : `4b52cf3fd` — Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« refuses a wildcard host, which would let every app share one origin » ; « refuses a scheme other than http(s), credentials, a query or a fragment » ; « refuses a malformed server name » ; « drops every server that shares a host with another: one origin per server » ; « drops a server named twice » ; « is the controller itself, and builds nothing more, when no server has a dedicated sandbox »)
+
+#### Scénario : ni l'hôte du chat, ni celui du bac partagé, ni http sur un vrai domaine
+
+- Étant donné `MCP_APP_DEDICATED_SANDBOXES` qui donne à un serveur l'hôte du chat, celui du bac partagé (même sur un autre port) ou une url `http` hors des noms de boucle locale
+- Quand LibreChat lit le réglage au démarrage, à chaque `/api/config` et à chaque demande du bac à sable
+- Alors l'entrée est écartée, le journal l'avertit une fois avec sa raison, et la route sert le bac d'origine, non marqué ; de même quand la configuration ne peut pas être lue
+
+Commit : `4b52cf3fd` — Test : [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« refuses the chat host and the shared sandbox host, port aside » ; « requires https outside localhost » ; « names every entry it drops, and why » ; « warns once per dropped entry and reason, naming both » ; « keeps the chat hosts and the shared sandbox host out » ; « serves the shared proxy on a dedicated host the deployment turned into its shared one » ; « serves the shared proxy when the reserved hosts cannot be read »)
+
+#### Scénario : le navigateur charge l'app du serveur désigné depuis son hôte
+
+- Étant donné une personne connectée et un serveur qui a un hôte dédié
+- Quand une app de ce serveur s'affiche
+- Alors elle se charge depuis l'url dédiée et demande `allow-scripts allow-forms allow-same-origin` ; les apps des autres serveurs gardent le bac partagé et la vue opaque
+
+Commit : `4b52cf3fd` — Test : [`client/src/components/MCPUIResource/__tests__/mcpAppSandboxes.test.ts`](client/src/components/MCPUIResource/__tests__/mcpAppSandboxes.test.ts) ; [`api/server/utils/mcpAppSandboxOrigins.test.js`](api/server/utils/mcpAppSandboxOrigins.test.js) (« hands the client the dedicated sandbox of each server » ; « adds nothing when no server has one »)
+
+#### Scénario : une app qui demande le plein écran s'ouvre seule dans le panneau
+
+- Étant donné une app dont la ressource `ui://` porte `_meta.ui.preferredDisplayMode: "fullscreen"` (clé de Claude, hors spec)
+- Quand elle arrive pendant la réponse
+- Alors elle passe seule au panneau, une fois ; pas une app de l'historique, pas une app dont l'appel a échoué, pas une app d'un serveur dont la personne a fermé le panneau
+
+Commit : `4b52cf3fd` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« moves an App that asks for fullscreen to the pane once, during the reply » ; « leaves an App in the thread when it asks for nothing » ; « never reads or moves an App of the history » ; « never moves an App whose tool call failed » ; « keeps the next Apps of a server in the thread once the person closed the pane on one »)
+
+#### Scénario : l'app passée au panneau depuis un fil vivant garde ses actions
+
+- Étant donné une app passée au panneau depuis une conversation en cours, ou depuis une vue en lecture seule (un partage)
+- Quand elle lit une ressource ou appelle un outil
+- Alors dans le premier cas le pont l'accepte ; dans le second elle reste en lecture seule
+
+Commit : `4b52cf3fd` — Test : [`client/src/components/MCPUIResource/__tests__/MCPAppPanelInteractive.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelInteractive.test.tsx) (« runs live when it left a live thread » ; « stays read-only when it left a read-only view, or nobody said » ; « keeps the live state of the App a page link finds »)
+
+#### Scénario : le lien d'une page dans une réponse rouvre l'app qui la montre
+
+- Étant donné une app de la conversation dont le résultat nomme la page (`structuredContent.url`), d'un serveur qui a son propre bac à sable (une app d'un autre serveur n'est jamais retrouvée ainsi)
+- Quand la personne clique le lien de cette page dans une réponse, même après avoir fermé le panneau
+- Alors le panneau se rouvre sur l'app, sans demander la page au serveur ; sans app qui la montre, le lien garde son chemin d'avant (cadre de page)
+
+Commit : `4b52cf3fd` — Test : [`client/src/components/Artifacts/CanvasPageLink.mcpApp.test.tsx`](client/src/components/Artifacts/CanvasPageLink.mcpApp.test.tsx) (« reopens the App that shows the page, without asking the server » ; « keeps the page frame path when no App shows the page ») ; [`client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx`](client/src/components/MCPUIResource/__tests__/MCPAppPanelAutoOpen.test.tsx) (« reopens the App in the pane from a link to its page, history included » ; « lets a link reopen the pane after the person closed it, and the server opens again » ; « finds nothing for a page no App names » ; « finds no App of a server without a sandbox host of its own, even naming the page »)
 
 ### Fonctionnalité : `/goal` relance un agent jusqu'à ce que l'objectif soit atteint
 
