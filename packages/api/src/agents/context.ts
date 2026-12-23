@@ -5,6 +5,7 @@ import type { LCTool } from '@librechat/agents';
 import type { Logger } from 'winston';
 import type { MCPLookupUser, ParsedServerConfig } from '~/mcp/types';
 import type { MCPManager } from '~/mcp/MCPManager';
+import { clientMCPSelectionFor, describeInstructionsLookupError } from './mcpInstructionServers'; // fork (snotra)
 import { getMCPSignInRunner } from '~/mcp/signin';
 
 /**
@@ -86,9 +87,12 @@ export async function getMCPInstructionsForServers(
       });
     }
     return mcpInstructions || '';
-  } catch {
+  } catch (error) {
     if (logger) {
       logger.error('[AgentContext] Failed to get MCP instructions');
+      logger.error(
+        `[AgentContext] MCP instructions lookup error: ${describeInstructionsLookupError(error)}`,
+      ); // fork (snotra)
     }
     return '';
   }
@@ -168,7 +172,7 @@ export async function applyContextToAgent({
   const additionalInstructions = agent.additional_instructions || '';
 
   try {
-    const mcpServers = ephemeralAgent?.mcp?.length ? ephemeralAgent.mcp : extractMCPServers(agent);
+    const mcpServers = clientMCPSelectionFor(agent.id, ephemeralAgent) ?? extractMCPServers(agent); // fork (snotra)
     const mcpInstructions = await getMCPInstructionsForServers(
       mcpServers,
       mcpManager,

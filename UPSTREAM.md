@@ -695,6 +695,22 @@ Amont : [LibreChat-AI/agents#640](https://github.com/LibreChat-AI/agents/pull/64
 
 Commit : `6a0830ba7` — Test : [`packages/api/src/agents/__tests__/compaction-preventive.test.ts`](packages/api/src/agents/__tests__/compaction-preventive.test.ts) (« says at warn why it did not summarize when the recent turns cover everything ») ; [`scripts/snotra-patch-agents.test.mts`](scripts/snotra-patch-agents.test.mts) (« refuses, naming the patch, when the code it changes is missing »)
 
+#### Scénario : les consignes MCP d'un agent enregistré suivent ses outils
+
+- Étant donné un agent enregistré avec des outils de deux serveurs MCP qui ont des consignes
+- Quand la sélection MCP de la conversation, envoyée par le navigateur, change entre deux tours (vide puis un serveur ; un serveur sans consignes puis vide ; un serveur dont l'agent n'a pas d'outil)
+- Alors le message système reste le même et porte les consignes des deux serveurs : elles viennent des serveurs des outils de l'agent, et la sélection du navigateur ne compte que pour un agent éphémère
+
+#### Scénario : un échec de lecture des consignes MCP dit sa cause
+
+- Étant donné une lecture des consignes MCP qui échoue
+- Quand le message système se construit sans elles
+- Alors une seconde ligne `error` du journal porte le nom de l'erreur (`TypeError`, par exemple), sans son message, sa pile ni un nom de serveur ; la ligne amont reste telle quelle
+
+Commit : à poser au commit — Test : [`packages/api/src/agents/mcpInstructionServers.spec.ts`](packages/api/src/agents/mcpInstructionServers.spec.ts) (« keeps the system message when the browser selection changes between turns » ; « keeps both instruction blocks when a selection naming only servers without instructions empties » ; « keeps the system message when the browser selection names servers the agent has no tools from » ; « logs the error name only, without its message or stack »)
+
+Limite : ce patch rend le message système stable face à la sélection du navigateur. Il ne couvre pas deux autres façons de perdre ces consignes : le masquage des serveurs de `librechat.yaml` qui retient tout quand la configuration de la personne ne se lit pas ([`packages/api/src/mcp/registry/hidden.ts`](packages/api/src/mcp/registry/hidden.ts), ligne `withholding hideable librechat.yaml servers`), et une erreur de lecture des consignes, toujours avalée, dont seul le nom est désormais journalisé. L'amont (#14425) garde le message de l'erreur hors de ce journal, car il peut reprendre du contenu : on s'y tient, et ses tests restent tels quels.
+
 ### Fonctionnalité : un agent enregistré n'écrit de skills que s'il y est autorisé
 
 #### Scénario : des skills choisis, sans autorisation d'écrire
