@@ -1380,7 +1380,7 @@ Slug : rejected-call-reason
 - Étant donné une carte levée par un crochet d'approbation qui donne son motif (le `git push` de
   Snotra : « il demande ton accord à chaque fois »)
 - Quand la personne refuse la carte sans écrire de motif
-- Alors le modèle reçoit « The person declined this tool call. Do not run it again or work around
+- Alors le modèle reçoit « Blocked: The person declined this tool call. Do not run it again or work around
   it; tell them it was not done. », et non le motif de la carte, qu'il lisait comme un blocage à
   contourner
 
