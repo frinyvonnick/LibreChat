@@ -199,6 +199,7 @@ const {
   collectReachableAgents,
   isStatefulCodeEnvironmentToolName,
   stampMcpServerIdentities,
+  stampMCPSignInPrompts, // fork (snotra)
   getDynamicToolContexts,
   getSafeErrorMetadata,
   createInitializedAgentContextFingerprint,
@@ -5597,6 +5598,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMCPSignInPrompts(this.options.req, this.contentParts); // fork (snotra)
       await this.settleActivityLabels();
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
@@ -6340,6 +6342,7 @@ class AgentClient extends BaseClient {
 
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
+      stampMCPSignInPrompts(this.options.req, this.contentParts); // fork (snotra)
       await this.settleActivityLabels();
 
       if (this.pendingSubagentEmits.length > 0) {

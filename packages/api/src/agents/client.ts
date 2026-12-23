@@ -20,6 +20,7 @@ import type { ServerRequest } from '~/types';
 import { getSafeErrorMetadata, mergeQuotedText, formatQuotesAsMarkdown } from '~/utils';
 import { ATTACHMENT_ONLY_TEXT } from '~/files/context';
 import Tokenizer from '~/utils/tokenizer';
+import { withoutMCPSignInPrompt } from '~/mcp/signInPromptRecord'; // fork (snotra)
 
 export const omitTitleOptions: Set<string> = new Set([
   'stream',
@@ -666,7 +667,7 @@ export function createMultiAgentMapper(primaryAgent: Agent, agentConfigs?: Map<s
         if (shouldInclude) {
           const newIndex = filteredContent.length;
           const { agentId: _a, groupId: _g, ...cleanPart } = p;
-          filteredContent.push(cleanPart as ContentPart);
+          filteredContent.push(withoutMCPSignInPrompt(cleanPart as ContentPart)); // fork (snotra)
           if (agentId && hasMultipleAgents) {
             agentIdMap[newIndex] = agentId;
           }

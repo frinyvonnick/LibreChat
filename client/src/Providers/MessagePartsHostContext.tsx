@@ -49,6 +49,7 @@ import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import { useMCPServerConnected } from '~/hooks/MCP/useMCPServerConnected'; // fork (snotra)
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
 import { fontSizeAtom } from '~/store/fontSize';
@@ -165,6 +166,7 @@ function useAppToolCallChrome(): ToolCallChrome {
         <ToolIcon type={getToolIconType(name)} iconUrl={iconUrl} isAnimating={isAnimating} />
       ),
       renderAttachments: (attachments) => getToolCallAttachments()(attachments),
+      useMCPServerConnected, // fork (snotra)
     }),
     [localize, mcpServerNames, mcpIconMap],
   );

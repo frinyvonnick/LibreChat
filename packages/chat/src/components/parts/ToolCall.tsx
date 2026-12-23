@@ -31,6 +31,7 @@ import { useToolPreparation } from './preparation';
 import { useFailedReveal } from './reveal';
 import { TOOL_ROW_CLASSES } from './rows';
 import { ToolAuthWarning } from './auth';
+import { useSavedSignInPromptOpen } from './signInPrompt'; // fork (snotra)
 
 const INFO_PANEL_CLASS = `${toolPanelSpacingClassName} border-border-light bg-surface-secondary overflow-hidden rounded-lg border`;
 
@@ -45,6 +46,7 @@ export type ToolCallProps = {
   output?: string | null;
   attachments?: TAttachment[];
   auth?: string;
+  expiresAt?: number; // fork (snotra): when the saved sign-in prompt of a finished call expires
   hideAttachments?: boolean;
   onExpand?: () => void;
   runStepStatus?: PartMetadata['runStepStatus'];
@@ -66,6 +68,7 @@ export default function ToolCall({
   output,
   attachments,
   auth,
+  expiresAt, // fork (snotra)
   hideAttachments = false,
   onExpand,
   runStepStatus,
@@ -87,6 +90,7 @@ export default function ToolCall({
     renderInfo,
     renderIcon,
     renderAttachments,
+    useMCPServerConnected, // fork (snotra)
   } = useMessagePartsHost().useToolCallChrome();
   const [oauthError, setOAuthError] = useState<string | null>(null);
   const [oauthBinding, setOAuthBinding] = useState<'pending' | 'bound' | 'failed'>('pending');
@@ -239,7 +243,13 @@ export default function ToolCall({
     isSubmitting,
     hasError,
   });
-  const showOAuth = Boolean(auth) && phase === 'running';
+  const savedSignInPromptOpen = useSavedSignInPromptOpen({
+    phase,
+    expiresAt,
+    serverName: mcpServerName,
+    useServerConnected: useMCPServerConnected,
+  }); // fork (snotra)
+  const showOAuth = Boolean(auth) && (phase === 'running' || savedSignInPromptOpen); // fork (snotra)
 
   const [expandedInfo, setShowInfo] = useToolExpansion(
     soleTool ? hasInfo : (output?.length ?? 0) > 0,

@@ -2375,6 +2375,62 @@ describe('ToolService - Action Capability Gating', () => {
         expect(steps()).toHaveLength(2);
       });
 
+      it('keeps the prompt for the saved call, so the button outlives the turn', async () => {
+        const { stampMCPSignInPrompts } = jest.requireActual('@librechat/api');
+        mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig(capabilities));
+        mockResolveConfigServers.mockResolvedValue({
+          [serverName]: {
+            type: 'streamable-http',
+            url: 'https://yvonnickfrin.page/mcp',
+            requiresOAuth: true,
+            oauthPrompt: 'on_use',
+          },
+        });
+        mockGetMCPServerTools.mockResolvedValue(null);
+        mockFlowManager.getFlowState.mockResolvedValue(null);
+        mockLoadToolDefinitions.mockImplementation(async ({ userId }, deps) => {
+          await deps.getOrFetchMCPServerTools(userId, serverName);
+          return {
+            toolDefinitions: [],
+            toolRegistry: new Map(),
+            hasDeferredTools: false,
+            mcpResolution: { resolvedToolCount: 0 },
+          };
+        });
+        reinitMCPServer.mockImplementation(async ({ oauthStart }) => {
+          await oauthStart('https://yvonnickfrin.page/oauth/authorize');
+          return { availableTools: null, oauthRequired: true, failureReason: 'oauth_required' };
+        });
+        const req = createMockReq(capabilities);
+        const result = await loadAgentTools({
+          req,
+          res: { writableEnded: false, on: jest.fn() },
+          agent,
+          definitionsOnly: true,
+        });
+
+        await result.mcpSignIns[0].attended.signIn({
+          toolCallId: 'call_1',
+          stepId: 'step_1',
+          runId: 'run_1',
+        });
+        /** The parts the turn saves: the sign-in call, already answered. */
+        const parts = [
+          {
+            type: 'tool_call',
+            tool_call: { id: 'call_1', name: `sign_in${Constants.mcp_delimiter}${serverName}` },
+          },
+        ];
+        stampMCPSignInPrompts(req, parts);
+
+        expect(parts[0].tool_call).toEqual(
+          expect.objectContaining({
+            auth: 'https://yvonnickfrin.page/oauth/authorize',
+            expires_at: expect.any(Number),
+          }),
+        );
+      });
+
       it('refreshes a stale cached list for a user already signed in', async () => {
         const entry = (tool) => ({
           type: 'function',

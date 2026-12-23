@@ -9,6 +9,7 @@ import type {
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { TShowToast } from '@librechat/client';
 import type { ToolCallPhase } from '../core/parts/toolCallPhase';
+import type { UseMCPServerConnected } from '../components/parts/signInPrompt'; // fork (snotra)
 
 /** The message a part renders in, as its host reports it. */
 export type MessagePartMessage = {
@@ -127,6 +128,7 @@ export type ToolCallChrome = {
   renderInfo: (props: ToolCallInfoProps) => ReactNode;
   renderIcon: (props: ToolCallIconProps) => ReactNode;
   renderAttachments: (attachments: TAttachment[]) => ReactNode;
+  useMCPServerConnected?: UseMCPServerConnected; // fork (snotra): hides a saved sign-in button
 };
 
 const emptyChrome: ToolCallChrome = {

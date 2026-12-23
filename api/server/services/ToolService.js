@@ -33,6 +33,7 @@ const {
   createMCPInitializationOAuthPrompts,
   canSignInDuringRun,
   endMCPSignInLoad,
+  recordMCPSignInPrompts, // fork (snotra)
   lacksExpectedMCPTools,
   createMCPSignInConnect,
   splitMCPSignInTools,
@@ -1482,7 +1483,7 @@ async function loadToolDefinitionsWrapper({
     userId: req.user.id,
     tenantId: getTenantId(),
     flowManager,
-    transport: oauthTransport,
+    transport: recordMCPSignInPrompts(req, oauthTransport), // fork (snotra): button kept after the turn
     connect: connectForSignIn,
     tools: defsFilteredTools,
     serverNames: [...(mcpServerNames ?? []), ...mcpRawServerNames],

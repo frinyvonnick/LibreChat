@@ -395,6 +395,7 @@ const renderDefaultTool: ToolRenderer = ({
     isSubmitting={isSubmitting}
     attachments={attachments}
     auth={toolCall.auth}
+    expiresAt={toolCall.expires_at} // fork (snotra)
     isLast={isLast}
     hideAttachments={hideAttachments}
     onExpand={onToolExpand}
