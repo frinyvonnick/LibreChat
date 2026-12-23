@@ -671,7 +671,7 @@ export namespace Agents {
     initialSummary?: { text: string; tokenCount: number };
     /** Fork (snotra): server-only run context the paused run's system message ended with, by
      *  agent: the attached files' text and the memory block, apart for the resume's filters. */
-    runContexts?: Record<string, { files: string; memories: string }>;
+    runContexts?: Record<string, { files: string; memories: string; memoriesHoldKeys: boolean }>;
     /**
      * Server-only MCP key-spelling pairs the paused run knew for the tools it offered
      * "Always allow", including pairs lazily resolved subagents reported. Resume rechecks

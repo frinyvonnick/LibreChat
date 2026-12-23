@@ -487,8 +487,12 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       mockBuildAgentScopedContext.mockResolvedValue(new Map());
     });
 
-    function pausingClient(withSecondAgent, { memories, attachedText = ATTACHED_TEXT } = {}) {
+    function pausingClient(
+      withSecondAgent,
+      { memories, attachedText = ATTACHED_TEXT, memoryTools = true } = {},
+    ) {
       const client = makeClient({ stableContext: false, memories });
+      client.options.agent.memoryToolsRegistered = memoryTools;
       client.contextHandlers = { createContext: async () => attachedText };
       if (withSecondAgent) {
         client.agentConfigs = new Map([['agent-456', secondAgent()]]);
@@ -624,8 +628,8 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
       ],
     ])(
       'inspects the stored run context again on resume and blocks %s the filters refuse',
-      async (_label, pausedWith, filters) => {
-        const conversationId = `convo-card-filter-${_label.replace(/\W+/g, '-')}`;
+      async (label, pausedWith, filters) => {
+        const conversationId = `convo-card-filter-${label.replace(/\W+/g, '-')}`;
         const { pausedInput, pausedJob } = await pauseOnApprovalCard(
           pausingClient(false, pausedWith),
           conversationId,
@@ -642,6 +646,28 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
         expect(mockCreateRun).not.toHaveBeenCalled();
       },
     );
+
+    it("resumes under a memory key rule when the agent's memory block holds no key", async () => {
+      // Without memory tools the block holds the values alone, which a key rule never reads.
+      const memory = `1. [2026-12-14]. ${PAUSED_SECRET}`;
+      const { pausedInput, pausedJob } = await pauseOnApprovalCard(
+        pausingClient(false, {
+          memories: { withKeys: memory, withoutKeys: memory },
+          memoryTools: false,
+        }),
+        'convo-card-filter-no-keys',
+      );
+      const resumedInput = await resumeFrom('convo-card-filter-no-keys', pausedInput, pausedJob, {
+        filters: { memories: { pii: { fields: ['key'], starterPatterns: ['sk_prefix'] } } },
+      });
+
+      expect(resumedInput.agents[0].additional_instructions).toBe(
+        pausedInput.agents[0].additional_instructions,
+      );
+      expect(pausedJob.metadata.pendingAction.runContexts['agent-123'].memoriesHoldKeys).toBe(
+        false,
+      );
+    });
   });
 
   it.each([

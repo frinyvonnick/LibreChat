@@ -1114,15 +1114,17 @@ La pause range ce texte exact sur son action en attente, côté serveur seulemen
 remet tel quel, suivi des fichiers de contexte de l'agent, sans relire les souvenirs. Le texte
 des fichiers joints et les souvenirs restent rangés à part : la reprise les repasse au filtre de
 données personnelles, le texte des fichiers sous les règles `files`, le bloc de souvenirs sous les
-règles `memories` des champs `key` et `value`, qu'il contient ensemble. Un contexte rangé illisible
-fait reprendre sans lui.
+règles `memories` du champ `value`, et du champ `key` quand il porte les clés (agent avec outils de
+mémoire). Le bloc est inspecté en entier, consignes fixes et clés comprises : la reprise peut
+refuser plus que le premier passage, qui lit chaque souvenir champ par champ, jamais moins. Un
+contexte rangé illisible fait reprendre sans lui.
 
 - Étant donné un agent avec mémoire, `stableContext` coupé, un fichier joint au tour, et un tour arrêté sur une carte
 - Quand les souvenirs changent en base, puis la personne approuve la carte
 - Alors le message système envoyé à la reprise est celui d'avant la carte, à l'octet près, anciens souvenirs et texte du fichier joint compris, pour chaque agent du run ; si la reprise s'arrête sur une seconde carte, le contexte rangé reste ; ce texte ne part pas au navigateur avec la carte
 - Et si les filtres de la reprise refusent un souvenir (sa valeur ou sa clé) ou le texte d'un fichier joint rangés à la pause, la reprise s'arrête sur le refus du filtre, sans appeler le modèle
 
-Test : [`api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« a turn resumed after a card, without stableContext » : « gives it the paused turn's system message byte for byte, though the memories changed » ; « gives each agent of the run its own system message back » ; « keeps the run context when the resumed run pauses on a second card » ; « inspects the stored run context again on resume and blocks a memory the filters refuse » ; « inspects the stored run context again on resume and blocks a memory's key the filters refuse » ; « inspects the stored run context again on resume and blocks an attached file's text the filters refuse ») ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« gives the resumed run the paused turn's run context, by agent » ; « resumes without the run context when the stored one is malformed: %s », dont la forme d'un seul texte) ; non joué sur le boîtier
+Test : [`api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« a turn resumed after a card, without stableContext » : « gives it the paused turn's system message byte for byte, though the memories changed » ; « gives each agent of the run its own system message back » ; « keeps the run context when the resumed run pauses on a second card » ; « inspects the stored run context again on resume and blocks a memory the filters refuse » ; « inspects the stored run context again on resume and blocks a memory's key the filters refuse » ; « inspects the stored run context again on resume and blocks an attached file's text the filters refuse » ; « resumes under a memory key rule when the agent's memory block holds no key ») ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« gives the resumed run the paused turn's run context, by agent » ; « resumes without the run context when the stored one is malformed: %s », dont la forme d'un seul texte) ; non joué sur le boîtier
 
 #### Scénario : là où le contexte reste dans le message système
 

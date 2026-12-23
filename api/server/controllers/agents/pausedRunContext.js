@@ -6,10 +6,11 @@
  * again. So the pause stores the exact text on its pending action, server side only, and the
  * resume puts it back as it was, without reading the memories again. The two parts stay apart
  * so the resume inspects each under the filters the first pass used for it (`files`,
- * `memories`). Read back from the job store, it is checked before use: anything else than those
- * two texts by agent id resumes without it.
+ * `memories`), with whether the memory block holds the memories' keys (`withKeys`, for an agent
+ * with memory tools). Read back from the job store, it is checked before use: anything else
+ * than those by agent id resumes without it.
  *
- * @typedef {{ files: string, memories: string }} PausedRunContext
+ * @typedef {{ files: string, memories: string, memoriesHoldKeys: boolean }} PausedRunContext
  */
 
 /**
@@ -26,7 +27,8 @@ function readPausedRunContexts(runContexts) {
       context != null &&
       typeof context === 'object' &&
       typeof context.files === 'string' &&
-      typeof context.memories === 'string',
+      typeof context.memories === 'string' &&
+      typeof context.memoriesHoldKeys === 'boolean',
   );
   if (!wellFormed) {
     return undefined;
@@ -34,7 +36,11 @@ function readPausedRunContexts(runContexts) {
   return Object.fromEntries(
     entries.map(([agentId, context]) => [
       agentId,
-      { files: context.files, memories: context.memories },
+      {
+        files: context.files,
+        memories: context.memories,
+        memoriesHoldKeys: context.memoriesHoldKeys,
+      },
     ]),
   );
 }
@@ -83,19 +89,28 @@ function resumedRunContext(runContexts, agentId, scopedContext) {
 /**
  * What a resumed agent sends the model from its stored run context, by filter source, for
  * `assertModelBoundContent`: the job store is outside the request, and the filters may have
- * changed since the pause. The memory block holds the memories' keys and values together
- * (`withKeys`), so it is inspected under both fields: a rule on either finds its text.
+ * changed since the pause. A memory block that holds the memories' keys and values together
+ * (`withKeys`) is inspected under both fields, so a rule on either finds its text; one of
+ * values alone (`withoutKeys`) only as values, as the first pass inspects it. The whole block
+ * is inspected, its fixed instructions, dates and keys included: stricter than the first pass,
+ * which reads each memory's fields, never looser.
  *
  * @param {Record<string, PausedRunContext> | undefined} runContexts
  * @param {string} agentId
  * @param {string | undefined} scopedContext
- * @returns {{ files: string[], memories: Array<{ key: string, value: string }> }}
+ * @returns {{ files: string[], memories: Array<{ key?: string, value: string }> }}
  */
 function resumedModelBoundContent(runContexts, agentId, scopedContext) {
   const paused = pausedRunContextOf(runContexts, agentId);
   return {
     files: [scopedContext, paused?.files].filter(Boolean),
-    memories: paused?.memories ? [{ key: paused.memories, value: paused.memories }] : [],
+    memories: paused?.memories
+      ? [
+          paused.memoriesHoldKeys
+            ? { key: paused.memories, value: paused.memories }
+            : { value: paused.memories },
+        ]
+      : [],
   };
 }
 

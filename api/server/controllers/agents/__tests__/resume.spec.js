@@ -4245,6 +4245,7 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
         'agent-123': {
           files: 'Attached report.txt: old artifacts.',
           memories: '# Existing memory about the user:\nLives in Nantes.',
+          memoriesHoldKeys: false,
         },
       };
       mockGenerationJobManager.getJob.mockResolvedValue(
@@ -4261,7 +4262,14 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
     });
 
     it.each([
-      ['a text that is not a string', { 'agent-123': { files: 7, memories: '' } }],
+      [
+        'a text that is not a string',
+        { 'agent-123': { files: 7, memories: '', memoriesHoldKeys: false } },
+      ],
+      [
+        'no word on the memory keys',
+        { 'agent-123': { files: 'Attached report.txt', memories: 'Lives in Nantes.' } },
+      ],
       ['a single text, as stored before the two parts', { 'agent-123': 'Lives in Nantes.' }],
       ['a missing part', { 'agent-123': { files: 'Attached report.txt' } }],
       ['an empty entry', { 'agent-123': null }],
