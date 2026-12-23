@@ -46,7 +46,7 @@ function app(toolName: string, extra: Partial<UIResource> = {}): UIResource {
     toolName,
     serverName: 'canvas-drop',
     serverBinding: 'binding',
-    structuredContent: { url: PAGE },
+    structuredContent: { url: PAGE, pageAccess: 'owner' },
     text: '<p>shell</p>',
     ...extra,
   };
@@ -249,6 +249,57 @@ describe('opening on its own', () => {
     ]);
     await act(async () => {});
     expect(pane()).toBeNull();
+  });
+});
+
+describe('opening on its own, by who the page belongs to (decision of 23/12)', () => {
+  const fullscreen = () =>
+    mockRead.mockResolvedValue(readResult({ ui: { preferredDisplayMode: 'fullscreen' } }) as never);
+
+  it('opens a page shared with the person, like a page of their own', async () => {
+    fullscreen();
+    renderHost([
+      {
+        attachments: [
+          attachment('c1', [
+            app('get_canvas', { structuredContent: { url: PAGE, pageAccess: 'shared' } }),
+          ]),
+        ],
+        isSubmitting: true,
+      },
+    ]);
+    await waitFor(() => expect(pane()).toHaveAttribute('data-type', MCP_APP_ARTIFACT_TYPE));
+  });
+
+  it('leaves in the thread an App that does not say whose page it shows', async () => {
+    fullscreen();
+    renderHost([
+      {
+        attachments: [attachment('c1', [app('get_canvas', { structuredContent: { url: PAGE } })])],
+        isSubmitting: true,
+      },
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(pane()).toBeNull();
+  });
+
+  it('draws no App for a public or unknown page: the link card of the reply stays the way in', async () => {
+    fullscreen();
+    for (const pageAccess of ['public', 'unknown']) {
+      const { unmount } = renderHost([
+        {
+          attachments: [
+            attachment('c1', [app('get_canvas', { structuredContent: { url: PAGE, pageAccess } })]),
+          ],
+          isSubmitting: true,
+        },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(pane()).toBeNull();
+      expect(mockUseMCPAppFrame).not.toHaveBeenCalled();
+      unmount();
+    }
+    expect(mockRead).not.toHaveBeenCalled();
   });
 });
 

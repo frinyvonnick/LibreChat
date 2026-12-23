@@ -15,6 +15,7 @@ import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { MCPAppInPanelCard, MoveToPanelButton, useMCPAppPanelMove } from './MCPAppPanelControls'; // fork (snotra)
 import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources, getInlineResourceHtml } from '~/utils/mcpApps';
+import { showsAPageOfSomeoneElse } from '~/snotra/pageAccess'; // fork (snotra)
 import { useIsMessagesViewReadOnly } from '~/Providers/MessagesViewContext';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
@@ -236,8 +237,10 @@ export function MCPAppViews({
   );
   const apps = useMemo(
     () =>
-      resources?.filter(({ attachment }) => !suppressedAttachments?.has(attachment)) ??
-      selectToolCallUIResources(visibleAttachments),
+      (
+        resources?.filter(({ attachment }) => !suppressedAttachments?.has(attachment)) ??
+        selectToolCallUIResources(visibleAttachments)
+      ).filter(({ resource }) => !showsAPageOfSomeoneElse(resource)), // fork (snotra)
     [resources, suppressedAttachments, visibleAttachments],
   );
 

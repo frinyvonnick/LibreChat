@@ -4,6 +4,7 @@ import { useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
 import type { UIResource } from 'librechat-data-provider';
 import { hasDedicatedSandbox, useDedicatedSandboxes } from './mcpAppSandboxes';
 import { MCP_APP_ARTIFACT_ID, MCP_APP_ARTIFACT_TYPE } from './mcpAppArtifact';
+import { opensOnItsOwn } from '~/snotra/pageAccess'; // fork (snotra)
 import { useMessageContext } from '~/Providers/MessageContext';
 import { readMCPResource } from '~/utils/mcpApps';
 import store from '~/store';
@@ -209,6 +210,7 @@ export function useAutoOpenInPanel(app: UIResource, moveToPanel: (() => void) | 
       !mountedDuringReply.current ||
       latest.current.moveToPanel == null ||
       app.isError === true ||
+      !opensOnItsOwn(app) || // fork (snotra): a page of the person's own or shared with them
       serverName == null ||
       serverBinding == null ||
       latest.current.panel?.isSuppressed(serverName) !== false
