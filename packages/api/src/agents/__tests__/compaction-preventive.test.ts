@@ -116,6 +116,8 @@ async function runAgent(
   runId: string,
   messages: BaseMessage[],
   summarizationConfig: Record<string, unknown>,
+  /** A next turn on the same run, as a reused graph would get it. */
+  nextTurn?: BaseMessage[],
 ): Promise<AgentLog[]> {
   const logs: AgentLog[] = [];
   const run = await Run.create({
@@ -156,11 +158,9 @@ async function runAgent(
       ],
     },
   } as never);
-  await run.processStream({ messages }, {
-    configurable: { thread_id: runId },
-    version: 'v2',
-    recursionLimit: 200,
-  } as never);
+  const config = { configurable: { thread_id: runId }, version: 'v2', recursionLimit: 200 };
+  await run.processStream({ messages }, config as never);
+  if (nextTurn != null) await run.processStream({ messages: nextTurn }, config as never);
   return logs;
 }
 
@@ -270,6 +270,32 @@ describe('compaction before pruning (Snotra)', () => {
           scope: 'graph',
           data: expect.objectContaining({ errorCode: 'exhausted' }),
         }),
+      );
+    } finally {
+      provider.server.close();
+    }
+  });
+
+  it('never drops a message that fits the budget: the next turn on the same run goes whole', async () => {
+    const provider = await startProvider(30);
+    try {
+      const history = [...turns(88, 500), new HumanMessage('question 88 '.padEnd(1_000, 'q'))];
+      const nextTurn = [...turns(40, 500), new HumanMessage('question 40 '.padEnd(1_000, 'q'))];
+      await runAgent(
+        provider.baseURL,
+        'held-cut-next-turn',
+        history,
+        { parameters: { callbacks: [refuseSummaryBeforeSend] } },
+        nextTurn,
+      );
+      const agentRequests = provider.requests.filter((request) => !request.isSummary);
+      /** The first turn held a cut. */
+      expect(agentRequests.some((request) => firstNonSystem(request) !== 'question 0 qqq')).toBe(
+        true,
+      );
+      const last = agentRequests[agentRequests.length - 1];
+      expect(last.messages.filter((message) => message.role !== 'system')).toHaveLength(
+        nextTurn.length,
       );
     } finally {
       provider.server.close();
