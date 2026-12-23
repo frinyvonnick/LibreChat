@@ -44,6 +44,10 @@ const {
   CANVAS_DROP_SERVER_NAME,
   readCanvasDropPageBaseHost,
 } = require('~/server/utils/canvasDropPageHost'); // fork (snotra)
+const {
+  readDeploymentSandboxes,
+  buildDedicatedSandboxesPayload,
+} = require('~/server/utils/mcpAppSandboxOrigins'); // fork (snotra)
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -369,6 +373,7 @@ router.get('/', async function (req, res) {
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       ...buildCanvasDropPayload(appConfig), // fork (snotra)
       ...buildGoalPayload(appConfig), // fork (snotra)
+      ...buildDedicatedSandboxesPayload(readDeploymentSandboxes(appConfig?.mcpAppSandbox?.url)), // fork (snotra)
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,

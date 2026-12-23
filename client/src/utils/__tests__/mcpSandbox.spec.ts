@@ -65,10 +65,18 @@ function loadSandbox(
     parentOrigin?: string | null;
     cspApplied?: boolean;
     viewCspApplied?: boolean;
+    /** Fork (snotra): served on a dedicated sandbox host, so the route marked it. */
+    dedicatedOrigin?: boolean;
   } = {},
 ): Harness {
   const { parentOrigin = PARENT_ORIGIN, cspApplied = true, viewCspApplied = true } = options;
   let source = extractScript(SANDBOX_HTML);
+  if (options.dedicatedOrigin) {
+    source = source.replace(
+      '/*__DEDICATED_ORIGIN__*/',
+      'window.__MCP_SANDBOX_DEDICATED_ORIGIN = true;',
+    );
+  }
   if (cspApplied) {
     source = source.replace('/*__CSP_APPLIED__*/', 'window.__MCP_SANDBOX_CSP_APPLIED = true;');
   }
@@ -306,6 +314,23 @@ describe('mcp-sandbox proxy', () => {
       const sandbox = loadSandbox();
       sandbox.deliverResource({ sandbox: 'allow-scripts allow-same-origin allow-pointer-lock' });
       expect(sandbox.frame()?.getAttribute('sandbox')).toBe('allow-scripts allow-pointer-lock');
+    });
+
+    /* Fork (snotra): a View gets an origin only from a proxy on a dedicated sandbox host. */
+    it('grants allow-same-origin on a dedicated sandbox origin', () => {
+      const sandbox = loadSandbox({ dedicatedOrigin: true });
+      sandbox.deliverResource({ sandbox: 'allow-scripts allow-same-origin allow-forms' });
+      expect(sandbox.frame()?.getAttribute('sandbox')).toBe(
+        'allow-scripts allow-forms allow-same-origin',
+      );
+    });
+
+    it('still refuses tokens outside the allowlist on a dedicated sandbox origin', () => {
+      const sandbox = loadSandbox({ dedicatedOrigin: true });
+      sandbox.deliverResource({
+        sandbox: 'allow-scripts allow-same-origin allow-top-navigation allow-popups',
+      });
+      expect(sandbox.frame()?.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
     });
 
     it('withholds media permissions that an opaque inner frame cannot use', () => {

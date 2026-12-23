@@ -14,7 +14,7 @@ import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources, getInlineResourceHtml } from '~/utils/mcpApps';
 import { useIsMessagesViewReadOnly } from '~/Providers/MessagesViewContext';
-import { useMCPAppPanel } from './mcpAppPanel'; // fork (snotra)
+import { useAutoOpenInPanel, useMCPAppPanel, useRegisterAppPage } from './mcpAppPanel'; // fork (snotra)
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
 import { useLocalize } from '~/hooks';
@@ -198,8 +198,10 @@ const MCPAppView = React.memo(function MCPAppView({
     releaseView(viewKey);
     setOpened(false);
     setAtCapacity(false);
-    panel.show(appKey, app);
-  }, [panel, releaseView, viewKey, appKey, app]);
+    panel.show(appKey, app, !readOnly); // fork (snotra)
+  }, [panel, releaseView, viewKey, appKey, app, readOnly]); // fork (snotra)
+  useAutoOpenInPanel(app, panel != null && !unavailable ? moveToPanel : null); // fork (snotra)
+  useRegisterAppPage(appKey, app, !readOnly); // fork (snotra)
   useEffect(() => {
     if (returnPending && !inPanel) {
       setReturnPending(false);

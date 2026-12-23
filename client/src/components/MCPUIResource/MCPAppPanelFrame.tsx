@@ -4,7 +4,8 @@ import type { UIResource } from 'librechat-data-provider';
 import type { Artifact } from '~/common';
 import { useMCPAppsHost } from '~/Providers/MCPAppsPolicyContext';
 import { artifactsUndocked } from '~/components/Artifacts/state';
-import { useMCPAppPanel, useMovedMCPApp } from './mcpAppPanel';
+import { useMCPAppPanel, useMovedMCPAppEntry } from './mcpAppPanel';
+import { MessagesViewProvider } from '~/Providers/MessagesViewContext';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
 import { useLocalize } from '~/hooks';
@@ -67,7 +68,8 @@ function PanelApp({ resource, userId }: { resource: UIResource; userId: string }
  */
 export default function MCPAppPanelFrame({ artifact }: { artifact: Artifact }) {
   const localize = useLocalize();
-  const resource = useMovedMCPApp(artifact.content);
+  const moved = useMovedMCPAppEntry(artifact.content);
+  const resource = moved?.resource ?? null;
   const undocked = useAtomValue(artifactsUndocked);
   const { policy, userId } = useMCPAppsHost();
 
@@ -77,5 +79,8 @@ export default function MCPAppPanelFrame({ artifact }: { artifact: Artifact }) {
   if (undocked) {
     return <div className={NOTICE_CLASS}>{localize('com_ui_mcp_app_panel_undocked')}</div>;
   }
-  return <PanelApp key={artifact.content} resource={resource} userId={userId} />;
+  const app = <PanelApp key={artifact.content} resource={resource} userId={userId} />;
+  /* An App that left a live thread keeps its live actions: the pane sits outside the messages
+   * view, whose absence means read-only. */
+  return moved?.interactive === true ? <MessagesViewProvider>{app}</MessagesViewProvider> : app;
 }

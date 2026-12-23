@@ -17,6 +17,7 @@ import {
 import { a as PlainAnchor } from '~/components/Chat/Messages/Content/MarkdownComponents';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
+import { useMCPAppPanel } from '~/components/MCPUIResource/mcpAppPanel';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -29,7 +30,8 @@ type LinkStatus = 'idle' | 'resolving' | 'reauth' | 'failed';
  * Fork (snotra): the link of a reply to a canvas-drop page, as a button that opens the page in
  * the side panel like its page card, followed by a link that opens it in a tab.
  *
- * A page a card of the conversation registered opens at once. Any other page is first named by
+ * The canvas-drop MCP App of the conversation that shows the page reopens in the pane first.
+ * Otherwise a page a card of the conversation registered opens at once. Any other page is first named by
  * `POST /api/canvas-drop/resolve-page`, then registered as the card would and opened; the
  * answer is kept, so a later click does not ask again. A page the server cannot name turns the
  * button back into a plain link; a sign-in to renew offers to reconnect canvas-drop, like the
@@ -76,7 +78,16 @@ function CanvasPageHostLink({ href, children, baseHost }: AnchorProps & { baseHo
     [messageId, register, open],
   );
 
+  const panel = useMCPAppPanel();
+
   const onOpen = useCallback(async () => {
+    /* The canvas-drop MCP App that shows this page, when the conversation has one, reopens in
+     * the pane with a fresh link. */
+    const app = panel?.findPage(href);
+    if (app != null) {
+      panel?.show(app.appKey, app.resource, app.interactive);
+      return;
+    }
     if (knownArtifactId != null) {
       open(knownArtifactId);
       return;
@@ -106,7 +117,7 @@ function CanvasPageHostLink({ href, children, baseHost }: AnchorProps & { baseHo
         setStatus(readCanvasDropErrorCode(error) === 'MCP_REAUTH_REQUIRED' ? 'reauth' : 'failed');
       }
     }
-  }, [knownArtifactId, resolved, href, baseHost, open, showPage]);
+  }, [panel, knownArtifactId, resolved, href, baseHost, open, showPage]);
 
   const reconnect = useCallback(async () => {
     const response = await reinitialize(CANVAS_DROP_SERVER_NAME);

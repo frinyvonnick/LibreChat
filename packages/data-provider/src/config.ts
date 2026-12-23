@@ -4020,6 +4020,8 @@ export type TMCPAppsPolicy = {
   operationLimits?: TMCPAppOperationLimits;
   /** Deployment-owned dedicated Sandbox Proxy URL published to authenticated clients. */
   sandboxUrl?: string;
+  /** Fork (snotra): the sandbox url of each MCP server that has a sandbox host of its own. */
+  dedicatedSandboxes?: Record<string, string>;
 };
 
 /** Aggregate App-bearing message target; cannot exceed the safe storage ceiling. */
@@ -4083,6 +4085,8 @@ export function supportsConversationTitleOwnership(config?: {
 export type TStartupConfig = {
   /** Fork (snotra): host of the canvas-drop MCP server, under which its pages live. */
   canvasDropPageBaseHost?: string;
+  /** Fork (snotra): the sandbox url of each MCP server that has a sandbox host of its own. */
+  mcpAppDedicatedSandboxes?: Record<string, string>;
   /** Fork (snotra): `endpoints.agents.goal` is set, so the `/` menu lists `/goal`. */
   goalEnabled?: boolean;
   conversationTitleOwnershipVersion?: typeof CONVERSATION_TITLE_OWNERSHIP_VERSION;

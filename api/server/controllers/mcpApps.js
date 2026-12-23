@@ -22,8 +22,15 @@ const {
   deleteTokens,
 } = require('~/models');
 const { getLogStores } = require('~/cache');
+const {
+  deploymentReservedUrls,
+  markDedicatedSandbox,
+  readDeploymentSandboxes,
+  withDedicatedSandboxes,
+} = require('~/server/utils/mcpAppSandboxOrigins'); // fork (snotra)
 
-module.exports = createMCPAppsController({
+// fork (snotra): the dependencies are shared with the controller of the dedicated sandbox.
+const dependencies = {
   logger,
   sandboxPath: path.resolve(__dirname, '../../../client/public/mcp-sandbox.html'),
   sandboxFrameAncestors: process.env.MCP_SANDBOX_FRAME_ANCESTORS,
@@ -74,4 +81,19 @@ module.exports = createMCPAppsController({
       identityContext: createAuthIdentityContext({ user, tenantId: getTenantId() }),
       tokenPreference: 'access_token',
     }),
-});
+};
+
+module.exports = withDedicatedSandboxes({
+  controller: createMCPAppsController(dependencies),
+  createDedicated: () =>
+    createMCPAppsController({
+      ...dependencies,
+      readSandboxFile: (filePath, encoding) =>
+        markDedicatedSandbox(fs.readFileSync(filePath, encoding)),
+    }),
+  sandboxes: readDeploymentSandboxes(),
+  getReservedUrls: async () =>
+    deploymentReservedUrls(
+      (await getAppConfig({ baseOnly: true, failClosed: true }))?.mcpAppSandbox?.url,
+    ),
+}); // fork (snotra)
