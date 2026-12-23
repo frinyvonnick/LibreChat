@@ -5219,8 +5219,6 @@ export type TMCPAppsPolicy = {
   operationLimits?: TMCPAppOperationLimits;
   /** Deployment-owned dedicated Sandbox Proxy URL published to authenticated clients. */
   sandboxUrl?: string;
-  /** Fork (snotra): host of the canvas-drop MCP server, under which its pages live. */
-  canvasDropPageBaseHost?: string;
   /** Fork (snotra): the sandbox url of each MCP server that has a sandbox host of its own. */
   dedicatedSandboxes?: Record<string, string>;
 };
@@ -5385,6 +5383,8 @@ export type TStartupConfig = {
   archiveFileKeys?: ArchiveFileKey[];
   /** Fork (snotra): the sandbox url of each MCP server that has a sandbox host of its own. */
   mcpAppDedicatedSandboxes?: Record<string, string>;
+  /** Fork (snotra): host of the canvas-drop MCP server, under which its pages live. */
+  canvasDropPageBaseHost?: string;
   /** Fork (snotra): `snotra.goal` is set, so the `/` menu lists `/goal`. */
   goalEnabled?: boolean;
   conversationTitleOwnershipVersion?: typeof CONVERSATION_TITLE_OWNERSHIP_VERSION;
