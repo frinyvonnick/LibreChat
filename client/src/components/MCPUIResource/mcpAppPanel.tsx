@@ -9,7 +9,7 @@ import { hasDedicatedSandbox, useDedicatedSandboxes } from './mcpAppSandboxes';
 import store from '~/store';
 
 /**
- * Fork (snotra): an MCP App of the thread moves to the artifacts pane, like a canvas-drop page.
+ * Fork (snotra): an MCP App of the thread moves to the artifacts pane.
  *
  * The pane holds one app at a time, under one artifact id, so a new move replaces the previous
  * app. The artifact stores only the key of the app's view; the resource itself, the snapshot kept

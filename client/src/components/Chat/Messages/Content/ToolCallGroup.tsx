@@ -37,10 +37,6 @@ import {
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { ToolMeta } from '@librechat/chat';
 import type { PartWithIndex } from './ParallelContent';
-import {
-  CanvasPageCards,
-  CanvasPageCardsHoistedContext,
-} from '~/components/Artifacts/canvasDropRenderer'; // fork (snotra)
 import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
@@ -636,7 +632,6 @@ export default function ToolCallGroup({
     () => isSubmitting && toolMetadata.some((m) => m && !m.hasOutput),
     [toolMetadata, isSubmitting],
   );
-  const canvasDropParts = useMemo(() => parts.map(({ part }) => part), [parts]); // fork (snotra)
   const hasPendingAuthRequest = useMemo(
     () => parts.some(({ part }) => hasPendingAuthInPart(part)),
     [parts],
@@ -725,43 +720,37 @@ export default function ToolCallGroup({
                 />
               )}
               <ToolAuthWarningContext.Provider value>
-                <CanvasPageCardsHoistedContext.Provider value>
-                  <FailedRevealContext.Provider value={revealValue}>
-                    <GeneratedToolLabelContext.Provider
-                      value={
-                        count === 1 &&
-                        !hasReasoning &&
-                        (activityLabelText.length > 0 || generatedPhaseLabel)
-                      }
-                    >
-                      <LoneGroupContext.Provider value={count === 1 && !hasReasoning}>
-                        <SoleToolContext.Provider
-                          value={!hasReasoning && (phaseSole ?? count === 1)}
-                        >
-                          <ToolGroupBody
-                            parts={parts}
-                            isSubmitting={isSubmitting}
-                            isLast={isLast}
-                            showThinking={showThinking}
-                            smoothStreaming={smoothStreaming}
-                            lastContentIdx={lastContentIdx}
-                            thinkingLabel={localize('com_ui_thinking')}
-                            thoughtsLabel={localize('com_ui_thoughts')}
-                            renderPart={renderPart}
-                            onToolExpand={handleToolExpand}
-                          />
-                        </SoleToolContext.Provider>
-                      </LoneGroupContext.Provider>
-                    </GeneratedToolLabelContext.Provider>
-                  </FailedRevealContext.Provider>
-                </CanvasPageCardsHoistedContext.Provider>
+                <FailedRevealContext.Provider value={revealValue}>
+                  <GeneratedToolLabelContext.Provider
+                    value={
+                      count === 1 &&
+                      !hasReasoning &&
+                      (activityLabelText.length > 0 || generatedPhaseLabel)
+                    }
+                  >
+                    <LoneGroupContext.Provider value={count === 1 && !hasReasoning}>
+                      <SoleToolContext.Provider value={!hasReasoning && (phaseSole ?? count === 1)}>
+                        <ToolGroupBody
+                          parts={parts}
+                          isSubmitting={isSubmitting}
+                          isLast={isLast}
+                          showThinking={showThinking}
+                          smoothStreaming={smoothStreaming}
+                          lastContentIdx={lastContentIdx}
+                          thinkingLabel={localize('com_ui_thinking')}
+                          thoughtsLabel={localize('com_ui_thoughts')}
+                          renderPart={renderPart}
+                          onToolExpand={handleToolExpand}
+                        />
+                      </SoleToolContext.Provider>
+                    </LoneGroupContext.Provider>
+                  </GeneratedToolLabelContext.Provider>
+                </FailedRevealContext.Provider>
               </ToolAuthWarningContext.Provider>
               {hasPendingAuthRequest && <ToolAuthWarning className="mt-2.5 mb-1" />}
             </div>
           )}
         </div>
-        {/* fork (snotra): page cards survive the collapse, like the attachments below */}
-        <CanvasPageCards parts={canvasDropParts} />
         {groupAttachments && groupAttachments.length > 0 && (
           <>
             <SearchVerticals attachments={groupAttachments} />

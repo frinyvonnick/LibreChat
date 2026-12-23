@@ -1,4 +1,5 @@
 import React from 'react';
+import { RecoilRoot } from 'recoil';
 import { render } from '@testing-library/react';
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
@@ -53,18 +54,6 @@ jest.mock('@librechat/chat/components', () => ({
   ToolCall: mockStub('tool-call'),
   AskUserQuestionCall: mockStub('ask-user-question-call'),
 }));
-jest.mock('~/components/Artifacts/CanvasPageCard', () => ({
-  __esModule: true,
-  default: ({ name, output, failed }: { name: string; output?: string; failed?: boolean }) => (
-    <div
-      data-testid="canvas-page-card"
-      data-name={name}
-      data-output={output}
-      data-failed={String(failed)}
-    />
-  ),
-}));
-
 const agentCall = (toolCall: Record<string, unknown>) =>
   ({
     type: ContentTypes.TOOL_CALL,
@@ -72,40 +61,28 @@ const agentCall = (toolCall: Record<string, unknown>) =>
   }) as unknown as TMessageContentParts;
 
 const renderPart = (part: TMessageContentParts) =>
-  render(<Part part={part} isSubmitting={false} showCursor={false} isCreatedByUser={false} />);
-
-/** Fork (snotra) L2: canvas-drop calls keep their tool card and gain the page card. */
-describe('Part with canvas-drop tool calls', () => {
-  it.each(['deploy_canvas_mcp_canvas-drop', 'create_canvas_mcp_canvas-drop'])(
-    'draws the tool card and the page card for %s',
-    (name) => {
-      const { getByTestId } = renderPart(agentCall({ name, output: '{"url":"x"}' }));
-
-      expect(getByTestId('tool-call')).toBeInTheDocument();
-      expect(getByTestId('canvas-page-card')).toHaveAttribute('data-name', name);
-      expect(getByTestId('canvas-page-card')).toHaveAttribute('data-output', '{"url":"x"}');
-      expect(getByTestId('canvas-page-card')).toHaveAttribute('data-failed', 'false');
-    },
-  );
-
-  it('marks a failed call so no page card shows', () => {
-    const { getByTestId } = renderPart(
-      agentCall({
-        name: 'deploy_canvas_mcp_canvas-drop',
-        output: 'Error: tool call failed: CONFLICT',
-      }),
-    );
-
-    expect(getByTestId('canvas-page-card')).toHaveAttribute('data-failed', 'true');
+  render(<Part part={part} isSubmitting={false} showCursor={false} isCreatedByUser={false} />, {
+    wrapper: RecoilRoot,
   });
 
-  it.each(['get_canvas_file_mcp_canvas-drop', 'deploy_canvas_mcp_other'])(
-    'leaves %s to the generic card',
+/**
+ * Fork (snotra): canvas-drop calls draw the upstream tool card only. The page card is retired: the
+ * canvas-drop MCP App shows the page.
+ */
+describe('Part with canvas-drop tool calls', () => {
+  it.each(['deploy_canvas_mcp_canvas-drop', 'get_canvas_mcp_canvas-drop'])(
+    'draws only the tool card for %s',
     (name) => {
-      const { getByTestId, queryByTestId } = renderPart(agentCall({ name, output: '{}' }));
+      const { container, getByTestId } = renderPart(
+        agentCall({
+          name,
+          output: '{"canvasId":"cnv_1","url":"https://essai.yvonnickfrin.page/"}',
+        }),
+      );
 
       expect(getByTestId('tool-call')).toBeInTheDocument();
-      expect(queryByTestId('canvas-page-card')).not.toBeInTheDocument();
+      expect(container.children).toHaveLength(1);
+      expect(container.firstElementChild).toBe(getByTestId('tool-call'));
     },
   );
 });

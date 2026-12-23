@@ -67,9 +67,6 @@ mcpSettings:
   allowedDomains:
     - https://allowed.example.com
     - http://127.0.0.1:8767
-    # Fork (snotra): the canvas-drop fixture, reached by its `localhost` name so the page host
-    # the client checks keeps its default (a single label is not a page base host).
-    - http://localhost:8795
     # __E2E_MCP_APPS_ALLOWED_DOMAIN__
     # __E2E_DYNAMIC_MCP_ALLOWED_DOMAIN__
 
@@ -112,12 +109,6 @@ mcpServers:
     url: http://127.0.0.1:8765/mcp
     title: E2E HTTP
     description: Local HTTP MCP fixture for allowlist-override e2e tests.
-    timeout: 30000
-  canvas-drop:
-    type: streamable-http
-    url: http://localhost:8795/mcp
-    title: canvas-drop
-    description: Fork (snotra) fixture offering get_canvas, for the page card under its calls.
     timeout: 30000
   e2e-oauth:
     type: streamable-http
