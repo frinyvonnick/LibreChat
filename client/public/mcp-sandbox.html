@@ -35,6 +35,10 @@
       // refuses to build a frame unless both markers were replaced by the route.
       /*__CSP_APPLIED__*/
       /*__VIEW_CSP__*/
+      // Fork (snotra): replaced with `window.__MCP_SANDBOX_DEDICATED_ORIGIN = true;` only when the
+      // route serves this proxy on the sandbox host of a single server
+      // (`api/server/utils/mcpAppSandboxOrigins.js`). Only then may the View have an origin.
+      /*__DEDICATED_ORIGIN__*/
 
       const SANDBOX_PREFIX = 'ui/notifications/sandbox-';
       const ATTEST_METHOD = 'ui/notifications/sandbox-frame-attest';
@@ -52,6 +56,7 @@
       const READY_MAX_RETRIES = 20;
       const DEFAULT_SANDBOX = 'allow-scripts allow-forms';
       const ALLOWED_SANDBOX_TOKENS = ['allow-scripts', 'allow-forms', 'allow-pointer-lock'];
+      const DEDICATED_ORIGIN_TOKENS = ['allow-same-origin']; // fork (snotra)
 
       let innerFrame = null;
       let resourceApplied = false;
@@ -412,12 +417,20 @@
         // The inner View remains opaque even though its outer proxy has a dedicated origin. This
         // preserves per-View storage isolation and the heartbeat's navigation freshness guarantee.
         // Grant only from an allowlist so a new spec token cannot arrive as a silent capability.
+        // Fork (snotra): not on the sandbox host of a single server, marked by the route. There the
+        // View gets allow-same-origin and shares this proxy's origin, so neither the opacity nor the
+        // guarantees above hold for it: the server the operator named is trusted with its proxy
+        // (`api/server/utils/mcpAppSandboxOrigins.js`).
         const requested = new Set(
           String(params.sandbox || DEFAULT_SANDBOX)
             .split(/\s+/)
             .filter(Boolean),
         );
-        const granted = ALLOWED_SANDBOX_TOKENS.filter((token) => requested.has(token));
+        const allowed =
+          window.__MCP_SANDBOX_DEDICATED_ORIGIN === true
+            ? ALLOWED_SANDBOX_TOKENS.concat(DEDICATED_ORIGIN_TOKENS)
+            : ALLOWED_SANDBOX_TOKENS; // fork (snotra)
+        const granted = allowed.filter((token) => requested.has(token));
         innerFrame.setAttribute(
           'sandbox',
           granted.length > 0 ? granted.join(' ') : DEFAULT_SANDBOX,

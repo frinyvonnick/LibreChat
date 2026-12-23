@@ -9,6 +9,7 @@ import {
   getInlineResourceHtml,
   clampAppViewHeight,
 } from '~/utils/mcpApps';
+import { useAppSandboxBase } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { useIsMessagesViewReadOnly } from '~/Providers';
 
@@ -92,7 +93,8 @@ export function useMCPAppFrame(
   const [height, setHeight] = useState<number | undefined>(undefined);
   const [width, setWidth] = useState<number | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
-  const sandboxUrl = useMemo(() => getMCPSandboxUrl(configuredSandboxUrl), [configuredSandboxUrl]);
+  const sandboxBase = useAppSandboxBase(resource?.serverName, configuredSandboxUrl); // fork (snotra)
+  const sandboxUrl = useMemo(() => getMCPSandboxUrl(sandboxBase), [sandboxBase]); // fork (snotra)
   const inlineHtml = useMemo(
     () => (resource ? getInlineResourceHtml(resource) : undefined),
     [resource],

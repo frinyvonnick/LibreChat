@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@librechat/client';
 import type { UIResource } from 'librechat-data-provider';
-import { useMCPAppPanel } from './mcpAppPanel';
+import { useAutoOpenInPanel, useMCPAppPanel, useRegisterAppPage } from './mcpAppPanel';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -16,6 +16,8 @@ export function useMCPAppPanelMove({
   appKey,
   leaveThread,
   open,
+  interactive,
+  unavailable,
 }: {
   app: UIResource;
   appKey: string;
@@ -23,6 +25,10 @@ export function useMCPAppPanelMove({
   leaveThread: () => void;
   /** Opens the thread view, as its « Open » button does. */
   open: () => void;
+  /** The view comes from a live thread: the pane keeps its actions, else it stays read-only. */
+  interactive: boolean;
+  /** The view cannot run here (a read-only view without the app's inline page). */
+  unavailable: boolean;
 }): { inPanel: boolean; moveToPanel: (() => void) | null; bringBack: () => void } {
   const panel = useMCPAppPanel();
   const inPanel = panel != null && panel.shownKey === appKey;
@@ -33,8 +39,10 @@ export function useMCPAppPanelMove({
   const moveToPanel = useCallback(() => {
     if (panel == null) return;
     leaveThread();
-    panel.show(appKey, app);
-  }, [panel, leaveThread, appKey, app]);
+    panel.show(appKey, app, interactive);
+  }, [panel, leaveThread, appKey, app, interactive]);
+  useAutoOpenInPanel(app, panel != null && !unavailable ? moveToPanel : null);
+  useRegisterAppPage(appKey, app, interactive);
 
   const bringBack = useCallback(() => {
     setReturnPending(true);

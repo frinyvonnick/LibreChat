@@ -164,6 +164,8 @@ const MCPAppView = React.memo(function MCPAppView({
     appKey,
     leaveThread,
     open,
+    interactive: !readOnly,
+    unavailable,
   });
   if (unavailable) {
     return (

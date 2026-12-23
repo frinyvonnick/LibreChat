@@ -52,6 +52,10 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const {
+  readDeploymentSandboxes,
+  buildDedicatedSandboxesPayload,
+} = require('~/server/utils/mcpAppSandboxOrigins'); // fork (snotra)
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -378,6 +382,7 @@ router.get('/', async function (req, res) {
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       /** Fork (snotra): the `/` menu lists `/goal` when librechat.yaml sets `snotra.goal`. */
       ...(hasGoalConfig(appConfig) ? { goalEnabled: true } : {}),
+      ...buildDedicatedSandboxesPayload(readDeploymentSandboxes(appConfig?.mcpAppSandbox?.url)), // fork (snotra)
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         appConfig?.mcpAppSandbox ?? DEFAULT_MCP_APP_CSP_LIMITS,
