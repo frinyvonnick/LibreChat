@@ -30,6 +30,7 @@ import {
   MESSAGE_UPDATE_INTERVAL,
 } from '../../core';
 import { ptcTraceByToolCallId, EMPTY_PTC_TRACE, PTC_TRACE_MAX_ENTRIES, ptcTraceKey } from './ptc';
+import { restartOnReplayedStart } from '../subagents/replayRestart'; // fork (snotra)
 import { phaseReceipts, visitPhaseStamps } from './receipt';
 import { sandboxStartingByToolCallId } from './sandbox';
 
@@ -102,8 +103,9 @@ export function useStepHandler({
     (invocationKey: string, events: SubagentUpdateEvent[]): void => {
       registerSubagentProgressKey(invocationKey);
       subagentStore.set(subagentParentStreamOpenByToolCallId(invocationKey), true);
+      // fork (snotra): restartOnReplayedStart, see replayRestart.ts
       subagentStore.set(subagentProgressByToolCallId(invocationKey), (prev) =>
-        reduceSubagentProgress(prev, events, 'parent', true),
+        reduceSubagentProgress(restartOnReplayedStart(prev, events), events, 'parent', true),
       );
     },
     [subagentStore],
