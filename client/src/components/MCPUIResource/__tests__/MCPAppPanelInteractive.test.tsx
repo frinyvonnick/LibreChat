@@ -1,12 +1,12 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
-import { createStore, Provider as JotaiProvider } from 'jotai';
 import { act, render, screen } from '@testing-library/react';
+import { createStore, Provider as JotaiProvider } from 'jotai';
 import type { TStartupConfig, UIResource } from 'librechat-data-provider';
 import type { Artifact } from '~/common';
+import { MCP_APP_ARTIFACT_ID, MCP_APP_ARTIFACT_TYPE } from '../mcpAppArtifact';
 import { MCPAppsPolicyProvider } from '~/Providers/MCPAppsPolicyContext';
 import { MCPAppPanelProvider, useMCPAppPanel } from '../mcpAppPanel';
-import { MCP_APP_ARTIFACT_ID, MCP_APP_ARTIFACT_TYPE } from '../mcpAppArtifact';
 import MCPAppPanelFrame from '../MCPAppPanelFrame';
 
 /**

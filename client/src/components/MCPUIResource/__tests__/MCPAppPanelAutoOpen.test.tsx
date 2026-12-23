@@ -5,9 +5,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { RecoilRoot, useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
 import type { TAttachment, TStartupConfig, UIResource } from 'librechat-data-provider';
 import type { MCPAppFrameState } from '~/hooks/MCP';
+import { MCPAppPanelProvider, readPreferredDisplayMode, useMCPAppPanel } from '../mcpAppPanel';
 import { MCPAppsPolicyProvider } from '~/Providers/MCPAppsPolicyContext';
 import { MessageContext } from '~/Providers/MessageContext';
-import { MCPAppPanelProvider, readPreferredDisplayMode, useMCPAppPanel } from '../mcpAppPanel';
 import { MCP_APP_ARTIFACT_TYPE } from '../mcpAppArtifact';
 import { readMCPResource } from '~/utils/mcpApps';
 import { MCPAppViews } from '../MCPAppViews';

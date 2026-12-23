@@ -2,10 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef } fr
 import { atom, useAtom, useStore } from 'jotai';
 import { useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
 import type { UIResource } from 'librechat-data-provider';
+import { hasDedicatedSandbox, useDedicatedSandboxes } from './mcpAppSandboxes';
 import { MCP_APP_ARTIFACT_ID, MCP_APP_ARTIFACT_TYPE } from './mcpAppArtifact';
 import { useMessageContext } from '~/Providers/MessageContext';
 import { readMCPResource } from '~/utils/mcpApps';
-import { hasDedicatedSandbox, useDedicatedSandboxes } from './mcpAppSandboxes';
 import store from '~/store';
 
 /**

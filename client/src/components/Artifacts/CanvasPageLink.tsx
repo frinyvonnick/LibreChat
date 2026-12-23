@@ -1,8 +1,8 @@
 import React, { memo, useCallback } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { a as PlainAnchor } from '~/components/Chat/Messages/Content/MarkdownComponents';
-import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
 import { useMCPAppPanel } from '~/components/MCPUIResource/mcpAppPanel';
+import useCanvasDropPageBaseHost from './useCanvasDropPageBaseHost';
 import { readPageUrl } from './canvasDropTools';
 import { useLocalize } from '~/hooks';
 

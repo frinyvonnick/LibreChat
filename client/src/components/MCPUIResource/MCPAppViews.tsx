@@ -11,10 +11,10 @@ import React, {
 import { Button } from '@librechat/client';
 import type { TAttachment, UIResource } from 'librechat-data-provider';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
+import { useAutoOpenInPanel, useMCPAppPanel, useRegisterAppPage } from './mcpAppPanel'; // fork (snotra)
 import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources, getInlineResourceHtml } from '~/utils/mcpApps';
 import { useIsMessagesViewReadOnly } from '~/Providers/MessagesViewContext';
-import { useAutoOpenInPanel, useMCPAppPanel, useRegisterAppPage } from './mcpAppPanel'; // fork (snotra)
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
 import { useLocalize } from '~/hooks';

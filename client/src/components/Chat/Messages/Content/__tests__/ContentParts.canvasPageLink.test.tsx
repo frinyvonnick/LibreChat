@@ -1,9 +1,9 @@
 import React from 'react';
 import { getDefaultStore } from 'jotai';
 import { RecoilRoot, useRecoilValue } from 'recoil';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ContentTypes } from 'librechat-data-provider';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { isSubmittingFamily, resetSubmitting } from '@librechat/chat/react';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import ContentParts from '../ContentParts';

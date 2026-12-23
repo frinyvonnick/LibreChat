@@ -26,13 +26,13 @@ import {
   withSandboxCsp,
   MAX_APP_VIEW_HEIGHT,
 } from '~/utils/mcpApps';
+import { appViewSandbox, useDedicatedSandboxes } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
 import {
   useOptionalMessagesOperations,
   useIsMessagesViewReadOnly,
   useMCPAppsPolicy,
 } from '~/Providers';
 import { logger } from '~/utils';
-import { appViewSandbox, useDedicatedSandboxes } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
 
 type MessageContentBlock = { type?: string; text?: string };
 

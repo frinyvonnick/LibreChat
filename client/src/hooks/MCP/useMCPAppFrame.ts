@@ -9,9 +9,9 @@ import {
   getInlineResourceHtml,
   clampAppViewHeight,
 } from '~/utils/mcpApps';
+import { useAppSandboxBase } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { useIsMessagesViewReadOnly } from '~/Providers';
-import { useAppSandboxBase } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
 
 /** `timedOut` and `failed` are separate only because the user-facing copy differs: one is the reveal
  * budget expiring, the other is a resource read that came back unusable. */
