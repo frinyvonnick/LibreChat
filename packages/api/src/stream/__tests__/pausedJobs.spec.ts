@@ -10,7 +10,9 @@ describe('the cards this process paused', () => {
     const owned: string[] = [];
     const callbacks = pausedJobs.track({
       onPaused: (streamId) => owned.push(`released ${streamId}`),
-      onResumed: (streamId) => owned.push(`acquired ${streamId}`),
+      onResumed: (streamId) => {
+        owned.push(`acquired ${streamId}`);
+      },
       onExpired: (streamId) => owned.push(`expired ${streamId}`),
     });
 
