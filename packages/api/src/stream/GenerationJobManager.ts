@@ -137,6 +137,7 @@ import { isPrivateScheduleStream } from '~/schedules/private';
 import { sanitizeJobMetadata, isListedChatJob, partialAssistantFields } from './metadata';
 import { listOwnedActiveJobs as readOwnedActiveJobs } from './ownedActiveJobs'; // fork (snotra)
 import { PausedJobs } from './pausedJobs'; // fork (snotra)
+import { appendSubagentReplayEvent, isSubagentReplayEvent } from './subagentReplay'; // fork (snotra)
 import type { ApprovalLifecycleCallbacks } from './ApprovalLifecycle'; // fork (snotra)
 
 /** Un-awaited coalesced publications allowed per stream before the emitter
@@ -8791,7 +8792,7 @@ class GenerationJobManagerClass {
     if (event.event === UsageEvents.ON_TOKEN_USAGE) {
       return this.trackTokenUsage(streamId, event, expectedCreatedAt);
     }
-    if (isToolTimingReplayEvent(event)) {
+    if (isToolTimingReplayEvent(event) || isSubagentReplayEvent(event) /* fork (snotra) */) {
       return this.trackReplayEvent(streamId, event, expectedCreatedAt);
     }
     if (
@@ -9106,7 +9107,11 @@ class GenerationJobManagerClass {
     event: t.ServerSentEvent,
     expectedCreatedAt: number,
   ): Promise<void> {
-    if (!isOAuthReplayEvent(event) && !isToolTimingReplayEvent(event)) {
+    if (
+      !isOAuthReplayEvent(event) &&
+      !isToolTimingReplayEvent(event) &&
+      !isSubagentReplayEvent(event) // fork (snotra)
+    ) {
       return;
     }
 
@@ -9206,6 +9211,16 @@ class GenerationJobManagerClass {
       } catch {
         replayEvents = [];
       }
+    }
+
+    if (isSubagentReplayEvent(event)) {
+      // fork (snotra): merged and capped, see subagentReplay.ts
+      const kept = appendSubagentReplayEvent(replayEvents, event);
+      if (kept !== replayEvents) {
+        const update = { replayEvents: JSON.stringify(kept) };
+        await this.jobStore.updateJob(streamId, update, expectedCreatedAt);
+      }
+      return;
     }
 
     const stepId = getReplayStepId(event);
