@@ -2562,6 +2562,16 @@ async function handleWorkspaceFileRead(
   }
 }
 
+/**
+ * Snotra: search and listing take the `workspace/…` path that file tools require and that their
+ * own results show, for `path` and for the listing's `after_path`. A leading `workspace/` is
+ * removed, and `workspace` alone means the root.
+ */
+function workspaceRelativePath(path: unknown): string {
+  if (typeof path !== 'string' || path === 'workspace') return '';
+  return path.startsWith('workspace/') ? path.slice('workspace/'.length) : path;
+}
+
 async function handleWorkspaceSearchCall(
   tc: ToolCallRequest,
   mergedConfigurable: Record<string, unknown> | undefined,
@@ -2595,6 +2605,7 @@ async function handleWorkspaceSearchCall(
   ) {
     return errorResult(tc, 'query, path, or max_results is invalid for workspace search.');
   }
+  const searchPath = workspaceRelativePath(args.path);
 
   try {
     const result = await options.searchWorkspace({
@@ -2604,7 +2615,7 @@ async function handleWorkspaceSearchCall(
         ? { workspace_instance_id: codeExecutionContext.codeWorkspace.workspaceInstanceId }
         : {}),
       ...(codeExecutionContext.codeWorkspace?.linkedWorktrees ? { linked_worktrees: true } : {}),
-      ...(typeof args.path === 'string' && args.path.length > 0 ? { path: args.path } : {}),
+      ...(searchPath.length > 0 ? { path: searchPath } : {}),
       max_results: Number(maxResults),
       codeApiBaseUrl: codeExecutionContext.baseUrl,
       ...attachedWorkspaceRequestLimits(codeExecutionContext),
@@ -2642,11 +2653,7 @@ async function handleWorkspaceSearchCall(
     };
   } catch (error) {
     if (error instanceof WorkspaceToolHttpError) {
-      throw explainWorkspacePathRejection(
-        error,
-        'search',
-        `workspace/${typeof args.path === 'string' ? args.path : ''}`,
-      );
+      throw explainWorkspacePathRejection(error, 'search', `workspace/${searchPath}`);
     }
     if (signal?.aborted === true && isAbortError(error)) throw error;
     logger.warn(
@@ -2691,6 +2698,8 @@ async function handleWorkspaceListCall(
       'path, after_path, or max_results is invalid for workspace file listing.',
     );
   }
+  const listPath = workspaceRelativePath(args.path);
+  const afterPath = workspaceRelativePath(args.after_path);
 
   try {
     const result = await options.listWorkspaceFiles({
@@ -2699,10 +2708,8 @@ async function handleWorkspaceListCall(
         ? { workspace_instance_id: codeExecutionContext.codeWorkspace.workspaceInstanceId }
         : {}),
       ...(codeExecutionContext.codeWorkspace?.linkedWorktrees ? { linked_worktrees: true } : {}),
-      ...(typeof args.path === 'string' && args.path.length > 0 ? { path: args.path } : {}),
-      ...(typeof args.after_path === 'string' && args.after_path.length > 0
-        ? { after_path: args.after_path }
-        : {}),
+      ...(listPath.length > 0 ? { path: listPath } : {}),
+      ...(afterPath.length > 0 ? { after_path: afterPath } : {}),
       max_results: Number(maxResults),
       codeApiBaseUrl: codeExecutionContext.baseUrl,
       ...attachedWorkspaceRequestLimits(codeExecutionContext),
@@ -2758,11 +2765,7 @@ async function handleWorkspaceListCall(
     };
   } catch (error) {
     if (error instanceof WorkspaceToolHttpError) {
-      throw explainWorkspacePathRejection(
-        error,
-        'list',
-        `workspace/${typeof args.path === 'string' ? args.path : ''}`,
-      );
+      throw explainWorkspacePathRejection(error, 'list', `workspace/${listPath}`);
     }
     if (signal?.aborted === true && isAbortError(error)) throw error;
     logger.warn(
