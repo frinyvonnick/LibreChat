@@ -1507,7 +1507,7 @@ Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.
 - Quand une valeur est fausse (`maxAgeMs` sous 60 000, `maxConsecutive` hors 1 à 10)
 - Alors la configuration est refusée au lieu de reprendre une valeur par défaut ; un bloc vide prend `enabled: true`, 30 minutes et 1
 
-Test : [`packages/data-provider/src/shutdownResume.spec.ts`](packages/data-provider/src/shutdownResume.spec.ts) (« refuses an invalid value instead of falling back to a default » ; « fills its defaults when the block is set » ; « stays absent when the yaml has no block »)
+Test : [`packages/data-provider/src/snotra/shutdownResume.spec.ts`](packages/data-provider/src/snotra/shutdownResume.spec.ts) (« refuses an invalid value instead of falling back to a default » ; « fills its defaults when the block is set » ; « stays absent when the yaml has no block »)
 
 ### Fonctionnalité : le fork range ses réglages et ses chaînes dans ses propres fichiers
 
