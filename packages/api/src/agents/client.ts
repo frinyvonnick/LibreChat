@@ -18,9 +18,9 @@ import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { Agent, TMessage } from 'librechat-data-provider';
 import type { ServerRequest } from '~/types';
 import { getSafeErrorMetadata, mergeQuotedText, formatQuotesAsMarkdown } from '~/utils';
+import { withoutMCPSignInPrompt } from '~/mcp/signInPromptStrip'; // fork (snotra)
 import { ATTACHMENT_ONLY_TEXT } from '~/files/context';
 import Tokenizer from '~/utils/tokenizer';
-import { withoutMCPSignInPrompt } from '~/mcp/signInPromptRecord'; // fork (snotra)
 
 export const omitTitleOptions: Set<string> = new Set([
   'stream',

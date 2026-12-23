@@ -17,6 +17,7 @@ import {
   toolPanelSpacingClassName,
 } from '../../react/parts/disclosure';
 import { isError, firstErrorLine, hasRenderableOutput } from '../../core/parts/output';
+import { useSavedSignInPromptOpen } from './signInPrompt'; // fork (snotra)
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { resolveToolCallPhase } from '../../core/parts/toolCallPhase';
 import { isToolCallPreparing } from '../../core/parts/preparation';
@@ -31,7 +32,6 @@ import { useToolPreparation } from './preparation';
 import { useFailedReveal } from './reveal';
 import { TOOL_ROW_CLASSES } from './rows';
 import { ToolAuthWarning } from './auth';
-import { useSavedSignInPromptOpen } from './signInPrompt'; // fork (snotra)
 
 const INFO_PANEL_CLASS = `${toolPanelSpacingClassName} border-border-light bg-surface-secondary overflow-hidden rounded-lg border`;
 

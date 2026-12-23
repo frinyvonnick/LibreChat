@@ -43,13 +43,13 @@ import {
 } from '~/components/Chat/Messages/Content/Parts/slots';
 import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
+import { useMCPServerConnected } from '~/hooks/MCP/useMCPServerConnected'; // fork (snotra)
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
-import { useMCPServerConnected } from '~/hooks/MCP/useMCPServerConnected'; // fork (snotra)
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
 import { fontSizeAtom } from '~/store/fontSize';

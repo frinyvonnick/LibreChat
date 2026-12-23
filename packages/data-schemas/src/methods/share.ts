@@ -14,12 +14,12 @@ import {
   sanitizeUIResourceContent,
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
+import { dropSharedSignInPrompts } from './shareSignInPrompt'; // fork (snotra)
 import { activeExpirationFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
 import logger from '~/config/winston';
-import { dropSharedSignInPrompts } from './shareSignInPrompt'; // fork (snotra)
 
 class ShareServiceError extends Error {
   code: string;

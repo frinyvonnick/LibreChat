@@ -1,6 +1,7 @@
-import { ContentTypes } from 'librechat-data-provider';
 import { GraphEvents } from '@librechat/agents';
+import { ContentTypes } from 'librechat-data-provider';
 import type { OAuthEventTransport } from './oauth/events';
+import type { SavedPart } from './signInPromptStrip';
 import type * as t from '~/types';
 
 /**
@@ -67,8 +68,6 @@ export function recordMCPSignInPrompts(
   };
 }
 
-type SavedPart = { type?: string; tool_call?: { id?: string; auth?: string; expires_at?: number } };
-
 /** Puts each prompt `owner` published, and did not retire, on its call in `contentParts`. */
 export function stampMCPSignInPrompts(
   owner: object | null | undefined,
@@ -83,17 +82,4 @@ export function stampMCPSignInPrompts(
     part.tool_call.auth = prompt.auth;
     if (prompt.expiresAt != null) part.tool_call.expires_at = prompt.expiresAt;
   }
-}
-
-/**
- * The part as the model may read it: without the prompt's address (its `state` included) and
- * expiry, which the saved call keeps for the button only. The same part when it carries none.
- */
-export function withoutMCPSignInPrompt<T>(part: T): T {
-  const toolCall = (part as SavedPart | null)?.tool_call;
-  if (toolCall == null || (!('auth' in toolCall) && !('expires_at' in toolCall))) {
-    return part;
-  }
-  const { auth: _auth, expires_at: _expiresAt, ...kept } = toolCall;
-  return { ...part, tool_call: kept };
 }
