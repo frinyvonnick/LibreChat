@@ -1045,6 +1045,7 @@ export function toClientPendingAction(
     codeExecutionBinding: _codeExecutionBinding,
     toolApprovalBindings: _toolApprovalBindings,
     toolApprovalAliases: _toolApprovalAliases,
+    initialSummary: _initialSummary, // fork (snotra)
     ...clientSafe
   } = pendingAction;
   const agent = resumeContext?.agent_id;

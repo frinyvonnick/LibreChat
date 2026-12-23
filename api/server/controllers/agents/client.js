@@ -4079,6 +4079,7 @@ class AgentClient extends BaseClient {
       },
     );
     pendingAction.toolApprovalBindings = toolApprovalBindings;
+    pendingAction.initialSummary = this.runInitialSummary; // fork (snotra): see pausedSummary.js
 
     // Job-replacement guard: streamId == conversationId is reused per conversation, so a
     // newer request can replace this run's job. If this (older) run hits an interrupt
@@ -4469,6 +4470,7 @@ class AgentClient extends BaseClient {
         (this.eventActorContinuation === 'warm' ? this.compactionSemanticIndexSnapshot : undefined);
       const continuationSummary =
         this.eventActorContinuation === 'warm' ? this.eventActorSummary : initialSummary;
+      this.runInitialSummary = continuationSummary; // fork (snotra): see pausedSummary.js
       const continuationCompactionSemanticIndex = this.compactionSemanticIndexSnapshot?.entries;
       if (boundaryTokenAdjustment) {
         logger.debug(
@@ -5107,6 +5109,7 @@ class AgentClient extends BaseClient {
    * @param {string[]} [params.invokedSkills] - skills the branch had invoked before the paused turn
    * @param {import('@librechat/api').ActivityPhaseSnapshot} [params.activityPhaseSnapshot]
    * @param {import('@librechat/data-schemas').ICompactionSemanticIndexProjection} [params.compactionSemanticIndex]
+   * @param {{ text: string, tokenCount: number }} [params.initialSummary] Fork (snotra): the paused turn's conversation summary
    * @param {Array} [params.storedMessages] - persisted user messages restored for the resume
    * @param {AbortController} [params.abortController]
    * @param {Pick<import('@langchain/langgraph').Command, 'update' | 'goto'>} [params.commandOptions]
@@ -5127,7 +5130,9 @@ class AgentClient extends BaseClient {
     activityPhaseSnapshot,
     compactionSemanticIndex,
     followsCodeApprovalMode = false,
+    initialSummary, // fork (snotra): see pausedSummary.js
   }) {
+    this.runInitialSummary = initialSummary; // fork (snotra)
     restoreAuthoredSkills(
       this.options.eventHandlers?.[GraphEvents.ON_TOOL_EXECUTE],
       authoredSkills,
@@ -5606,6 +5611,7 @@ class AgentClient extends BaseClient {
         ...(this.compactionSemanticIndexSnapshot == null
           ? {}
           : { compactionSemanticIndex: this.compactionSemanticIndexSnapshot.entries }),
+        initialSummary: this.runInitialSummary, // fork (snotra): see pausedSummary.js
         // Replay deferred tools discovered before the pause. With `messages: []` the
         // discovery scan finds nothing, so these names restore the schemas to the
         // rebuilt model binding. Undefined/empty for non-deferred turns is a no-op.

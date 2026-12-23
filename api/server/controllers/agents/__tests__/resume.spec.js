@@ -4208,6 +4208,37 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       );
     });
 
+    it('gives the resumed run the conversation summary its paused turn ran with', async () => {
+      // Fork (snotra): the SDK keeps the summary out of the checkpoint.
+      const initialSummary = { text: 'Summary of the conversation so far.', tokenCount: 9 };
+      mockGenerationJobManager.getJob.mockResolvedValue(
+        makeToolApprovalJob({ metadata: { pendingAction: { initialSummary } } }),
+      );
+      await post(approveBody());
+      await settled;
+      await flush();
+
+      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+      expect(client.resumeCompletion).toHaveBeenCalledWith(
+        expect.objectContaining({ initialSummary }),
+      );
+    });
+
+    it('resumes without a summary when the stored one is malformed', async () => {
+      mockGenerationJobManager.getJob.mockResolvedValue(
+        makeToolApprovalJob({
+          metadata: { pendingAction: { initialSummary: { text: 7, tokenCount: 'many' } } },
+        }),
+      );
+      await post(approveBody());
+      await settled;
+      await flush();
+
+      const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);
+      expect(client.resumeCompletion).toHaveBeenCalledTimes(1);
+      expect(client.resumeCompletion.mock.calls[0][0].initialSummary).toBeUndefined();
+    });
+
     it('carries only server-owned approval bindings through the claimed resume', async () => {
       const bindings = {
         tc1: {

@@ -667,6 +667,8 @@ export namespace Agents {
      */
     codeExecutionBinding?: CodeExecutionApprovalBinding;
     toolApprovalBindings?: Record<string, ToolApprovalGrantBinding>;
+    /** Fork (snotra): server-only conversation summary the paused run ran with. */
+    initialSummary?: { text: string; tokenCount: number };
     /**
      * Server-only MCP key-spelling pairs the paused run knew for the tools it offered
      * "Always allow", including pairs lazily resolved subagents reported. Resume rechecks
