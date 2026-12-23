@@ -9995,6 +9995,24 @@ describe('AgentClient - titleConvo', () => {
       expect(messages[0].content[1].image_url.url).toBe('data:image/png;base64,ABC123');
     });
 
+    it('cuts the memory window by whole messages, keeping who said what (fork snotra)', async () => {
+      const { HumanMessage, AIMessage } = require('@librechat/agents/langchain/messages');
+      mockReq.config.memory = { messageWindowSize: 3, maxInputTokens: 40 };
+      const messages = [
+        new HumanMessage(`Please note ${'blah '.repeat(30)}`),
+        new AIMessage('My daughter is called Claire.'),
+        new HumanMessage('I live in Nantes.'),
+      ];
+
+      await client.runMemory(messages);
+
+      const [[[processedMessage]]] = mockProcessMemory.mock.calls;
+      expect(processedMessage.content).toBe(
+        '# Current Chat:\n\n[Earlier chat content omitted due to memory input limit]\n\n' +
+          'AI: My daughter is called Claire.\nHuman: I live in Nantes.',
+      );
+    });
+
     it('should handle message window size correctly', async () => {
       const { HumanMessage, AIMessage } = require('@librechat/agents/langchain/messages');
       const messages = [

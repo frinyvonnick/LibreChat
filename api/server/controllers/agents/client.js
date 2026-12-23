@@ -2,7 +2,7 @@ const { GraphEvents } = require('@librechat/agents');
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 require('events').EventEmitter.defaultMaxListeners = 100;
 const { logger, MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH } = require('@librechat/data-schemas');
-const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/messages');
+const { HumanMessage } = require('@librechat/agents/langchain/messages');
 const {
   createRun,
   isEnabled,
@@ -18,6 +18,7 @@ const {
   resolveConfigHeaders,
   resolveRequestTenantId,
   countTokens,
+  buildMemoryInput, // fork (snotra)
   getBalanceConfig,
   prepareTitleClientOptions,
   getProviderConfig,
@@ -176,7 +177,6 @@ const {
   collectFileIds,
   dedupeDocumentNames,
   limitRequestPages,
-  processTextWithTokenLimit,
   logAgentMemorySnapshot,
   createAgentMemoryCallback,
   assertAgentAttachmentLimits,
@@ -3379,7 +3379,6 @@ class AgentClient extends BaseClient {
       const chatMessages = messages.filter((m) => !isSkillPrimeMessage(m));
       const messagesToProcess = selectMemoryWindow(chatMessages, messageWindowSize);
       const filteredMessages = messagesToProcess.map((msg) => this.filterImageUrls(msg));
-      const bufferString = getBufferString(filteredMessages);
       const configuredMaxInputTokens = Number.isFinite(memoryConfig?.maxInputTokens)
         ? Math.floor(memoryConfig.maxInputTokens)
         : undefined;
@@ -3388,33 +3387,26 @@ class AgentClient extends BaseClient {
           ? configuredMaxInputTokens
           : DEFAULT_MEMORY_MAX_INPUT_TOKENS;
       const maxInputChars = maxInputTokens * MEMORY_INPUT_CHARS_PER_TOKEN;
-      const isCharTruncated = bufferString.length > maxInputChars;
-      const memoryInput = `# Current Chat:\n\n${
-        isCharTruncated
-          ? `[Earlier chat content omitted due to memory input limit]\n\n${bufferString.slice(
-              -maxInputChars,
-            )}`
-          : bufferString
-      }`;
+      // fork (snotra): cut by whole messages, see packages/api/src/snotra/memoryInput.ts
       const {
         text: limitedMemoryInput,
         tokenCount,
-        wasTruncated,
-      } = await processTextWithTokenLimit({
-        text: memoryInput,
-        tokenLimit: maxInputTokens,
-        tokenCountFn: (text) => countTokens(text),
-        preserve: 'end',
+        truncated,
+        originalLength,
+      } = await buildMemoryInput({
+        messages: filteredMessages,
+        maxInputTokens,
+        maxInputChars,
+        countTokens: (text) => countTokens(text),
       });
-      if (isCharTruncated || wasTruncated) {
+      if (truncated) {
         logger.warn('[MemoryAgent] Memory input truncated before processing', {
           tokenCount,
           messageId: this.responseMessageId,
           conversationId: this.conversationId,
           maxInputTokens,
-          wasTruncated,
           maxInputChars,
-          originalLength: bufferString.length,
+          originalLength,
         });
       }
       const bufferMessage = new HumanMessage(limitedMemoryInput);
