@@ -229,6 +229,21 @@ describe('the updates of a subagent, kept for the stream resume', () => {
     expect(phases(replayEvents)).toEqual(['start', 'stop']);
   });
 
+  it('keeps the reserve for stop and error, not for tool outputs', () => {
+    const start = update('start', {});
+    const done = toolDone('tool-1', 1, 'call-1');
+    const stop = update('stop', {});
+    const doneChars = JSON.stringify(done).length + 1;
+    /** A tool output allowed into the reserve would leave no room for the stop. */
+    const limits = caps({
+      maxReplayJsonCharsPerJob: JSON.stringify([start]).length + doneChars,
+      closingReserveJsonChars: doneChars,
+    });
+    const replayEvents = appendAll([start, done, stop], limits);
+
+    expect(phases(replayEvents)).toEqual(['start', 'stop']);
+  });
+
   it('merges each subagent into its own block when two write in turn', () => {
     const a = (text: string) => thought('think-a', text);
     const b = (text: string) =>

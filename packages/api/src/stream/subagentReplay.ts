@@ -26,9 +26,12 @@ export const SUBAGENT_REPLAY_CAPS = {
   maxMergedTextChars: 20_000,
   /** Characters of text kept per job, all subagents together; past it fragments are dropped. */
   maxTextCharsPerJob: 200_000,
-  /** JSON characters of the whole replay list, tool outputs included; past it nothing is kept. */
+  /**
+   * JSON characters of the whole replay list, tool outputs and the other replayed events of the
+   * job included; past it nothing is kept.
+   */
   maxReplayJsonCharsPerJob: 1_000_000,
-  /** Part of that budget only closing events may use, so a panel never stays « running ». */
+  /** Part of that budget only `stop` and `error` may use, so a panel never stays « running ». */
   closingReserveJsonChars: 50_000,
 };
 
@@ -43,6 +46,8 @@ interface SubagentEnvelope {
 
 const MERGEABLE_PHASES = new Set(['message_delta', 'reasoning_delta']);
 const CLOSING_PHASES = new Set(['run_step_completed', 'run_step_closed', 'stop', 'error']);
+/** Only these may use the reserve: tool outputs ride on `run_step_completed` and can be large. */
+const RUN_CLOSING_PHASES = new Set(['stop', 'error']);
 const SKIPPED_PHASES = new Set(['run_step_delta']);
 const TEXT_FIELD_BY_PART_TYPE: Record<string, string> = { text: 'text', think: 'think' };
 
@@ -179,5 +184,6 @@ export function appendSubagentReplayEvent(
   if (!closing && (ownCount >= caps.maxEventsPerSubagent || jobCount >= caps.maxEventsPerJob)) {
     return replayEvents;
   }
-  return withinBudget(replayEvents, [...replayEvents, event], caps, closing);
+  const runClosing = RUN_CLOSING_PHASES.has(envelope.phase as string);
+  return withinBudget(replayEvents, [...replayEvents, event], caps, runClosing);
 }
