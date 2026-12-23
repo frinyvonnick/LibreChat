@@ -147,6 +147,7 @@ qui ne touchent que `UPSTREAM.md` n'y figurent pas. Les fusions se lisent par
 - `43bc26f56` style(snotra): sort the imports the sign-in backport added
 - `8f56542c4` fix(snotra): mark an on_use server only when its sign-in is pending
 - `047b1ed32` fix(snotra): show the sign-in prompt and hand the turn back at once
+- `b53cfec8f` fix(snotra): keep the sign-in button on its call after the turn
 
 ## 3. QA
 
@@ -1354,7 +1355,9 @@ arrivent donc avec le message suivant, et l'outil de connexion n'attend pas la p
 dans le tour (`047b1ed32`). Le chemin d'origine, qui attend la connexion puis rend une phrase
 de réussite, de refus ou d'expiration, reste dans le code sans être appelé ; ses tests
 d'origine restent dans [`packages/api/src/mcp/__tests__/signin.integration.test.ts`](packages/api/src/mcp/__tests__/signin.integration.test.ts). Réglage :
-`oauthPrompt: on_use` sur le serveur dans `librechat.yaml`, sans `oauthToolCatalog`.
+`oauthPrompt: on_use` sur le serveur dans `librechat.yaml`. Celui de Snotra
+(`librechat/librechat.yaml` du dépôt Snotra) porte aussi un `oauthToolCatalog` sous canvas-drop,
+comme la config e2e.
 
 #### Scénario : une personne jamais connectée pose une question sans rapport
 
@@ -1368,9 +1371,33 @@ Commit : `f364bd712`, `be682a914`, `43bc26f56` — Test : [`api/server/services/
 
 - Étant donné la même personne, toujours pas connectée
 - Quand elle demande « Publie une page canvas-drop qui dit bonjour »
-- Alors l'agent appelle l'outil de connexion, le bouton « S'identifier à yvonnickfrin.page » s'affiche sous cet appel, l'outil rend la main tout de suite et le tour se termine : l'agent dit de se connecter puis de renvoyer la demande, les outils de canvas-drop viennent avec le message suivant. Un second appel de l'outil dans le même tour répond pareil sans seconde invitation, et le bouton reste affiché après le tour
+- Alors l'agent appelle l'outil de connexion, le bouton « S'identifier à yvonnickfrin.page » s'affiche sous cet appel, l'outil rend la main tout de suite et le tour se termine : l'agent dit de se connecter puis de renvoyer la demande, les outils de canvas-drop viennent avec le message suivant. Un second appel de l'outil dans le même tour répond pareil sans seconde invitation
 
 Commit : `f364bd712`, `8495895d3`, `047b1ed32` — Test : [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« shows the sign-in prompt and hands the turn back without waiting » ; « lets an on_use turn start at once, then shows the sign-in with the call ») ; [`packages/api/src/mcp/signin.spec.ts`](packages/api/src/mcp/signin.spec.ts) (« tells the model the user is asked, and not to ask again in the turn ») ; [`e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts`](e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts) (« the sign-in prompt does not hold the turn », non joué ici). Relevé en prod le 22/12 sur `58af12a63` : deux appels de l'outil, et le tour restait « Running 2 actions » plus de 3 min.
+
+#### Scénario : le bouton reste sous l'appel après le tour, et après un rechargement
+
+- Étant donné la même personne, à qui l'outil de connexion vient de montrer le bouton « S'identifier à … »
+- Quand le tour se termine, puis quand elle recharge la page
+- Alors le bouton reste affiché sous l'appel de l'outil de connexion, tant que la page du fournisseur reste valable (10 min par défaut, `MCP_OAUTH_HANDLING_TIMEOUT`) ; il disparaît à l'échéance, sans attendre un autre rendu. Le message enregistré porte l'adresse et son expiration sur cet appel ; une invitation retirée pendant le tour n'y est pas posée
+
+Commit : `b53cfec8f` — Test : [`packages/api/src/mcp/signInPromptRecord.spec.ts`](packages/api/src/mcp/signInPromptRecord.spec.ts) (« keeps the sign-in button on its call in the saved message, after the turn » ; « records nothing when the prompt could not be published » ; « drops a prompt the turn retired, and keeps one request away from another ») ; [`api/server/services/__tests__/ToolService.spec.js`](api/server/services/__tests__/ToolService.spec.js) (« keeps the prompt for the saved call, so the button outlives the turn ») ; [`api/server/controllers/agents/__tests__/client.signInPrompt.spec.js`](api/server/controllers/agents/__tests__/client.signInPrompt.spec.js) (« at the end of a turn » ; « at the end of a turn resumed after an approval ») ; [`packages/chat/src/components/parts/__tests__/ToolCall.signInPrompt.spec.tsx`](packages/chat/src/components/parts/__tests__/ToolCall.signInPrompt.spec.tsx) (« keeps the sign-in button under the finished call while the prompt is open » ; « drops the button once the prompt has expired » ; « drops the button at the expiry, without another render ») ; [`client/src/components/Chat/Messages/Content/__tests__/Part.signInPrompt.test.tsx`](client/src/components/Chat/Messages/Content/__tests__/Part.signInPrompt.test.tsx) (« passes the sign-in address and its expiry to the tool card ») ; [`e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts`](e2e/specs/mock/scenarios/mcp-sign-in-tool.spec.ts) (« the sign-in prompt does not hold the turn », qui recharge la page ; joué le 23/12 contre la pile du profil e2e mock). Relevé en navigateur le 23/12 sur le profil e2e mock : bouton présent pendant le tour, après la fin du tour et après rechargement. Avant ce commit (QA du 23/12 sur `6d99965c1`), il disparaissait à la fin du tour.
+
+#### Scénario : le bouton s'efface dès que la personne est connectée
+
+- Étant donné le bouton « S'identifier à … » resté sous l'appel après le tour
+- Quand la personne se connecte au serveur, et que l'état de connexion des serveurs MCP, déjà lu par le client, le dit connecté
+- Alors le bouton disparaît, sans attendre l'expiration. Le client ne lit cet état que tant qu'un bouton enregistré est ouvert, et jamais pour un lecteur non connecté d'un lien de partage. L'état se relit quand la fenêtre reprend le focus (requête `mcpConnectionStatus`, 10 s de fraîcheur) : une connexion faite dans un autre onglet se voit au retour sur la conversation
+
+Commit : `b53cfec8f` — Test : [`packages/chat/src/components/parts/__tests__/ToolCall.signInPrompt.spec.tsx`](packages/chat/src/components/parts/__tests__/ToolCall.signInPrompt.spec.tsx) (« drops the button once the server reports the user connected » ; « keeps the button while the server is not connected yet ») ; [`client/src/hooks/MCP/__tests__/useMCPServerConnected.spec.tsx`](client/src/hooks/MCP/__tests__/useMCPServerConnected.spec.tsx) (« reports a server the status lists as connected » ; « matches the server by the name tool keys use » ; « does not report a server still waiting for its sign-in » ; « asks nothing while no prompt is open, or for a signed-out viewer of a shared link » ; « is what the app hands the tool card to ask about a server »). Pas relevé en navigateur : le faux fournisseur du profil e2e mock ne mène pas la connexion à son terme dans ce banc.
+
+#### Scénario : l'adresse de connexion ne quitte pas le compte de la personne
+
+- Étant donné un message enregistré qui porte l'adresse de connexion et son `state` sur l'appel de l'outil de connexion
+- Quand la personne partage la conversation par un lien, ou quand un agent passe la main à un autre et que l'historique part au modèle
+- Alors ni le lien de partage ni le texte de transfert lu par le modèle ne portent l'adresse ni son expiration ; le message enregistré les garde pour le bouton
+
+Commit : `b53cfec8f` — Test : [`packages/data-schemas/src/methods/shareSignInPrompt.spec.ts`](packages/data-schemas/src/methods/shareSignInPrompt.spec.ts) (« drops the sign-in address and its expiry from the shared call » ; « leaves content without a sign-in prompt as it was ») ; [`packages/api/src/mcp/signInPromptRecord.spec.ts`](packages/api/src/mcp/signInPromptRecord.spec.ts) (« leaves the address out of the transfer text the next agent reads »). Relevé en navigateur le 23/12 sur le profil e2e mock : le lien de partage montre l'appel sans bouton, et sa réponse ne porte ni l'adresse, ni son `state`, ni l'expiration. Limite connue : dans l'historique ordinaire, `formatAgentMessages` (`@librechat/agents`) garde les champs de l'appel sur le `tool_calls` du message de l'IA ; les convertisseurs des fournisseurs n'en envoient que l'identifiant, le nom et les arguments (non vérifié fournisseur par fournisseur).
 
 #### Scénario : personne ne suit le tour
 
