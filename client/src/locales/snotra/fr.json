@@ -1,4 +1,5 @@
 {
+  "com_ui_canvas_page_open_tab": "Ouvrir dans un onglet",
   "com_ui_goal_active": "Objectif actif",
   "com_ui_goal_cleared": "Objectif retiré : {{0}}",
   "com_ui_goal_command_description": "Relancer l’agent jusqu’à ce qu’une condition soit remplie",

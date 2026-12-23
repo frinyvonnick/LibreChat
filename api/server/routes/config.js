@@ -52,6 +52,7 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const { buildCanvasDropPayload } = require('~/server/utils/canvasDropPageHost'); // fork (snotra)
 const {
   readDeploymentSandboxes,
   buildDedicatedSandboxesPayload,
@@ -382,6 +383,7 @@ router.get('/', async function (req, res) {
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       /** Fork (snotra): the `/` menu lists `/goal` when librechat.yaml sets `snotra.goal`. */
       ...(hasGoalConfig(appConfig) ? { goalEnabled: true } : {}),
+      ...buildCanvasDropPayload(appConfig), // fork (snotra)
       ...buildDedicatedSandboxesPayload(readDeploymentSandboxes(appConfig?.mcpAppSandbox?.url)), // fork (snotra)
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,

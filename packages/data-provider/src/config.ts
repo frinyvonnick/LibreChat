@@ -5219,6 +5219,8 @@ export type TMCPAppsPolicy = {
   operationLimits?: TMCPAppOperationLimits;
   /** Deployment-owned dedicated Sandbox Proxy URL published to authenticated clients. */
   sandboxUrl?: string;
+  /** Fork (snotra): host of the canvas-drop MCP server, under which its pages live. */
+  canvasDropPageBaseHost?: string;
   /** Fork (snotra): the sandbox url of each MCP server that has a sandbox host of its own. */
   dedicatedSandboxes?: Record<string, string>;
 };

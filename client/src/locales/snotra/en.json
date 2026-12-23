@@ -1,4 +1,5 @@
 {
+  "com_ui_canvas_page_open_tab": "Open in a tab",
   "com_ui_goal_active": "Goal active",
   "com_ui_goal_cleared": "Goal cleared: {{0}}",
   "com_ui_goal_command_description": "Keep the agent working until a condition is met",

@@ -9,6 +9,7 @@ import {
   MCPUIResource,
   MCPUIResourceCarousel,
 } from '~/components/MCPUIResource';
+import { CanvasPageAnchor } from '~/components/Artifacts/CanvasPageLink'; // fork (snotra)
 import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/Citation';
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { setAppMarkdownExtensions } from './Parts/slots';
@@ -44,6 +45,7 @@ export function getMarkdownExtensions(): MarkdownExtensions {
       'composite-citation': CompositeCitation,
       'mcp-ui-resource': MCPUIResource,
       'mcp-ui-carousel': MCPUIResourceCarousel,
+      a: CanvasPageAnchor, // fork (snotra): a link to a canvas-drop page reopens its MCP App
     },
   };
   return extensions;
