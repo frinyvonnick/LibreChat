@@ -2,6 +2,7 @@
  * Fork (snotra): the adapter of a `shutdown-resume` delivery looks at the conversation when
  * the delivery runs, and opens the resume turn, drops it, or waits.
  */
+import { logger } from '@librechat/data-schemas';
 import { ToolMessage } from '@langchain/core/messages';
 import { formatAgentMessages } from '@librechat/agents';
 import { SHUTDOWN_INTERRUPTED_TOOL_OUTPUT, SHUTDOWN_RESUME_INPUT } from 'librechat-data-provider';
@@ -13,7 +14,6 @@ import { AgentTriggerExecutionError } from '../triggers/host';
 import { createShutdownResumeAdapter } from './adapter';
 import { SHUTDOWN_RESUME_SOURCE } from './deposit';
 import { logShutdownResume } from './log';
-import { logger } from '@librechat/data-schemas';
 
 jest.mock('@librechat/data-schemas', () => {
   const actual = jest.requireActual('@librechat/data-schemas');

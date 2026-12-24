@@ -15,12 +15,12 @@ import {
   SHUTDOWN_RESUME_DEPOSIT_RESERVE_MS,
   SHUTDOWN_RESUME_SOURCE,
 } from './deposit';
-import { logShutdownResume } from './log';
 import {
   __resetShutdownStateForTests,
   registerShutdownTask,
   setupGracefulShutdown,
 } from '../../app/shutdown';
+import { logShutdownResume } from './log';
 
 jest.mock('@librechat/data-schemas', () => {
   const actual = jest.requireActual('@librechat/data-schemas');

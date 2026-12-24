@@ -25,8 +25,8 @@ import {
 import { createConversationGoalService, GOAL_CONTINUE_SOURCE } from '../goal/service';
 import { createAgentContinuationResolver } from '../triggers/continuation';
 import { buildToolApprovalPayload } from '../hitl/__fixtures__/approval';
-import { createAgentTriggerExecutionHost } from '../triggers/host';
 import { createChatFinalization } from '../../stream/chatFinalization';
+import { createAgentTriggerExecutionHost } from '../triggers/host';
 import { createAgentTriggerService } from '../triggers/service';
 import { createShutdownResumeAdapter } from './adapter';
 import { buildPendingAction } from '../hitl/policy';

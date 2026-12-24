@@ -9,10 +9,10 @@ import {
 } from './terminal';
 import { GENERATION_PROTOCOL_VERSION, supportsGenerationProtocolV2 } from '../protocol';
 import { MAX_RETRIES, getReconnectDelay, getRecoverySteerId } from './start';
+import { noteShutdownCut } from '../../snotra/resumeWatch'; // fork (snotra)
 import { settleAfterRetryCeiling } from './ceiling';
 import { restoreReleasedSource } from './steers';
 import { recoverMissingStream } from './missing';
-import { noteShutdownCut } from '../../snotra/resumeWatch'; // fork (snotra)
 
 /**
  * Server-sent error event (event: error with data) - no responseCode.
