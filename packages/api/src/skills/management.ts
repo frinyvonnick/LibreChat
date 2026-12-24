@@ -25,6 +25,7 @@ import { checkAccessWithRequestCache } from '../middleware/access';
 import { assertSkillFileContentAllowed } from './protection';
 import { getDeploymentSkillById } from './deployment';
 import { resolveSkillFilePathParam } from './path';
+import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 
 const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
 const fields = {
@@ -268,7 +269,8 @@ export function createSkillManagementHandlers(
     return async (request: Request, res: Response): Promise<Response> => {
       const req = request as ManagementRequest;
       try {
-        if (!req.user?.id || !req.user.tenantId) return sendError(res, 'permission_denied');
+        /** Snotra: a user without tenant (single organization) works in the tenantless partition. */
+        if (!req.user?.id) return sendError(res, 'permission_denied');
         const mutation = options.mutation === true;
         const allowed = await checkAccessWithRequestCache({
           req,
@@ -286,7 +288,10 @@ export function createSkillManagementHandlers(
             canManageSkills(req),
           ]);
           const deployment = getDeploymentSkillById(req.params.id);
-          if (!skill || (!deployment && skill.tenantId !== req.user.tenantId))
+          if (
+            !skill ||
+            (!deployment && (skill.tenantId ?? null) !== getAgentManagementTenantId(req.user))
+          )
             return sendError(res, 'not_found');
           if (
             !deployment &&
@@ -328,6 +333,8 @@ export function createSkillManagementHandlers(
           deps.handlers.list(request, response, {
             ...parsed.data,
             manageTenantId,
+            /** Snotra: a user without tenant lists only the tenantless partition. */
+            singlePartition: getAgentManagementTenantId(req.user ?? {}) === null,
           }),
         (body) => {
           const result = z

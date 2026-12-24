@@ -1840,7 +1840,7 @@ Test : [`packages/chat/src/snotra/__tests__/subagentLiveCaps.spec.ts`](packages/
 
 Test : [`packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts`](packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts) (« routes a copy started by the child to its card in the child panel » ; « releases a copy buffered before the message sync, after its parent child » ; « never claims a call of the message for a copy whose parent child is unknown » ; « keys a card in a child panel by its call, whatever its place in the child content » ; « routes a subagent three levels down to its card in the copy panel » ; « releases a waiting copy as soon as its parent child is claimed by its own update ») ; [`packages/chat/src/components/subagents/__tests__/panel.snotra.spec.tsx`](packages/chat/src/components/subagents/__tests__/panel.snotra.spec.tsx) (« draws the child content under its invocation key, where the copies it starts are routed ») ; [`packages/chat/src/components/parts/__tests__/SubagentCall.snotra.spec.tsx`](packages/chat/src/components/parts/__tests__/SubagentCall.snotra.spec.tsx) (« draws its preview under the child key, so a copy the child started shows its step there ») ; le routage est rejoué sur un flux de prod capturé le 24/12 (4 648 mises à jour, dont 1 881 des copies, toutes rangées à leur carte), hors dépôt ; non joué en navigateur après le correctif : rejouer avec l'agent Snotra sur une question large (« tout ce qu'il faut savoir pour… »), puis recharger la page après la fin du tour et rouvrir une copie
 
-### Fonctionnalité : un compte machine gère les agents sans organisation (tenant)
+### Fonctionnalité : un compte machine gère les agents et les skills sans organisation (tenant)
 
 Slug : tenantless-machine-account
 
@@ -1877,6 +1877,27 @@ Repris tel quel.
 - Alors 401 pour l'utilisateur sans tenant ; aucune recherche ne porte `tenantId: null`
 
 Test : [`packages/api/src/middleware/management.spec.ts`](packages/api/src/middleware/management.spec.ts) (« refuses a tenant-bound client whose User has no tenant ») ; [`packages/api/src/agents/updates.spec.ts`](packages/api/src/agents/updates.spec.ts) (« never looks up the tenantless partition for a user with a tenant »)
+
+#### Scénario : un client sans tenant met à jour un skill de son compte
+
+Avant, l'amont refusait toute requête de `/api/agents/v1/skills` sans tenant : 403
+`permission_denied`, alors que le même jeton listait les agents.
+
+- Étant donné une liaison sans `tenantId` vers un compte sans tenant, dont le rôle a la permission SKILLS USE
+- Quand le client liste les skills (`GET /api/agents/v1/skills`), en lit un, le modifie (`PATCH /api/agents/v1/skills/:id` avec `expectedVersion`) ou en crée un
+- Alors chaque appel aboutit ; la liste ne montre que les skills sans tenant (et ceux du déploiement) ; la modification remplace le skill en place ; le skill créé n'a pas de tenant
+- Et un rôle sans SKILLS USE reçoit 403 `permission_denied`
+
+Test : [`packages/api/src/skills/management.snotra.spec.ts`](packages/api/src/skills/management.snotra.spec.ts) (« lets a user without tenant list, read and update the skills of the tenantless partition » ; « creates the skill of a user without tenant in the tenantless partition » ; « refuses a user without tenant whose role lacks SKILLS USE ») ; non vérifié en prod : après la mise en service, lister puis modifier un skill avec le jeton machine (script de mise à jour des skills), et voir le changement dans l'interface.
+
+#### Scénario : les skills d'un tenant et ceux sans tenant restent séparés
+
+- Étant donné un skill rangé dans un tenant, plus récent, et un skill sans tenant, tous deux accordés à l'utilisateur
+- Quand un client sans tenant lit, modifie ou supprime le skill du tenant, ou touche à ses fichiers (liste, lecture, écriture, suppression), ou qu'un client avec tenant lit ou modifie le skill sans tenant
+- Alors 404, et le skill reste intact
+- Et la liste du client sans tenant est filtrée dans la requête même, paramètre `singlePartition` de `listSkillsByAccess` : page après page avec `limit=1`, elle ne montre pas le skill du tenant, son curseur `after` ne porte ni son `_id` ni sa date, et aucune page vide n'annonce `has_more: true`
+
+Test : [`packages/api/src/skills/management.snotra.spec.ts`](packages/api/src/skills/management.snotra.spec.ts) (« never lets a user without tenant reach a skill that has a tenant » ; « never lets a user with a tenant reach a skill of the tenantless partition » ; « neither deletes nor touches the files of a skill that has a tenant, for a user without tenant » ; « pages the tenantless partition without leaking a more recent skill of a tenant »)
 
 ### Fonctionnalité : un fichier texte mal typé par le navigateur passe dans un projet
 

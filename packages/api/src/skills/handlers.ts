@@ -423,7 +423,10 @@ function isSkillAuthor(skill: ISkill, user: ServerRequest['user']): boolean {
 
 type SkillResponseOptions = { includePublicStatus?: boolean };
 
-type SkillListOptions = Pick<ListSkillsByAccessParams, 'manageTenantId' | 'limit' | 'cursor'>;
+type SkillListOptions = Pick<
+  ListSkillsByAccessParams,
+  'manageTenantId' | 'singlePartition' | 'limit' | 'cursor'
+>;
 
 /**
  * Factory for the typed Express handlers served at `/api/skills`.
@@ -527,6 +530,8 @@ export function createSkillsHandlers(deps: SkillsHandlersDeps): {
         category: typeof category === 'string' && category.length > 0 ? category : undefined,
         search: typeof search === 'string' && search.length > 0 ? search : undefined,
         manageTenantId: options?.manageTenantId,
+        /** Snotra: the management API of a user without tenant lists one partition. */
+        singlePartition: options?.singlePartition,
         limit: options?.limit ?? parsedLimit,
         cursor:
           options?.cursor ?? (typeof cursor === 'string' && cursor.length > 0 ? cursor : null),

@@ -27,6 +27,7 @@ import { isValidObjectIdString } from '~/utils/objectId';
 import { stripYamlTrailingComment } from '~/utils/yaml';
 import { createListingMethods } from './listing';
 import { escapeRegExp } from '~/utils/string';
+import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
 import { untrackInstalls } from './installs';
 import { purgeUsage } from './usageScope';
 import logger from '~/config/winston';
@@ -833,6 +834,11 @@ export type UpsertSkillFileInput = {
 export type ListSkillsByAccessParams = {
   /** Trusted capability-authorized tenant scope; never accept directly from client input. */
   manageTenantId?: string;
+  /**
+   * Snotra: keep the rows of the caller's tenant partition only. A principal without tenant runs
+   * without tenant context, where no query filter hides the rows of a tenant.
+   */
+  singlePartition?: boolean;
   accessibleIds: Types.ObjectId[];
   category?: string;
   search?: string;
@@ -1175,7 +1181,7 @@ export function createSkillMethods(
   function buildSkillFilter(
     params: Pick<
       ListSkillsByAccessParams,
-      'accessibleIds' | 'category' | 'search' | 'manageTenantId'
+      'accessibleIds' | 'category' | 'search' | 'manageTenantId' | 'singlePartition'
     >,
   ): QueryFilter<ISkillDocument> {
     const filter: QueryFilter<ISkillDocument> = params.manageTenantId
@@ -1187,6 +1193,10 @@ export function createSkillMethods(
     if (params.search && params.search.length > 0) {
       const rx = new RegExp(escapeRegExp(params.search), 'i');
       filter.$or = [{ name: rx }, { description: rx }, { displayTitle: rx }];
+    }
+    /** Snotra: filtered in the query, so the page, `has_more` and the cursor stay in the partition. */
+    if (params.singlePartition) {
+      filter.$and = [tenantPartitionFilter('listSkillsByAccess')];
     }
     return filter;
   }
