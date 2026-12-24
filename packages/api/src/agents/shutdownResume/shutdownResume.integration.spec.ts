@@ -13,6 +13,7 @@ import type { AgentTriggerDeliveryPersistence } from '../triggers/service';
 import type { AgentContinueTriggerEnvelope } from '../triggers/envelope';
 import {
   createShutdownResumeDeposit,
+  registerShutdownResumeDeposit,
   SHUTDOWN_RESUME_AFTER_EXIT_MARGIN_MS,
   SHUTDOWN_RESUME_SOURCE,
 } from './deposit';
@@ -25,6 +26,7 @@ import { createConversationGoalService, GOAL_CONTINUE_SOURCE } from '../goal/ser
 import { createAgentContinuationResolver } from '../triggers/continuation';
 import { buildToolApprovalPayload } from '../hitl/__fixtures__/approval';
 import { createAgentTriggerExecutionHost } from '../triggers/host';
+import { createChatFinalization } from '../../stream/chatFinalization';
 import { createAgentTriggerService } from '../triggers/service';
 import { createShutdownResumeAdapter } from './adapter';
 import { buildPendingAction } from '../hitl/policy';
@@ -67,30 +69,48 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const deliveries = () =>
   mongoose.models.AgentTriggerDelivery.find({}).lean<
-    Array<{ status: string; deliveryKey: string; envelope: AgentContinueTriggerEnvelope }>
+    Array<{
+      status: string;
+      deliveryKey: string;
+      availableAt: Date;
+      envelope: AgentContinueTriggerEnvelope;
+    }>
   >();
 
 let exitSpy: jest.SpyInstance;
 let releaseGrace: () => void = () => undefined;
 
-/** SIGTERM; the shutdown then holds in the generation grace, before the queue engine stops. */
-async function signalAndHoldInGrace() {
+/** SIGTERM through the real graceful shutdown, which runs every task registered so far. */
+async function signalShutdown() {
   const server = http.createServer();
   Object.defineProperty(server, 'listening', { value: true, configurable: true });
   jest.spyOn(server, 'close').mockImplementation((callback?: (error?: Error) => void) => {
     callback?.();
     return server;
   });
-  registerShutdownTask(
-    'generation job manager grace',
-    () => new Promise<void>((resolve) => (releaseGrace = resolve)),
-    { phase: 'pre-drain', priority: 200 },
-  );
   setupGracefulShutdown(server);
   for (const listener of process.listeners('SIGTERM') as NodeJS.SignalsListener[]) {
     listener('SIGTERM');
   }
   await flush();
+}
+
+/** SIGTERM; the shutdown then holds in the generation grace, before the queue engine stops. */
+async function signalAndHoldInGrace() {
+  registerShutdownTask(
+    'generation job manager grace',
+    () => new Promise<void>((resolve) => (releaseGrace = resolve)),
+    { phase: 'pre-drain', priority: 200 },
+  );
+  await signalShutdown();
+}
+
+/** Resolves once the graceful shutdown has run its last task and exited. */
+async function shutdownExited() {
+  for (let tries = 0; tries < 500 && exitSpy.mock.calls.length === 0; tries += 1) {
+    await wait(10);
+  }
+  expect(exitSpy).toHaveBeenCalledWith(0);
 }
 
 async function generationJobs() {
@@ -540,6 +560,210 @@ describe('the next instance delivering a queued resume', () => {
     expect(SHUTDOWN_INTERRUPTED_TOOL_OUTPUT).toContain('the approval was not given');
     /** Nothing else was queued: no approval, no execution of the waiting call. */
     expect(await deliveries()).toHaveLength(1);
+  });
+
+  it('resumes the reply the real shutdown cut and saved, as soon as the stopping instance is done', async () => {
+    const userId = new mongoose.Types.ObjectId().toString();
+    const conversationId = 'real-cut';
+    await save(userId, conversationId, {
+      messageId: 'user-1',
+      parentMessageId: '00000000-0000-0000-0000-000000000000',
+      isCreatedByUser: true,
+      text: 'Fix the build',
+    });
+    const { manager } = await generationJobs();
+    const job = await manager.createJob(conversationId, userId, conversationId, {
+      initialMetadata: {
+        agent_id: agentId,
+        responseMessageId: 'reply-1',
+        userMessage: { messageId: 'user-1' },
+      },
+    });
+    const { signal } = job.abortController;
+    const finalization = createChatFinalization({
+      jobs: manager,
+      streamId: conversationId,
+      createdAt: job.createdAt,
+      provider: job.metadata.providerExecutionId,
+      signal,
+      failure: {
+        req: {},
+        read: () => ({ content: [], turn: {} }),
+        save: async () => undefined,
+        settle: async () => undefined,
+      },
+    });
+    await finalization.begin();
+    /** The generation streams until the shutdown stops it, then saves its reply the way
+     * `request.js` does: claimed through the finalization, `unfinished` when it was aborted. */
+    const generation = (async () => {
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      const response = {
+        text: '',
+        content: [
+          { type: 'text', text: 'Running the build.' },
+          {
+            type: 'tool_call',
+            tool_call: { id: 'cut', name: 'bash', args: '{"command":"build"}' },
+          },
+        ],
+      };
+      await finalization.claim(response);
+      await save(userId, conversationId, {
+        messageId: 'reply-1',
+        parentMessageId: 'user-1',
+        isCreatedByUser: false,
+        ...response,
+        unfinished: signal.aborted,
+      });
+      await finalization.drain();
+    })();
+    const service = createAgentTriggerService({
+      methods,
+      deliveryOptions: { tickMs: 60_000 },
+      shutdownAdmittedSources: new Set([SHUTDOWN_RESUME_SOURCE]),
+    });
+    await service.initialize({ address });
+    /** The shutdown tasks as `api/server/index.js` registers them. */
+    registerShutdownResumeDeposit({
+      getConfig: () => setting,
+      listOwnedActiveJobs: () => manager.listOwnedActiveJobs(),
+      enqueue: (envelope, options) => service.enqueue(envelope, options),
+      expedite: methods.expediteAgentTriggerDeliveries,
+      ownedJobsDrained: () => manager.ownedJobsDrainedAtShutdown,
+    });
+    registerShutdownTask('generation job manager prepare', () => manager.prepareForShutdown(), {
+      phase: 'pre-drain',
+      priority: 100,
+    });
+    registerShutdownTask(
+      'generation job manager',
+      () => manager.destroy({ settlementBudgetMs: 5_000 }),
+      { priority: 100 },
+    );
+
+    await signalShutdown();
+    await shutdownExited();
+    await generation;
+
+    const [queued] = await deliveries();
+    /** Claimable now, without waiting for the forced exit of an instance already gone. */
+    expect(new Date(queued.availableAt).getTime()).toBeLessThanOrEqual(Date.now());
+    const { host, turns } = nextInstance(userId, conversationId, async () => undefined);
+    await host.dispatch(queued.envelope);
+
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ text: SHUTDOWN_RESUME_INPUT, parentMessageId: 'reply-1' });
+    const cut = await mongoose.models.Message.findOne({ messageId: 'reply-1' }).lean<{
+      unfinished?: boolean;
+      content: Array<{ tool_call?: { output?: string } }>;
+    }>();
+    expect(cut?.unfinished).toBe(true);
+    expect(cut?.content[1].tool_call?.output).toBe(SHUTDOWN_INTERRUPTED_TOOL_OUTPUT);
+  });
+
+  it('holds the resume until after the forced exit when a cut generation did not drain', async () => {
+    const userId = new mongoose.Types.ObjectId().toString();
+    const conversationId = 'unsettled-cut';
+    const { manager } = await generationJobs();
+    const job = await manager.createJob(conversationId, userId, conversationId, {
+      initialMetadata: {
+        agent_id: agentId,
+        responseMessageId: 'reply-1',
+        userMessage: { messageId: 'user-1' },
+      },
+    });
+    /** A generation that ignores the abort: it may still write until the process exits. */
+    await createChatFinalization({
+      jobs: manager,
+      streamId: conversationId,
+      createdAt: job.createdAt,
+      provider: job.metadata.providerExecutionId,
+      signal: job.abortController.signal,
+      failure: {
+        req: {},
+        read: () => ({ content: [], turn: {} }),
+        save: async () => undefined,
+        settle: async () => undefined,
+      },
+    }).begin();
+    const service = createAgentTriggerService({
+      methods,
+      deliveryOptions: { tickMs: 60_000 },
+      shutdownAdmittedSources: new Set([SHUTDOWN_RESUME_SOURCE]),
+    });
+    await service.initialize({ address });
+    registerShutdownResumeDeposit({
+      getConfig: () => setting,
+      listOwnedActiveJobs: () => manager.listOwnedActiveJobs(),
+      enqueue: (envelope, options) => service.enqueue(envelope, options),
+      expedite: methods.expediteAgentTriggerDeliveries,
+      ownedJobsDrained: () => manager.ownedJobsDrainedAtShutdown,
+    });
+    registerShutdownTask('generation job manager prepare', () => manager.prepareForShutdown(), {
+      phase: 'pre-drain',
+      priority: 100,
+    });
+    registerShutdownTask(
+      'generation job manager',
+      () => manager.destroy({ settlementBudgetMs: 50 }),
+      { priority: 100 },
+    );
+    const signalAt = Date.now();
+
+    await signalShutdown();
+    await shutdownExited();
+
+    const [queued] = await deliveries();
+    expect(new Date(queued.availableAt).getTime()).toBeGreaterThan(
+      signalAt + SHUTDOWN_RESUME_AFTER_EXIT_MARGIN_MS,
+    );
+  });
+
+  it('holds the resume until after the forced exit when a generation was cut in its initialization', async () => {
+    const userId = new mongoose.Types.ObjectId().toString();
+    const conversationId = 'initializing-cut';
+    const { manager } = await generationJobs();
+    /** Created, but its provider never started: it opens no provider execution, and could
+     * still write an error turn through its finalization after the teardown. */
+    await manager.createJob(conversationId, userId, conversationId, {
+      initialMetadata: {
+        agent_id: agentId,
+        responseMessageId: 'reply-1',
+        userMessage: { messageId: 'user-1' },
+      },
+    });
+    const service = createAgentTriggerService({
+      methods,
+      deliveryOptions: { tickMs: 60_000 },
+      shutdownAdmittedSources: new Set([SHUTDOWN_RESUME_SOURCE]),
+    });
+    await service.initialize({ address });
+    registerShutdownResumeDeposit({
+      getConfig: () => setting,
+      listOwnedActiveJobs: () => manager.listOwnedActiveJobs(),
+      enqueue: (envelope, options) => service.enqueue(envelope, options),
+      expedite: methods.expediteAgentTriggerDeliveries,
+      ownedJobsDrained: () => manager.ownedJobsDrainedAtShutdown,
+    });
+    registerShutdownTask('generation job manager prepare', () => manager.prepareForShutdown(), {
+      phase: 'pre-drain',
+      priority: 100,
+    });
+    registerShutdownTask(
+      'generation job manager',
+      () => manager.destroy({ settlementBudgetMs: 5_000 }),
+      { priority: 100 },
+    );
+    const signalAt = Date.now();
+
+    await signalShutdown();
+    await shutdownExited();
+
+    const [queued] = await deliveries();
+    expect(new Date(queued.availableAt).getTime()).toBeGreaterThan(
+      signalAt + SHUTDOWN_RESUME_AFTER_EXIT_MARGIN_MS,
+    );
   });
 
   it('lets a single instance claim a queued resume', async () => {

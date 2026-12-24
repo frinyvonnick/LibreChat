@@ -1457,7 +1457,7 @@ Test : [`packages/data-provider/src/snotra/shutdown.spec.ts`](packages/data-prov
 
 Slug : shutdown-resume
 
-Changé à cette montée : le réglage quitte `snotra.shutdownResume` pour `snotra.shutdownResume` (schéma dans `packages/data-provider/src/snotra/shutdownResume.ts`) ; le tour de reprise grisé est dessiné par `packages/chat/src/snotra/ShutdownResumeText.tsx` (le corps des messages a quitté le client), ses chaînes vont dans `client/src/locales/snotra/`.
+Changé à cette montée : le réglage quitte `endpoints.agents.shutdownResume` pour `snotra.shutdownResume` (schéma dans `packages/data-provider/src/snotra/shutdownResume.ts`) ; le tour de reprise grisé est dessiné par `packages/chat/src/snotra/ShutdownResumeText.tsx` (le corps des messages a quitté le client), ses chaînes vont dans `client/src/locales/snotra/`.
 
 Réglage `snotra.shutdownResume` du yaml (`enabled`, `maxAgeMs`, `maxConsecutive`),
 absent par défaut : sans lui, rien ne change. Le texte de reprise est fixe : « Il y a eu une
@@ -1471,10 +1471,38 @@ peut pas le lire.
 #### Scénario : la réponse coupée reprend sur l'instance suivante
 
 - Étant donné le réglage posé, un agent enregistré, une réponse en cours à la fin de la grâce de l'arrêt, et la nouvelle instance déjà en ligne (mise à jour progressive)
-- Quand l'ancienne instance s'arrête
-- Alors la nouvelle ne prend la reprise qu'après la sortie forcée de l'ancienne ; la conversation reçoit, une seule fois, le message de reprise sous la réponse coupée, puis la suite écrite par l'agent
+- Quand l'ancienne instance s'arrête : elle coupe la génération, qui enregistre sa réponse inachevée
+- Alors la nouvelle prend la reprise dès que chaque génération de l'ancienne a laissé son reçu de vidage (son fournisseur s'est arrêté et a fini d'écrire), sans attendre la sortie forcée ; la conversation reçoit, une seule fois, le message de reprise sous la réponse coupée, puis la suite écrite par l'agent
 
-Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« queues one resume per cut generation, once, and the stopping instance claims none » ; « opens one resume turn on the cut reply, with the cut tool output, and the /goal goes on » ; « lets a single instance claim a queued resume ») ; [`packages/api/src/agents/shutdownResume/deposit.spec.ts`](packages/api/src/agents/shutdownResume/deposit.spec.ts) (« runs after the generation grace and before the task that stops the generations » ; « holds the resume until after the forced exit of the stopping instance ») ; joué en navigateur le 23/12 (faux modèle, deux instances sur la même base, la seconde démarrée avant l'arrêt de la première)
+Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« resumes the reply the real shutdown cut and saved, as soon as the stopping instance is done » ; « queues one resume per cut generation, once, and the stopping instance claims none » ; « opens one resume turn on the cut reply, with the cut tool output, and the /goal goes on » ; « lets a single instance claim a queued resume ») ; [`packages/api/src/agents/shutdownResume/deposit.spec.ts`](packages/api/src/agents/shutdownResume/deposit.spec.ts) (« runs after the generation grace and before the task that stops the generations; the release runs after the teardown » ; « makes the queued resumes claimable at once when every owned generation drained ») ; [`api/server/services/Agents/shutdownResume.spec.js`](api/server/services/Agents/shutdownResume.spec.js) (« releases the resumes early through the queue, once every owned generation drained ») ; joué en navigateur le 23/12 avec l'attente de 75 s (faux modèle, deux instances sur la même base, la seconde démarrée avant l'arrêt de la première) ; la reprise sans attente : non jouée en navigateur
+
+#### Scénario : une génération qui ne s'arrête pas garde l'attente
+
+- Étant donné une réponse coupée dont la génération ne laisse pas de reçu de vidage pendant l'arrêt : elle ne finit pas dans le délai, elle était encore en initialisation (son fournisseur pas démarré), ou elle est déjà réclamée en état terminal et écrit encore sa réponse
+- Quand l'ancienne instance s'arrête
+- Alors la reprise n'est prenable qu'après sa sortie forcée et une marge, comme avant : la génération peut encore écrire jusqu'à la sortie ; il en va de même quand la fin de l'arrêt échoue
+
+Limite : sans Redis, un reçu de vidage ne vit que 5 minutes en mémoire. Une réponse en pause sur une carte d'accord depuis plus longtemps n'a donc plus de reçu, et toutes les reprises de l'instance gardent l'attente de la sortie forcée.
+
+Test : [`packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts`](packages/api/src/agents/shutdownResume/shutdownResume.integration.spec.ts) (« holds the resume until after the forced exit when a cut generation did not drain » ; « holds the resume until after the forced exit when a generation was cut in its initialization ») ; [`packages/api/src/stream/drainReceipts.spec.ts`](packages/api/src/stream/drainReceipts.spec.ts) (« is true once every owned generation recorded its drain during the teardown » ; « stays false when the teardown fails after the generations drained » ; « keeps the flag false while its provider execution is still open » ; « never counts a generation without a provider execution as drained ») ; [`packages/api/src/agents/shutdownResume/deposit.spec.ts`](packages/api/src/agents/shutdownResume/deposit.spec.ts) (« holds the resume until after the forced exit of the stopping instance » ; « keeps the hold after the forced exit while a generation may still write »)
+
+#### Scénario : l'onglet ouvert voit la reprise
+
+- Étant donné une conversation ouverte dont le flux est coupé par l'arrêt du serveur (« Server is shutting down »)
+- Quand la reprise part sur l'instance suivante, jusqu'à trois minutes plus tard (`SHUTDOWN_RESUME_WATCH_MS`)
+- Alors l'onglet, qui demande encore au serveur les générations actives, s'y rattache ou relit la conversation : la reprise apparaît sans recharger la page ; une autre erreur ne prolonge rien, et la veille est oubliée à sa fin
+
+Limites : la veille vit dans l'onglet et se perd au rechargement de la page (la conversation rechargée montre alors l'état du serveur). Elle s'ouvre aussi sur un abonnement que l'instance refuse pendant son arrêt (même erreur), même si aucune reprise n'a été déposée : l'onglet demande alors pour rien la liste des générations, toutes les 5 s, jusqu'à la fin de la veille.
+
+Test : [`packages/chat/src/snotra/__tests__/resumeWatch.spec.tsx`](packages/chat/src/snotra/__tests__/resumeWatch.spec.tsx) (« opens a watch for the conversation when the stream is cut by the shutdown » ; « opens no watch for any other served error » ; « keeps asking the server for active generations beyond 75 s, then stops at the end of the watch ») ; non joué en navigateur
+
+#### Scénario : le journal dit ce que devient chaque reprise
+
+- Étant donné une mise à jour qui coupe des réponses
+- Quand l'ancienne instance dépose les reprises, puis quand chaque reprise part ou est abandonnée sur l'instance suivante
+- Alors le journal de prod porte une ligne `[shutdown-resume]` lisible, ses codes et comptes dans le texte même (`dropped reason=REPLY_FINISHED`) : le nombre de reprises déposées, sautées et en échec, ou le dépôt interrompu ; la reprise libérée tôt ou gardée ; la reprise partie, en attente ou abandonnée, avec un code fixe (`CUT_TOO_OLD`, `REPLY_FINISHED`, `CONVERSATION_MOVED_ON`…). Ces lignes ne portent ni identifiant (ni conversation, ni personne, ni locataire, ni requête) ni contenu, et aucune n'est remplacée par « details withheld »
+
+Test : [`packages/api/src/agents/shutdownResume/log.spec.ts`](packages/api/src/agents/shutdownResume/log.spec.ts) (« writes the drop reason as a fixed code, without the identity of the person » ; « writes the count of resumes queued at the shutdown, and a line when a resume starts » ; « keeps nothing but the known fields, whatever the caller passes »), lus sur les vrais transports du journal ; [`packages/api/src/agents/shutdownResume/adapter.spec.ts`](packages/api/src/agents/shutdownResume/adapter.spec.ts) (« writes a line when the resume starts » ; « writes the fixed code of the reason it drops the resume » ; « waits when the background commands cannot be read ») ; [`packages/api/src/agents/shutdownResume/deposit.spec.ts`](packages/api/src/agents/shutdownResume/deposit.spec.ts) (« writes how many resumes it queued, skipped and failed to queue » ; « skips a generation it cannot address, and queues the others » ; « logs a failed listing and lets the shutdown go on ») ; [`packages/api/src/agents/shutdownResume/rules.spec.ts`](packages/api/src/agents/shutdownResume/rules.spec.ts) (« drops the resume when %s, with a fixed code »)
 
 #### Scénario : le message de reprise se lit en gris
 

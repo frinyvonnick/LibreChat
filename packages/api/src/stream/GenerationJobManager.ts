@@ -137,6 +137,7 @@ import { isPrivateScheduleStream } from '~/schedules/private';
 import { sanitizeJobMetadata, isListedChatJob, partialAssistantFields } from './metadata';
 import { listOwnedActiveJobs as readOwnedActiveJobs } from './ownedActiveJobs'; // fork (snotra)
 import { PausedJobs } from './pausedJobs'; // fork (snotra)
+import { haveDrainReceipts } from './drainReceipts'; // fork (snotra)
 import { appendSubagentReplayEvent, isSubagentReplayEvent } from './subagentReplay'; // fork (snotra)
 import type { ApprovalLifecycleCallbacks } from './ApprovalLifecycle'; // fork (snotra)
 
@@ -1078,6 +1079,10 @@ class GenerationJobManagerClass {
   /** Jobs actively owned by this process, pinned to their durable creation epoch. */
   private ownedJobs = new Map<string, number>();
   private pausedJobs = new PausedJobs(); // fork (snotra): see pausedJobs.ts
+  /** Fork (snotra): whether every generation owned at the last shutdown teardown left a drain
+   *  receipt and no provider execution stayed open (a job claimed terminal leaves the owned
+   *  list while it still writes), read by the shutdown resume release (`drainReceipts.ts`). */
+  ownedJobsDrainedAtShutdown = false;
 
   /**
    * This manager's identity on emitted chunks, with a count of everything it has emitted.
@@ -11466,6 +11471,8 @@ class GenerationJobManagerClass {
     const settlementDeadline = performance.now() + settlementBudgetMs;
     this.shuttingDown = true;
     this.cancelFencedRuntimeRetirements();
+    this.ownedJobsDrainedAtShutdown = false; // fork (snotra)
+    const shutdownOwnedJobs = await this.listOwnedActiveJobs().catch(() => null); // fork (snotra)
 
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
@@ -11482,14 +11489,19 @@ class GenerationJobManagerClass {
 
     await this.drainSubscriberCleanups();
     await this.awaitGenerationSettlements(Math.max(0, settlementDeadline - performance.now()));
+    const executionsSettled = this.openProviderExecutions.size === 0; // fork (snotra)
     const recovery =
       this._isRedis && settlementBudgetMs > 0
         ? { timeoutMs: settlementBudgetMs, deadline: settlementDeadline }
         : undefined;
     await this.finalizeOwnedJobsForShutdown(recovery);
+    const ownedJobsDrained = await haveDrainReceipts(shutdownOwnedJobs, (...job) =>
+      this.hasProviderDrainReceipt(...job),
+    ); // fork (snotra): read before the transport that holds the receipts closes
     this.jobStore.setStaleGenerationHandler?.(undefined);
     this.jobStore.setStaleReapHandler?.(undefined);
     await this.jobStore.destroy();
+    this.ownedJobsDrainedAtShutdown = ownedJobsDrained && executionsSettled; // fork (snotra)
     this.eventTransport.destroy();
     /** Whatever the bounded wait left behind must not outlive this store: a later
      *  `configure()`/`initialize()` in the same process would otherwise wait a full budget

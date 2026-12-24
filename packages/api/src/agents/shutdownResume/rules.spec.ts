@@ -29,20 +29,22 @@ describe('decideShutdownResume', () => {
   });
 
   it.each([
-    ['too old', { ageMs: 1_800_001 }],
-    ['no saved agent', { savedAgent: false }],
-    ['another generation runs', { otherGenerationActive: true }],
-    ['a background command waits', { backgroundToolPending: true }],
-    ['nothing was saved', { resumeFrom: undefined }],
-    ['the person wrote since', { latestMessageId: 'user-2' }],
+    ['too old', { ageMs: 1_800_001 }, 'CUT_TOO_OLD'],
+    ['no saved agent', { savedAgent: false }, 'NO_SAVED_AGENT'],
+    ['another generation runs', { otherGenerationActive: true }, 'OTHER_GENERATION_ACTIVE'],
+    ['a background command waits', { backgroundToolPending: true }, 'BACKGROUND_COMMAND_PENDING'],
+    ['nothing was saved', { resumeFrom: undefined }, 'NOTHING_SAVED'],
+    ['the person wrote since', { latestMessageId: 'user-2' }, 'CONVERSATION_MOVED_ON'],
     [
       'the reply was finished',
       { resumeFrom: { messageId: 'reply-1', isCreatedByUser: false, unfinished: false } },
+      'REPLY_FINISHED',
     ],
-    ['already resumed in a row', { consecutiveResumes: 1 }],
-  ])('drops the resume when %s', (_label, overrides) => {
-    expect(decideShutdownResume(facts(overrides as Partial<ShutdownResumeFacts>))).toMatchObject({
+    ['already resumed in a row', { consecutiveResumes: 1 }, 'ALREADY_RESUMED'],
+  ])('drops the resume when %s, with a fixed code', (_label, overrides, reason) => {
+    expect(decideShutdownResume(facts(overrides as Partial<ShutdownResumeFacts>))).toEqual({
       resume: false,
+      reason,
     });
   });
 });

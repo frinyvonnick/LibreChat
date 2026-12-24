@@ -16,35 +16,52 @@ export interface ShutdownResumeFacts {
   maxConsecutive: number;
 }
 
-export type ShutdownResumeDecision = { resume: true } | { resume: false; reason: string };
+/** Why a resume does not open: a fixed code, written as it is in the logs. */
+export type ShutdownResumeDropReason =
+  | 'DISABLED'
+  | 'CUT_TOO_OLD'
+  | 'NO_SAVED_AGENT'
+  | 'OTHER_GENERATION_ACTIVE'
+  | 'BACKGROUND_COMMAND_PENDING'
+  | 'NOTHING_SAVED'
+  | 'CONVERSATION_MOVED_ON'
+  | 'REPLY_FINISHED'
+  | 'ALREADY_RESUMED';
 
-const drop = (reason: string): ShutdownResumeDecision => ({ resume: false, reason });
+export type ShutdownResumeDecision =
+  | { resume: true }
+  | { resume: false; reason: ShutdownResumeDropReason };
+
+const drop = (reason: ShutdownResumeDropReason): ShutdownResumeDecision => ({
+  resume: false,
+  reason,
+});
 
 /** Whether the resume turn opens; any doubt drops it, nothing is ever replayed twice. */
 export function decideShutdownResume(facts: ShutdownResumeFacts): ShutdownResumeDecision {
   if (facts.ageMs > facts.maxAgeMs) {
-    return drop('The cut is older than maxAgeMs.');
+    return drop('CUT_TOO_OLD');
   }
   if (!facts.savedAgent) {
-    return drop('The conversation has no saved agent.');
+    return drop('NO_SAVED_AGENT');
   }
   if (facts.otherGenerationActive) {
-    return drop('Another generation runs in the conversation.');
+    return drop('OTHER_GENERATION_ACTIVE');
   }
   if (facts.backgroundToolPending) {
-    return drop('A background command wakes the conversation when it ends.');
+    return drop('BACKGROUND_COMMAND_PENDING');
   }
   if (facts.resumeFrom == null) {
-    return drop('Neither the cut reply nor its message was saved.');
+    return drop('NOTHING_SAVED');
   }
   if (facts.latestMessageId !== facts.resumeFrom.messageId) {
-    return drop('The conversation moved on after the cut.');
+    return drop('CONVERSATION_MOVED_ON');
   }
   if (!facts.resumeFrom.isCreatedByUser && facts.resumeFrom.unfinished !== true) {
-    return drop('The reply was finished.');
+    return drop('REPLY_FINISHED');
   }
   if (facts.consecutiveResumes >= facts.maxConsecutive) {
-    return drop('The cut turn was already a resume.');
+    return drop('ALREADY_RESUMED');
   }
   return { resume: true };
 }

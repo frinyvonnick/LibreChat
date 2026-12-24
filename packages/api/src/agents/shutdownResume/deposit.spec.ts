@@ -8,12 +8,14 @@ import { SHUTDOWN_RESUME_INPUT } from 'librechat-data-provider';
 import type { AgentContinueTriggerEnvelope } from '../triggers/envelope';
 import type { ShutdownResumeOwnedJob } from './deposit';
 import {
+  createShutdownResumeTasks,
   createShutdownResumeDeposit,
   registerShutdownResumeDeposit,
   SHUTDOWN_RESUME_AFTER_EXIT_MARGIN_MS,
   SHUTDOWN_RESUME_DEPOSIT_RESERVE_MS,
   SHUTDOWN_RESUME_SOURCE,
 } from './deposit';
+import { logShutdownResume } from './log';
 import {
   __resetShutdownStateForTests,
   registerShutdownTask,
@@ -27,6 +29,8 @@ jest.mock('@librechat/data-schemas', () => {
     logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
   };
 });
+
+jest.mock('./log', () => ({ logShutdownResume: jest.fn() }));
 
 const CUT_AT = Date.parse('2026-12-23T10:00:00.000Z');
 const config = { enabled: true, maxAgeMs: 1_800_000, maxConsecutive: 1 };
@@ -146,7 +150,14 @@ describe('queuing a resume for each generation cut by the shutdown', () => {
     await run();
 
     expect(queued.map((envelope) => envelope.target.conversationId)).toEqual(['conversation-ok']);
-    expect(logger.warn).toHaveBeenCalledTimes(3);
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'deposited',
+      queued: 1,
+      skipped: 3,
+      failed: 0,
+    });
+    /** No line names the stream or the conversation it skipped. */
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('queues nothing when the setting is absent or turned off', async () => {
@@ -165,7 +176,13 @@ describe('queuing a resume for each generation cut by the shutdown', () => {
     await expect(run()).resolves.toBeUndefined();
 
     expect(enqueue).toHaveBeenCalledTimes(2);
-    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'deposited',
+      queued: 1,
+      skipped: 0,
+      failed: 1,
+    });
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('logs a failed listing and lets the shutdown go on', async () => {
@@ -174,7 +191,97 @@ describe('queuing a resume for each generation cut by the shutdown', () => {
 
     await expect(run()).resolves.toBeUndefined();
 
-    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'deposit-stopped',
+      reason: 'LIST_FAILED',
+    });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('what the deposit writes in the logs', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('writes how many resumes it queued, skipped and failed to queue', async () => {
+    const { run, enqueue } = deposit([
+      job(),
+      job({ conversationId: undefined }),
+      job({ streamId: 'conversation-2', conversationId: 'conversation-2' }),
+    ]);
+    enqueue.mockRejectedValueOnce(new Error('queue down'));
+
+    await run();
+
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'deposited',
+      queued: 1,
+      skipped: 1,
+      failed: 1,
+    });
+  });
+});
+
+describe('releasing the resumes once the stopping instance is done with them', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  function tasks(settled: boolean) {
+    const expedite = jest.fn(async (input: { deliveryKeys?: readonly string[] }) => ({
+      expedited: input.deliveryKeys?.length ?? 0,
+      held: 0,
+    }));
+    let count = 0;
+    const { deposit: run, release } = createShutdownResumeTasks({
+      getConfig: () => config,
+      listOwnedActiveJobs: async () => [
+        job(),
+        job({ streamId: 'conversation-2', conversationId: 'conversation-2', createdAt: 2_000 }),
+      ],
+      enqueue: async () => ({ deliveryKey: `key-${++count}` }),
+      now: () => CUT_AT,
+      expedite,
+      ownedJobsDrained: () => settled,
+    });
+    return { run, release, expedite };
+  }
+
+  it('makes the queued resumes claimable at once when every owned generation drained', async () => {
+    const { run, release, expedite } = tasks(true);
+
+    await run();
+    await release();
+
+    expect(expedite).toHaveBeenCalledWith({
+      deliveryKeys: ['key-1', 'key-2'],
+      sourceIds: [SHUTDOWN_RESUME_SOURCE],
+      now: new Date(CUT_AT),
+    });
+    expect(logShutdownResume).toHaveBeenCalledWith({ event: 'released', released: 2 });
+  });
+
+  it('keeps the hold after the forced exit while a generation may still write', async () => {
+    const { run, release, expedite } = tasks(false);
+
+    await run();
+    await release();
+
+    expect(expedite).not.toHaveBeenCalled();
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'held',
+      reason: 'GENERATIONS_NOT_DRAINED',
+    });
+  });
+
+  it('releases nothing when nothing was queued, and never throws', async () => {
+    const empty = tasks(true);
+    await empty.release();
+    expect(empty.expedite).not.toHaveBeenCalled();
+
+    const failing = tasks(true);
+    failing.expedite.mockRejectedValueOnce(new Error('store down'));
+    await failing.run();
+    await expect(failing.release()).resolves.toBeUndefined();
+    expect(logShutdownResume).toHaveBeenCalledWith({ event: 'held', reason: 'RELEASE_FAILED' });
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });
 
@@ -182,7 +289,9 @@ describe('when the next instance may take the resume', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('holds the resume until after the forced exit of the stopping instance', async () => {
-    const enqueue = jest.fn(async (_envelope: unknown, _options?: { availableAt?: Date }) => ({}));
+    const enqueue = jest.fn(async (_envelope: unknown, _options?: { availableAt?: Date }) => ({
+      deliveryKey: 'key-1',
+    }));
     const run = createShutdownResumeDeposit({
       getConfig: () => config,
       listOwnedActiveJobs: async () => [job()],
@@ -203,7 +312,7 @@ describe('when the next instance may take the resume', () => {
   it('stops waiting for the queue before the forced exit, and lets the shutdown go on', async () => {
     jest.useFakeTimers({ now: CUT_AT });
     try {
-      const enqueue = jest.fn(() => new Promise<unknown>(() => undefined));
+      const enqueue = jest.fn(() => new Promise<{ deliveryKey: string }>(() => undefined));
       const run = createShutdownResumeDeposit({
         getConfig: () => config,
         listOwnedActiveJobs: async () => [job()],
@@ -221,10 +330,11 @@ describe('when the next instance may take the resume', () => {
       await done;
 
       expect(settled).toBe(true);
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringContaining('before the forced exit'),
-        expect.anything(),
-      );
+      expect(logShutdownResume).toHaveBeenCalledWith({
+        event: 'deposit-stopped',
+        reason: 'FORCED_EXIT_NEAR',
+      });
+      expect(logger.warn).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
     }
@@ -250,7 +360,7 @@ describe('the place of the deposit in the shutdown', () => {
     __resetShutdownStateForTests();
   });
 
-  it('runs after the generation grace and before the task that stops the generations', async () => {
+  it('runs after the generation grace and before the task that stops the generations; the release runs after the teardown', async () => {
     const order: string[] = [];
     registerShutdownTask('generation job manager grace', () => void order.push('grace'), {
       phase: 'pre-drain',
@@ -269,6 +379,11 @@ describe('the place of the deposit in the shutdown', () => {
     });
     const enqueued: { availableAt?: Date }[] = [];
     registerShutdownResumeDeposit({
+      expedite: async () => {
+        order.push('release');
+        return { expedited: 1, held: 0 };
+      },
+      ownedJobsDrained: () => true,
       getConfig: () => config,
       listOwnedActiveJobs: async () => {
         order.push('deposit');
@@ -276,7 +391,7 @@ describe('the place of the deposit in the shutdown', () => {
       },
       enqueue: async (_envelope: unknown, options?: { availableAt?: Date }) => {
         enqueued.push(options ?? {});
-        return {};
+        return { deliveryKey: 'key-1' };
       },
     });
     const server = http.createServer();
@@ -295,7 +410,7 @@ describe('the place of the deposit in the shutdown', () => {
     }
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(order).toEqual(['grace', 'deposit', 'background', 'prepare', 'destroy']);
+    expect(order).toEqual(['grace', 'deposit', 'background', 'prepare', 'destroy', 'release']);
     expect(exitSpy).toHaveBeenCalledWith(0);
     expect(enqueued[0].availableAt?.getTime()).toBeGreaterThan(signalAt + 30_000);
   });

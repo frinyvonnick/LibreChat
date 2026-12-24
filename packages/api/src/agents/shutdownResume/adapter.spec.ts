@@ -12,6 +12,8 @@ import { createAgentTriggerEnvelope } from '../triggers/envelope';
 import { AgentTriggerExecutionError } from '../triggers/host';
 import { createShutdownResumeAdapter } from './adapter';
 import { SHUTDOWN_RESUME_SOURCE } from './deposit';
+import { logShutdownResume } from './log';
+import { logger } from '@librechat/data-schemas';
 
 jest.mock('@librechat/data-schemas', () => {
   const actual = jest.requireActual('@librechat/data-schemas');
@@ -20,6 +22,8 @@ jest.mock('@librechat/data-schemas', () => {
     logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
   };
 });
+
+jest.mock('./log', () => ({ logShutdownResume: jest.fn() }));
 
 const CUT_AT = Date.parse('2026-12-23T10:00:00.000Z');
 const userId = '507f1f77bcf86cd799439011';
@@ -258,6 +262,11 @@ describe('deciding a shutdown resume when its delivery runs', () => {
       retryable: true,
       deferWithoutAttempt: true,
     });
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'waiting',
+      reason: 'BACKGROUND_STATE_UNREADABLE',
+    });
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('does not resume twice in a row: a cut resume is not resumed again', async () => {
@@ -296,6 +305,30 @@ describe('deciding a shutdown resume when its delivery runs', () => {
     );
     expect(error).toBeInstanceOf(AgentTriggerExecutionError);
     expect(error).toMatchObject({ retryable: false });
+  });
+});
+
+describe('what a resume writes in the logs when its delivery runs', () => {
+  beforeEach(() => jest.mocked(logShutdownResume).mockClear());
+
+  it('writes a line when the resume starts', async () => {
+    const { prepare } = adapter(cutConversation());
+
+    await prepare(envelope(), context);
+
+    expect(logShutdownResume).toHaveBeenCalledWith({ event: 'started' });
+  });
+
+  it('writes the fixed code of the reason it drops the resume', async () => {
+    const messages = cutConversation();
+    messages[1].unfinished = false;
+    await adapter(messages).prepare(envelope(), context);
+    await adapter(cutConversation(), { getConfig: () => undefined }).prepare(envelope(), context);
+
+    expect(jest.mocked(logShutdownResume).mock.calls).toEqual([
+      [{ event: 'dropped', reason: 'REPLY_FINISHED' }],
+      [{ event: 'dropped', reason: 'DISABLED' }],
+    ]);
   });
 });
 

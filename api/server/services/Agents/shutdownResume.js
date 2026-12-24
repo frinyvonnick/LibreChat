@@ -41,7 +41,8 @@ const prepareShutdownResume = (envelope, context) => {
 };
 
 /**
- * Registers the shutdown task that queues the resumes (pre-drain, after the generation grace).
+ * Registers the shutdown tasks of the resumes: the deposit (pre-drain, after the generation
+ * grace), and the release that makes them claimable once every generation settled (post-drain).
  * @param {{ appConfig?: import('@librechat/data-schemas').AppConfig, enqueue: (envelope: unknown) => Promise<unknown> }} options
  */
 const registerShutdownResume = ({ appConfig, enqueue }) =>
@@ -49,6 +50,8 @@ const registerShutdownResume = ({ appConfig, enqueue }) =>
     getConfig: () => withDefaults(appConfig),
     listOwnedActiveJobs: () => GenerationJobManager.listOwnedActiveJobs(),
     enqueue,
+    expedite: methods.expediteAgentTriggerDeliveries,
+    ownedJobsDrained: () => GenerationJobManager.ownedJobsDrainedAtShutdown,
   });
 
 module.exports = { prepareShutdownResume, registerShutdownResume };

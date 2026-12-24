@@ -12,6 +12,7 @@ import { MAX_RETRIES, getReconnectDelay, getRecoverySteerId } from './start';
 import { settleAfterRetryCeiling } from './ceiling';
 import { restoreReleasedSource } from './steers';
 import { recoverMissingStream } from './missing';
+import { noteShutdownCut } from '../../snotra/resumeWatch'; // fork (snotra)
 
 /**
  * Server-sent error event (event: error with data) - no responseCode.
@@ -63,6 +64,7 @@ async function handleServedError(
   }
 
   host.logger.log('ResumableSSE', 'Error type check:', { isKnownError, errorString });
+  noteShutdownCut(errorString, recoveryConvoId); // fork (snotra): see snotra/resumeWatch.ts
 
   // Display the error to user via errorHandler
   if (typeof data === 'object' && data.conversation?.conversationId === recoveryConvoId) {

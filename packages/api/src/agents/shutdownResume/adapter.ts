@@ -1,4 +1,3 @@
-import { logger } from '@librechat/data-schemas';
 import { isEphemeralAgentId, SHUTDOWN_RESUME_INPUT } from 'librechat-data-provider';
 import type {
   AgentMethods,
@@ -15,6 +14,7 @@ import { countConsecutiveResumes, decideShutdownResume, withInterruptedToolOutpu
 import { BACKGROUND_TOOL_COMPLETION_SOURCE } from '../backgroundCompletionWakeup';
 import { AgentTriggerExecutionError } from '../triggers/host';
 import { getQueuedTurnDeferral } from '../precedence';
+import { logShutdownResume } from './log';
 
 const MESSAGE_SELECT =
   'messageId parentMessageId isCreatedByUser text content unfinished createdAt';
@@ -44,7 +44,7 @@ export interface ShutdownResumeAdapterDeps {
     Partial<Pick<AgentTriggerDeliveryMethods, 'listPendingAgentBackgroundToolCompletions'>> &
     QueuedTurnPrecedenceMethods;
   getGenerationJob: (conversationId: string) => Promise<GenerationState | null | undefined>;
-  /** `endpoints.agents.shutdownResume` of the instance that delivers the resume. */
+  /** `snotra.shutdownResume` of the instance that delivers the resume. */
   getConfig: () => TShutdownResumeConfig | undefined | Promise<TShutdownResumeConfig | undefined>;
   now?: () => number;
 }
@@ -105,11 +105,8 @@ export function createShutdownResumeAdapter(deps: ShutdownResumeAdapterDeps) {
         sourceId: BACKGROUND_TOOL_COMPLETION_SOURCE,
       });
       return pending.completions.length > 0;
-    } catch (error) {
-      logger.warn('[shutdown-resume] Background commands cannot be read; the resume waits', {
-        conversationId,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch {
+      logShutdownResume({ event: 'waiting', reason: 'BACKGROUND_STATE_UNREADABLE' });
       throw retry(
         'The resume waits for the background commands to be readable.',
         'BACKGROUND_TOOL_STATE_UNAVAILABLE',
@@ -133,6 +130,7 @@ export function createShutdownResumeAdapter(deps: ShutdownResumeAdapterDeps) {
     }
     const config = await deps.getConfig();
     if (config == null || config.enabled === false) {
+      logShutdownResume({ event: 'dropped', reason: 'DISABLED' });
       return { status: 'settled' };
     }
     const { userId } = envelope.principal;
@@ -181,9 +179,9 @@ export function createShutdownResumeAdapter(deps: ShutdownResumeAdapterDeps) {
       maxConsecutive: config.maxConsecutive,
     });
     if (!decision.resume || resumeFrom == null) {
-      logger.info('[shutdown-resume] The resume is dropped', {
-        conversationId,
-        reason: decision.resume ? 'No message to resume from.' : decision.reason,
+      logShutdownResume({
+        event: 'dropped',
+        reason: decision.resume ? 'NOTHING_SAVED' : decision.reason,
       });
       return { status: 'settled' };
     }
@@ -197,6 +195,7 @@ export function createShutdownResumeAdapter(deps: ShutdownResumeAdapterDeps) {
         });
       }
     }
+    logShutdownResume({ event: 'started' });
     return { status: 'ready', input: SHUTDOWN_RESUME_INPUT, parentMessageId: resumeFrom.messageId };
   };
 }

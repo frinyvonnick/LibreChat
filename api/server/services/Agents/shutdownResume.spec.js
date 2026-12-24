@@ -4,6 +4,7 @@ const mockRegisterShutdownResumeDeposit = jest.fn();
 const mockGenerationJobManager = {
   getJob: jest.fn(async () => null),
   listOwnedActiveJobs: jest.fn(async () => []),
+  ownedJobsDrainedAtShutdown: false,
 };
 const mockGetAppConfig = jest.fn();
 
@@ -12,7 +13,11 @@ jest.mock('@librechat/api', () => ({
   registerShutdownResumeDeposit: (...args) => mockRegisterShutdownResumeDeposit(...args),
   GenerationJobManager: mockGenerationJobManager,
 }));
-jest.mock('~/models', () => ({ getMessages: jest.fn(), updateMessage: jest.fn() }));
+jest.mock('~/models', () => ({
+  getMessages: jest.fn(),
+  updateMessage: jest.fn(),
+  expediteAgentTriggerDeliveries: jest.fn(),
+}));
 jest.mock('~/server/services/Config', () => ({
   getAppConfig: (...args) => mockGetAppConfig(...args),
 }));
@@ -87,5 +92,16 @@ describe('shutdown resume composition (fork snotra)', () => {
 
     registerShutdownResume({ appConfig: undefined, enqueue });
     expect(mockRegisterShutdownResumeDeposit.mock.calls[1][0].getConfig()).toBeUndefined();
+  });
+
+  it('releases the resumes early through the queue, once every owned generation drained', () => {
+    const { registerShutdownResume } = require('./shutdownResume');
+    registerShutdownResume({ appConfig: undefined, enqueue: jest.fn() });
+    const [deps] = mockRegisterShutdownResumeDeposit.mock.calls[0];
+
+    expect(deps.expedite).toBe(require('~/models').expediteAgentTriggerDeliveries);
+    expect(deps.ownedJobsDrained()).toBe(false);
+    mockGenerationJobManager.ownedJobsDrainedAtShutdown = true;
+    expect(deps.ownedJobsDrained()).toBe(true);
   });
 });

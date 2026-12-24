@@ -3,6 +3,7 @@ import { useStore } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import type { TAgentQueuedTurnReceipt } from 'librechat-data-provider';
 import { revealedQueuedTurnFamily } from '../../steer/atoms';
+import { useShutdownResumeWatched } from '../../../snotra/useResumeWatch'; // fork (snotra)
 import { isQueuedTurnSuccessorOwed } from '../../../core';
 import { useChatHost } from '../../chat/host';
 import { useStreamHost } from '../host';
@@ -187,8 +188,9 @@ export function useOwedSuccessor({
    * polls, so the heartbeat this keeps alive is what the status read re-arms on.
    */
   const useExpectedRuns = streamHost.useExpectedRuns ?? expectsNone;
+  const shutdownResumeWatched = useShutdownResumeWatched(conversationId ?? ''); // fork (snotra)
   const runsExpected =
-    useExpectedRuns(conversationId ?? '') &&
+    (useExpectedRuns(conversationId ?? '') || shutdownResumeWatched) && // fork (snotra)
     !!conversationId &&
     conversationId !== Constants.NEW_CONVO;
   const { data: activeJobsData, dataUpdatedAt: activeJobsUpdatedAt } = streamHost.useActiveJobs(
