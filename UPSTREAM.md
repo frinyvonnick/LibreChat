@@ -2494,3 +2494,54 @@ Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api
 - Alors il passe tel quel
 
 Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« leaves any other subagent result alone » ; « replaces nothing for a tool other than subagent, or a subagent that finished »)
+
+### Fonctionnalité : un sous-agent est prévenu que ses tours s'épuisent
+
+Slug : subagent-step-budget
+
+Le hook de l'amont qui annonce « il te reste peu de tours » (`packages/api/src/agents/stepBudget.ts`)
+saute exprès les sous-agents : il tient un seul compteur pour le tour racine, contre la limite
+racine, et y compter les tours d'un enfant aurait mangé le budget du parent avec une limite qui
+n'est pas la sienne (relecture de la PR amont #15486). Cette raison tient : le hook de l'amont
+reste tel quel. Un sous-agent n'était donc jamais prévenu et heurtait son mur en plein appel
+(tour du 24/12). Un second hook, dans `packages/api/src/snotra/subagentStepBudget.ts`, prend les
+lots que l'amont saute, tient un compteur par exécution d'enfant, repéré par le run de la dernière entrée de son
+`executionContext.ancestry` (deux copies du même agent comptent à part, en même temps ou l'une
+après l'autre ; `hookSessionId` ne convient pas : le SDK y met le run du parent, le même pour
+toutes les copies) et compte contre la limite que le SDK donne à cet enfant
+(`maxTurns × 3`, d'après la `recursion_limit` de l'agent). `run.ts` garde son enregistrement ;
+`config.ts` et `stepBudget.ts` exportent le multiplicateur et le seuil de l'amont, sans les
+changer.
+
+Limite connue : le SDK ne lance ce hook qu'après un lot d'outils exécutés par événement (les
+outils de LibreChat) ; un lot qui ne contient que des appels `subagent` n'avance pas le compteur.
+Après une reprise sur carte d'approbation, le compteur de l'enfant repart de zéro.
+
+#### Scénario : un sous-agent lit l'avis avant sa limite
+
+- Étant donné un agent qui délègue à un sous-agent de `recursion_limit` 9, qui appelle un outil
+  à chaque tour sans jamais s'arrêter
+- Quand le sous-agent enchaîne ses tours d'outils
+- Alors son premier appel au modèle n'a pas d'avis, puis il lit « System notice: this turn has
+  about 3 more tool-calling rounds… », compté sur sa propre limite et non sur celle du parent
+
+Test : [`packages/api/src/snotra/subagentStepBudget.snotra.spec.ts`](packages/api/src/snotra/subagentStepBudget.snotra.spec.ts) (« reads the notice before its limit, counted on its own limit », vrai `createRun`, vrai SDK, outil exécuté par événement) ; non joué sur le boîtier
+
+#### Scénario : chaque exécution a son compteur, le tour racine reste à l'amont
+
+- Étant donné deux exécutions du même sous-agent, lancées l'une après l'autre puis dans le même
+  lot, et le tour racine
+- Quand chacune finit des lots d'outils
+- Alors chacune lit son propre décompte : rien à son premier appel, puis « about 3 more », puis
+  « about 2 more » ; un lot du tour racine ou un lot vide n'avance aucun compteur de ce hook
+
+Test : [`packages/api/src/snotra/subagentStepBudget.snotra.spec.ts`](packages/api/src/snotra/subagentStepBudget.snotra.spec.ts) (« gives a second run of the same agent its own count, one after the other » ; « gives two runs of the same agent their own count, in the same batch », vrai `createRun` et vrai SDK ; « counts each execution apart, two copies of one agent included », avec le contexte d'exécution que le SDK construit ; « keeps counting one execution without its lineage on its hook session » ; « warns a subagent against its own limit, not the root one » ; « leaves the root turn and empty batches to the upstream hook »)
+
+#### Scénario : la limite d'un enfant est celle que le SDK lui donne
+
+- Étant donné un arbre d'agents : sous-agent nommé, sous-agent chargé à la demande, membre d'un
+  graphe
+- Quand le hook cherche la limite d'un enfant par son identifiant
+- Alors il trouve `floor(recursion_limit / 3) × 3`, et la limite par défaut pour un agent inconnu
+
+Test : [`packages/api/src/snotra/subagentStepBudget.snotra.spec.ts`](packages/api/src/snotra/subagentStepBudget.snotra.spec.ts) (« gives each agent of the tree the limit the SDK gives its child run » ; « falls back to the default limit for an agent it never saw »)

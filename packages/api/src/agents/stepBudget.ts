@@ -22,7 +22,7 @@ const STEPS_RESERVED_FOR_FINAL_ANSWER = 1;
  * Three rounds is enough runway to finish a partially gathered answer while being
  * late enough that a normal short turn never sees the notice at all.
  */
-const WARN_AT_REMAINING_ROUNDS = 3;
+export const WARN_AT_REMAINING_ROUNDS = 3;
 
 /**
  * Upper bound on the tool-calling rounds still affordable after `roundsUsed` have

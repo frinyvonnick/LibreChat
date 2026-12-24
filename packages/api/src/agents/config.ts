@@ -32,7 +32,7 @@ export function resolveModelTransportTimeouts(
  * sync with the SDK so a subagent's effective recursion limit matches the
  * resolved value it is configured for.
  */
-const SUBAGENT_RECURSION_MULTIPLIER = 3;
+export const SUBAGENT_RECURSION_MULTIPLIER = 3;
 
 /** Whether a recursion limit can bound a run: a whole number of steps, at least one. */
 function isStepLimit(value: unknown): value is number {

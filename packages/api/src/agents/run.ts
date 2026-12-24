@@ -168,6 +168,10 @@ import {
   exemptAskUserQuestionFromApproval,
 } from '~/agents/hitl/policy';
 import {
+  createSubagentStepBudgetHook,
+  createSubagentRecursionLimitResolver,
+} from '~/snotra/subagentStepBudget';
+import {
   placesTurnContext,
   withPlacedTurnContext,
   conversationInstructionsFor,
@@ -4107,6 +4111,15 @@ export async function createRun({
     hooks: [
       createStepBudgetHook({
         recursionLimit: resolveRecursionLimit(agentsEndpointConfig, agents[0]),
+      }),
+    ],
+    internal: true,
+  });
+  /** Fork (snotra) subagent-step-budget: see `~/snotra/subagentStepBudget`. */
+  hooks.register('PostToolBatch', {
+    hooks: [
+      createSubagentStepBudgetHook({
+        resolveRecursionLimit: createSubagentRecursionLimitResolver(agents, agentsEndpointConfig),
       }),
     ],
     internal: true,
