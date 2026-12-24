@@ -20,6 +20,7 @@ import type {
 } from '~/types/skill';
 import type { ISkillUploadIntentDocument } from '~/types/skillDeletion';
 import type { IAgent } from '~/types/agent';
+import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
 import { createSkillLifecycleMethods } from './skillLifecycle';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { createSkillRevisionMethods } from './skillRevision';
@@ -27,7 +28,6 @@ import { isValidObjectIdString } from '~/utils/objectId';
 import { stripYamlTrailingComment } from '~/utils/yaml';
 import { createListingMethods } from './listing';
 import { escapeRegExp } from '~/utils/string';
-import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
 import { untrackInstalls } from './installs';
 import { purgeUsage } from './usageScope';
 import logger from '~/config/winston';

@@ -20,12 +20,12 @@ import type { SkillsHandlers, SkillsHandlersDeps } from './handlers';
 import type { AgentManagementReadDeps } from '../agents/reads';
 import type { ServerRequest } from '~/types';
 import { agentManagementListSchema, mapAgentManagementError } from '../agents/management';
+import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 import { isContentFilterError } from '../middleware/contentFilter';
 import { checkAccessWithRequestCache } from '../middleware/access';
 import { assertSkillFileContentAllowed } from './protection';
 import { getDeploymentSkillById } from './deployment';
 import { resolveSkillFilePathParam } from './path';
-import { getAgentManagementTenantId } from '../snotra/agentManagementTenant';
 
 const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
 const fields = {
