@@ -204,6 +204,7 @@ import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { supportsQueuedCompaction } from '~/agents/queuedCompaction';
 import { giveSelfCopyRunFileTools } from './files/sister-copy-run';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
+import { sendDynamicSystemTailApart } from '~/snotra/systemTail';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
 import { shareDeferredDefinitions } from '~/agents/deferral';
@@ -3611,6 +3612,11 @@ export async function createRun({
       { provider, model: selfModel },
       { toolDefinitions, toolRegistry },
     );
+    sendDynamicSystemTailApart(llmConfig, {
+      provider,
+      endpoint: agent.endpoint,
+      instructions: systemContent,
+    }); // Fork (snotra) dynamic-system-tail.
     const agentInput: AgentInputs = {
       provider,
       endpoint: agent.endpoint ?? provider,

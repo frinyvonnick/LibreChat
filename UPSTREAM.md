@@ -2108,3 +2108,66 @@ d'Yvonnick), il reste accepté dans une conversation.
 - Alors le refus s'affiche en français
 
 Test : [`client/src/locales/snotra/projectFileType.snotra.spec.ts`](client/src/locales/snotra/projectFileType.snotra.spec.ts) (« says in French that a project file type is not supported ») ; non vérifié en prod : rejouer l'essai G2 du carnet de QA de Snotra
+
+### Fonctionnalité : la fin de la consigne part dans un second message système
+
+Slug : dynamic-system-tail
+
+Pour l'endpoint du boîtier seulement. `@librechat/agents` colle en un seul message système,
+séparés par une ligne vide, la consigne stable de l'agent (`instructions` : son texte et les
+consignes de ses serveurs MCP), la doc des outils programmatiques écrite par le SDK, les consignes
+de conversation, puis la fin qui change (`additional_instructions` : note de la recherche de
+fichiers, garde de mémoire, catalogue des skills, souvenirs). Le gabarit de chat de Qwen4 ne peut
+alors placer ses outils qu'avant ou après ce message entier : avant, le modèle écrit « Boujour »
+ou « Bjr » (bug B4, 8 fautes sur 20 le 24/12) ; après, un souvenir ajouté passe devant les outils
+et le serveur relit tout le prompt. Le fork envoie tout ce qui suit la consigne dans un second
+message système ; le gabarit du boîtier met les outils entre les deux.
+
+La coupe se fait sur le corps de la requête HTTP, par le `fetch` du client OpenAI de l'agent
+([`packages/api/src/snotra/systemTail.ts`](packages/api/src/snotra/systemTail.ts), une ligne
+d'appel dans `packages/api/src/agents/run.ts`) : le SDK compte, élague et résume toujours un seul
+message système. Un premier message système qui ne commence pas par la consigne exacte suivie
+d'une ligne vide (préambule de passage de relais, cache de fournisseur en blocs) part tel quel.
+Seuls les noms de l'endpoint du boîtier dans le `librechat.yaml` de Snotra coupent
+(`Qwen4-35B-A3B` et son ancien nom `Inkling`, liste `BOX_ENDPOINTS`) : un autre endpoint
+compatible OpenAI peut tourner sous un gabarit qui refuse un second message système, ou qui le
+rend sans rien placer entre les deux, et n'y gagnerait rien. Les endpoints natifs ne changent pas
+non plus. Renommer l'endpoint du boîtier dans le yaml demande d'ajouter le nouveau nom à la liste.
+
+Pourquoi pas un réglage : `endpoints.agents.promptCache.stableContext` sort les souvenirs du
+message système, mais les envoie dans le message de la personne, et ne touche pas au placement
+des outils, qui revient au gabarit. Il n'a jamais été activé dans le `librechat.yaml` de Snotra.
+
+#### Scénario : la consigne puis sa fin, en deux messages système
+
+- Étant donné un agent avec mémoire sur l'endpoint du boîtier, sans `stableContext`
+- Quand le modèle reçoit la requête
+- Alors le premier message est la consigne de l'agent seule, le second, système lui aussi, porte
+  la garde de mémoire et les souvenirs
+
+Test : [`api/server/controllers/agents/__tests__/client.systemTail.snotra.spec.js`](api/server/controllers/agents/__tests__/client.systemTail.snotra.spec.js) (« sends the instructions, then the memories, as two system messages, the first unchanged when the memories change ») : le vrai `createRun`, le vrai graphe du SDK et le vrai client OpenAI, avec un `fetch` qui joue llama-server ; [`packages/api/src/snotra/systemTail.spec.ts`](packages/api/src/snotra/systemTail.spec.ts) (« sends the stable instructions, then the dynamic tail, as two system messages »)
+
+#### Scénario : le boîtier sous son ancien nom coupe aussi
+
+- Étant donné un agent enregistré sur l'endpoint `Inkling`, ancien nom du boîtier
+- Quand la requête part
+- Alors la consigne et sa suite partent en deux messages système
+
+Test : [`packages/api/src/snotra/systemTail.spec.ts`](packages/api/src/snotra/systemTail.spec.ts) (« splits for the box under its former name too »)
+
+#### Scénario : un souvenir ajouté ne change pas le premier message
+
+- Étant donné deux tours d'une conversation, un souvenir ajouté entre les deux
+- Quand le second tour part
+- Alors son premier message est identique, à l'octet près, à celui du premier tour
+
+Test : [`api/server/controllers/agents/__tests__/client.systemTail.snotra.spec.js`](api/server/controllers/agents/__tests__/client.systemTail.snotra.spec.js) (même test) ; [`packages/api/src/snotra/systemTail.spec.ts`](packages/api/src/snotra/systemTail.spec.ts) (« keeps the first message byte for byte when only the dynamic tail changes »)
+
+#### Scénario : rien ne change quand la coupe n'a pas lieu d'être
+
+- Étant donné un endpoint natif, un endpoint custom autre que le boîtier, un agent sans consigne,
+  ou un message système qui ne commence pas par la consigne
+- Quand la requête part
+- Alors son corps et son en-tête `content-length` sont ceux du client OpenAI
+
+Test : [`packages/api/src/snotra/systemTail.spec.ts`](packages/api/src/snotra/systemTail.spec.ts) (« sends the request as it is when the system message does not start with the instructions » ; « changes nothing for a native endpoint, or without instructions » ; « changes nothing for a custom endpoint other than the box, whose template may refuse a second system message » ; « leaves the shared configuration of the agent untouched ») ; non vérifié en prod : B4 (« Dis-moi bonjour en une phrase ») sur le compte de test, après la pose du gabarit du boîtier
