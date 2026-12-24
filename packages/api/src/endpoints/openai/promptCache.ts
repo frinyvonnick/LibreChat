@@ -579,6 +579,10 @@ const agentInputDispositions: Record<keyof AgentInputs, PromptCacheDisposition> 
   ),
   maxContextTokens: excluded('Context budget. Governs history, never the prefix.'),
   maxToolResultChars: excluded('Truncates tool results, which are conversation content.'),
+  /** Fork (snotra) agent-budget. */
+  finalAnswerAtLimit: excluded(
+    'Changes only the last model call of a run, which drops the tools and appends a closing instruction; every other call keeps the configured prefix.',
+  ),
   toolSchemaTokens: excluded('Precomputed token count of schemas already hashed above.'),
   summarizationEnabled: excluded('Whether a separate summarization request may run.'),
   summarizeOnly: excluded(

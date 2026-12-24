@@ -74,16 +74,19 @@ function applyToAgent(
   }
 }
 
-/** Sets the budget on every agent of `graphConfig`, in place; does nothing without a budget. */
+/**
+ * Sets the budget on every agent of `graphConfig`, in place; does nothing without a budget. A
+ * legacy graph config, which has no `agents`, is left alone.
+ */
 export function applyAgentBudget(
-  graphConfig: { agents?: readonly unknown[] },
+  graphConfig: object,
   budget: AgentBudgetSettings | undefined,
 ): void {
-  if (budget == null) {
+  if (budget == null || !('agents' in graphConfig) || !Array.isArray(graphConfig.agents)) {
     return;
   }
   const seen = new Set<object>();
-  for (const agent of graphConfig.agents ?? []) {
+  for (const agent of graphConfig.agents as unknown[]) {
     applyToAgent(agent as BudgetAgentInputs, budget, seen);
   }
 }
