@@ -28,6 +28,7 @@ import {
   initSubagentTickerState,
 } from '../../core';
 import { REDACTED_REASONING_MARKER } from './redaction';
+import { SUBAGENT_LIVE_CONTENT_CAPS, keptLiveParts } from '../../snotra/subagentLiveCaps';
 
 /**
  * Progress bucket captured per subagent tool call. Populated as
@@ -103,7 +104,7 @@ const MAX_PENDING_SEQUENCE_EVENTS = 100;
 const MAX_PENDING_SEQUENCE_BYTES = 128 * 1024;
 const MAX_LIVE_ACTIVITY_ITEMS = 100;
 /** Evicted child calls kept per invocation for routing their files. */
-const MAX_EVICTED_TOOL_CALLS = 500;
+const MAX_EVICTED_TOOL_CALLS = SUBAGENT_LIVE_CONTENT_CAPS.maxEvictedToolCalls;
 const MAX_LIVE_ACTIVITY_BYTES = 64 * 1024;
 const MAX_SINGLE_ACTIVITY_ENCODED_BYTES = MAX_LIVE_ACTIVITY_BYTES - 2;
 const MAX_SINGLE_ACTIVITY_TEXT_BYTES = 60 * 1024;
@@ -216,28 +217,7 @@ const boundContentParts = (
   state: SubagentAggregatorState,
   ownerAgentId?: string,
 ): { parts: SubagentContentPart[]; state: SubagentAggregatorState } => {
-  const start = Math.max(0, parts.length - MAX_LIVE_ACTIVITY_ITEMS);
-  let offset = parts.length;
-  let totalBytes = 2;
-  let bounded: SubagentContentPart[] = [];
-  for (let index = parts.length - 1; index >= start; index -= 1) {
-    const partBytes = encodedBytes(parts[index]);
-    const separatorBytes = bounded.length === 0 ? 0 : 1;
-    if (totalBytes + separatorBytes + partBytes > MAX_LIVE_ACTIVITY_BYTES) {
-      if (bounded.length === 0) {
-        bounded = [boundSingletonPart(parts[index])];
-        offset = index;
-      }
-      break;
-    }
-    bounded.unshift(parts[index]);
-    offset = index;
-    totalBytes += separatorBytes + partBytes;
-  }
-  if (encodedBytes(bounded) > MAX_LIVE_ACTIVITY_BYTES) {
-    bounded = [];
-    offset = parts.length;
-  }
+  const { bounded, offset } = keptLiveParts(parts, boundSingletonPart);
   const rebase = (index: number | null): number | null =>
     index != null && index >= offset && index - offset < bounded.length ? index - offset : null;
   const toolCallIndexById = Object.fromEntries(

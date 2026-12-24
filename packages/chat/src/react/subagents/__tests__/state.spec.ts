@@ -7,6 +7,12 @@ import { act, renderHook } from '@testing-library/react';
 import { createStore, Provider as JotaiProvider } from 'jotai';
 import type { SubagentUpdateEvent } from 'librechat-data-provider';
 import type { SubagentProgress } from '../state';
+import { SUBAGENT_LIVE_CONTENT_CAPS } from '../../../snotra/subagentLiveCaps';
+
+/** Fork (snotra): the live caps keep the whole child; see `snotra/subagentLiveCaps.ts`. */
+const { maxParts, maxEncodedBytes, maxEvictedToolCalls } = SUBAGENT_LIVE_CONTENT_CAPS;
+/** A part past the whole live budget, which still falls back to the bounded singleton. */
+const PAST_BUDGET_REPEATS = Math.ceil(maxEncodedBytes / 3);
 import {
   closeParentSubagentProgress,
   reduceSubagentProgress,
@@ -327,7 +333,7 @@ describe('reduceSubagentProgress', () => {
     const progress = reduceSubagentProgress(null, [
       update({
         activityEventId: 'large-activity',
-        data: { delta: { content: [{ type: 'text', text: 'x'.repeat(96 * 1024) }] } },
+        data: { delta: { content: [{ type: 'text', text: 'x'.repeat(maxEncodedBytes + 1024) }] } },
       }),
     ]);
 
@@ -341,7 +347,7 @@ describe('reduceSubagentProgress', () => {
     const progress = reduceSubagentProgress(null, [
       update({
         activityEventId: 'escaped-activity',
-        data: { delta: { content: [{ type: 'text', text: '\\"'.repeat(48 * 1024) }] } },
+        data: { delta: { content: [{ type: 'text', text: '\\"'.repeat(PAST_BUDGET_REPEATS) }] } },
       }),
     ]);
 
@@ -360,7 +366,7 @@ describe('reduceSubagentProgress', () => {
         data: {
           stepDetails: {
             type: 'tool_calls',
-            tool_calls: [{ id: 'tool', name: 'search', args: '\\"'.repeat(48 * 1024) }],
+            tool_calls: [{ id: 'tool', name: 'search', args: '\\"'.repeat(PAST_BUDGET_REPEATS) }],
           },
         },
       }),
@@ -373,7 +379,7 @@ describe('reduceSubagentProgress', () => {
             tool_call: {
               id: 'tool',
               name: 'search',
-              output: '\\\\'.repeat(48 * 1024),
+              output: '\\\\'.repeat(PAST_BUDGET_REPEATS),
               progress: 1,
             },
           },
@@ -391,7 +397,7 @@ describe('reduceSubagentProgress', () => {
   });
 
   it('keeps the calls one batch evicts so their files keep an owner', () => {
-    const toolEvents = Array.from({ length: 120 }, (_, index) =>
+    const toolEvents = Array.from({ length: maxParts + 20 }, (_, index) =>
       update({
         activityEventId: `evicting-tool-${index}`,
         phase: 'run_step',
@@ -404,7 +410,7 @@ describe('reduceSubagentProgress', () => {
       }),
     );
     const bounded = reduceSubagentProgress(null, toolEvents);
-    expect(bounded?.contentParts).toHaveLength(100);
+    expect(bounded?.contentParts).toHaveLength(maxParts);
     expect(bounded?.aggregatorState.evictedToolCalls?.map((call) => call.id)).toEqual(
       Array.from({ length: 20 }, (_, index) => `evicting-call-${index}`),
     );
@@ -414,10 +420,13 @@ describe('reduceSubagentProgress', () => {
     const key = 'memory-message\u0000memory-call\u00000';
     rememberSubagentChildCalls(
       key,
-      Array.from({ length: 520 }, (_, index) => ({ id: `remembered-${index}` })),
+      Array.from({ length: maxEvictedToolCalls + 20 }, (_, index) => ({
+        id: `remembered-${index}`,
+      })),
     );
-    const ids = new Set(['remembered-0', 'remembered-519']);
-    expect(rememberedSubagentChildCalls(key, ids)).toEqual([{ id: 'remembered-519' }]);
+    const last = `remembered-${maxEvictedToolCalls + 19}`;
+    const ids = new Set(['remembered-0', last]);
+    expect(rememberedSubagentChildCalls(key, ids)).toEqual([{ id: last }]);
     removeSubagentProgressAtoms(key);
     expect(rememberedSubagentChildCalls(key, ids)).toEqual([]);
   });
@@ -446,7 +455,7 @@ describe('reduceSubagentProgress', () => {
   });
 
   it('keeps only the newest bounded activity and continues folding afterward', () => {
-    const toolEvents = Array.from({ length: 120 }, (_, index) =>
+    const toolEvents = Array.from({ length: maxParts + 20 }, (_, index) =>
       update({
         activityEventId: `tool-${index}`,
         phase: 'run_step',
@@ -467,8 +476,8 @@ describe('reduceSubagentProgress', () => {
       }),
     ]);
 
-    expect(bounded?.contentParts).toHaveLength(100);
-    expect(continued?.contentParts).toHaveLength(100);
+    expect(bounded?.contentParts).toHaveLength(maxParts);
+    expect(continued?.contentParts).toHaveLength(maxParts);
     expect(continued?.contentParts.slice(-1)[0]).toEqual({
       type: ContentTypes.TEXT,
       text: 'Final answer.',
@@ -730,7 +739,7 @@ describe('replay prefix projection reconciliation', () => {
     });
     const previous = reduceSubagentProgress(
       null,
-      Array.from({ length: 80 }, (_, i) => tool(i + 20)),
+      Array.from({ length: maxParts }, (_, i) => tool(i + 20)),
       'detached',
       false,
     );
@@ -739,11 +748,13 @@ describe('replay prefix projection reconciliation', () => {
       Array.from({ length: 20 }, (_, i) => tool(i)),
       false,
     );
-    expect(progress?.contentParts.length).toBeLessThanOrEqual(100);
+    expect(progress?.contentParts.length).toBeLessThanOrEqual(maxParts);
     expect(
       new TextEncoder().encode(JSON.stringify(progress?.contentParts)).byteLength,
-    ).toBeLessThanOrEqual(65_536);
-    expect(progress?.contentParts.slice(-1)[0]).toMatchObject({ tool_call: { id: 'tool-99' } });
+    ).toBeLessThanOrEqual(maxEncodedBytes);
+    expect(progress?.contentParts.slice(-1)[0]).toMatchObject({
+      tool_call: { id: `tool-${maxParts + 19}` },
+    });
   });
 });
 
@@ -1016,10 +1027,10 @@ describe('cumulative omission receipts independent of projection eviction', () =
       progress = reduceSubagentReplay(progress, replay, false);
       expect(progress?.droppedCount).toBe(9);
       expect(progress?.omissionEventKeys).toHaveLength(3);
-      expect(progress?.contentParts.length).toBeLessThanOrEqual(100);
+      expect(progress?.contentParts.length).toBeLessThanOrEqual(maxParts);
       expect(
         new TextEncoder().encode(JSON.stringify(progress?.contentParts)).byteLength,
-      ).toBeLessThanOrEqual(65_536);
+      ).toBeLessThanOrEqual(maxEncodedBytes);
     },
   );
 });
@@ -1418,10 +1429,10 @@ describe('message-step phase replay provenance', () => {
       text(i + 1, 'x'.repeat(1_000), 'task', `message-${i}`),
     );
     const progress = reduceSubagentProgress(null, parts, 'detached', false);
-    expect(progress?.contentParts.length).toBeLessThanOrEqual(100);
+    expect(progress?.contentParts.length).toBeLessThanOrEqual(maxParts);
     expect(
       new TextEncoder().encode(JSON.stringify(progress?.contentParts)).byteLength,
-    ).toBeLessThanOrEqual(65_536);
+    ).toBeLessThanOrEqual(maxEncodedBytes);
     expect(progress?.contentParts.slice(-1)[0]).toMatchObject({ stepId: 'message-109' });
   });
 });

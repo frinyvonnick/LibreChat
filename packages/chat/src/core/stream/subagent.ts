@@ -2,6 +2,7 @@ import { Constants, ContentTypes } from 'librechat-data-provider';
 import type { TMessage, SubagentUpdateEvent } from 'librechat-data-provider';
 import type { StreamState, StepEffect } from './state';
 import { subagentProgressKey } from './state';
+import { releaseWaitingSubagents, resolveNestedInvocationKey } from '../../snotra/nestedSubagents';
 
 const resolveSubagentInvocationKey = (
   state: StreamState,
@@ -10,6 +11,8 @@ const resolveSubagentInvocationKey = (
 ): string | undefined => {
   const cached = state.subagentInvocations.get(payload.subagentRunId);
   if (cached != null) return cached;
+  const nested = resolveNestedInvocationKey(state, payload);
+  if (nested !== null) return nested;
   if (parentMessageId === '') return undefined;
 
   /** `runId` names the expected parent message. Until it arrives, buffer instead of claiming a
@@ -60,7 +63,7 @@ export function claimSubagentUpdate(
     state.pendingSubagents.delete(payload.subagentRunId);
   }
   const events = pending ? [...pending.events, payload] : [payload];
-  return [{ type: 'subagent', invocationKey, events }];
+  return [{ type: 'subagent', invocationKey, events }, ...releaseWaitingSubagents(state, payload)];
 }
 
 /**

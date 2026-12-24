@@ -9,6 +9,7 @@ import type {
   SubagentUpdateEvent,
   SandboxStartingEvent,
 } from 'librechat-data-provider';
+import { keyedPartIndex } from '../../snotra/childPanelKey';
 
 export type StepEvent =
   | { event: StepEvents.ON_RUN_STEP; data: Agents.RunStep }
@@ -110,12 +111,14 @@ export function resetStreamState(state: StreamState): void {
   state.pendingSubagents.clear();
 }
 
-/** Atom identity of one subagent tool-call content-part occurrence. */
+/** Atom identity of one subagent tool-call content-part occurrence. Fork (snotra): a card in a
+ *  child panel is keyed by its call alone, see `snotra/childPanelKey.ts`. */
 export const subagentProgressKey = (
   parentMessageId: string,
   toolCallId: string,
   partIndex: number,
-): string => `${parentMessageId}\u0000${toolCallId}\u0000${partIndex}`;
+): string =>
+  `${parentMessageId}\u0000${toolCallId}\u0000${keyedPartIndex(parentMessageId, partIndex)}`;
 
 export const toolTimingKey = (stepId: string, callId: string) => `${stepId}\u0000${callId}`;
 

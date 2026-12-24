@@ -1715,10 +1715,30 @@ sous-agent (arrêt ou erreur) a une part réservée de la taille de la liste. Au
 rechargement (coupure réseau, onglet revenu au premier plan), le panneau encore affiché repart du
 début rejoué au lieu de doubler son texte.
 
+Pendant le tour, le panneau garde tout ce que le sous-agent a fait. L'amont n'en gardait que les
+100 dernières parties dans 64 Kio : une réponse écrite dans un fichier, ou quelques pages lues,
+chassaient toutes les étapes d'avant, et un panneau fermé puis rouvert ne montrait plus que la
+dernière. Les plafonds sont nommés (`SUBAGENT_LIVE_CONTENT_CAPS` dans
+[`packages/chat/src/snotra/subagentLiveCaps.ts`](packages/chat/src/snotra/subagentLiveCaps.ts)) et la taille de chaque partie se mesure une
+fois. Un sous-agent lancé par un sous-agent (les copies d'un spécialiste, une par volet) montre
+ses étapes dans sa carte, au panneau de celui qui l'a lancé : l'amont cherchait son appel parmi
+les parties du message seulement, gardait ses mises à jour en attente pour de bon, et sa carte
+restait sur « Démarrage… » pendant qu'il travaillait
+([`packages/chat/src/snotra/nestedSubagents.ts`](packages/chat/src/snotra/nestedSubagents.ts), clé de la carte dans
+[`packages/chat/src/snotra/childPanelKey.ts`](packages/chat/src/snotra/childPanelKey.ts)).
+
 Limites connues : un sous-agent « threadé » (événements numérotés) n'est pas rejoué par ce
 chemin, il garde sa propre reprise par le flux d'activité détaché. Avec le magasin Redis, chaque
 morceau gardé relit et réécrit la liste dans le hash du job : non mesuré, la prod tourne avec le
-magasin en mémoire.
+magasin en mémoire. Après un rechargement pendant le tour, le panneau ne rebâtit que ce que
+`SUBAGENT_REPLAY_CAPS` a gardé (un million de caractères de JSON par réponse, pages lues
+comprises) : au-delà, les
+étapes du milieu manquent jusqu'à la fin du tour, où le message enregistré rend le sous-agent
+entier. Deux appels d'un même sous-agent qui porteraient le même identifiant d'appel partagent
+leur carte dans son panneau. Les segments de rejeu disjoints d'un sous-agent à événements
+numérotés gardent le budget de l'amont, 100 parties et 2 × 64 Kio, que ce correctif ne touche
+pas. Mémoire du navigateur : au pire environ 16 Mo par sous-agent en cours (8 Mio de JSON,
+tenus en chaînes JavaScript de deux octets par caractère).
 
 #### Scénario : quitter la conversation pendant le travail d'un sous-agent, puis y revenir
 
@@ -1735,6 +1755,22 @@ Test : [`packages/api/src/stream/__tests__/subagentReplay.spec.ts`](packages/api
 - Alors le panneau montre une seule fois ce qui était déjà écrit, puis la suite en direct
 
 Test : [`packages/chat/src/react/subagents/__tests__/replayRestart.spec.ts`](packages/chat/src/react/subagents/__tests__/replayRestart.spec.ts) (« rebuilds from the replayed updates instead of doubling its text » ; « keeps the panel of another run, and numbered updates as they are ») ; non joué en navigateur
+
+#### Scénario : le panneau d'un sous-agent qui a beaucoup travaillé garde toutes ses étapes
+
+- Étant donné un spécialiste qui pense, charge un skill, lit une dizaine de pages, puis écrit une réponse longue dans un fichier, le tout au-delà de 64 Kio
+- Quand la personne ouvre son panneau pendant le tour, y compris après l'avoir fermé
+- Alors le panneau montre toutes les étapes depuis la première pensée, dans l'ordre, la réponse écrite en entier
+
+Test : [`packages/chat/src/snotra/__tests__/subagentLiveCaps.spec.ts`](packages/chat/src/snotra/__tests__/subagentLiveCaps.spec.ts) (« keeps every step of a child whose history passes the upstream 64 KiB and 100 parts » ; « keeps a written answer of more than 60 KiB whole » ; « still bounds the live activity, by its named caps » ; « remembers as many calls that left the live view as the view itself holds ») ; aucun test n'ouvre ni ne ferme le panneau : ils prouvent que l'état qu'il lit garde tout, et qu'il relise cet état en se rouvrant se lit dans le code (`panelStore.useProgress` de `panel.tsx`) ; non joué en navigateur : rejouer avec l'agent Recherche web sur une question à plusieurs volets, panneau fermé et rouvert après l'écriture de `reponse.md`
+
+#### Scénario : les sous-agents qu'un sous-agent lance
+
+- Étant donné l'agent Snotra qui confie une recherche large au spécialiste Recherche web, qui lance quatre copies de lui-même, une par volet
+- Quand la personne ouvre le panneau du spécialiste pendant que les copies travaillent, puis la carte d'une copie
+- Alors chaque carte de copie montre ce que fait la copie (pensée, recherches, pages lues), pas « Démarrage… », et son panneau montre ses étapes depuis la première ; il en va de même si le panneau du spécialiste s'ouvre avant que le message ait reçu sa première synchronisation
+
+Test : [`packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts`](packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts) (« routes a copy started by the child to its card in the child panel » ; « releases a copy buffered before the message sync, after its parent child » ; « never claims a call of the message for a copy whose parent child is unknown » ; « keys a card in a child panel by its call, whatever its place in the child content » ; « routes a subagent three levels down to its card in the copy panel » ; « releases a waiting copy as soon as its parent child is claimed by its own update ») ; non joué en navigateur : rejouer avec l'agent Snotra sur une question large (« tout ce qu'il faut savoir pour… »), puis recharger la page après la fin du tour et rouvrir une copie
 
 ### Fonctionnalité : un compte machine gère les agents sans organisation (tenant)
 
