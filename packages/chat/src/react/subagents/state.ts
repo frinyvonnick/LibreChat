@@ -27,8 +27,8 @@ import {
   initSubagentAggregatorState,
   initSubagentTickerState,
 } from '../../core';
-import { REDACTED_REASONING_MARKER } from './redaction';
 import { SUBAGENT_LIVE_CONTENT_CAPS, keptLiveParts } from '../../snotra/subagentLiveCaps';
+import { REDACTED_REASONING_MARKER } from './redaction';
 
 /**
  * Progress bucket captured per subagent tool call. Populated as

@@ -1,8 +1,8 @@
 import { Constants, ContentTypes } from 'librechat-data-provider';
 import type { TMessage, SubagentUpdateEvent } from 'librechat-data-provider';
 import type { StreamState, StepEffect } from './state';
-import { subagentProgressKey } from './state';
 import { releaseWaitingSubagents, resolveNestedInvocationKey } from '../../snotra/nestedSubagents';
+import { subagentProgressKey } from './state';
 
 const resolveSubagentInvocationKey = (
   state: StreamState,
