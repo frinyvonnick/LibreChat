@@ -25,6 +25,7 @@ import {
   MAX_APP_VIEW_HEIGHT,
 } from '~/utils/mcpApps';
 import { appViewSandbox, useDedicatedSandboxes } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
+import { useMCPAppSurfaceAdapter } from '~/snotra/mcpAppDisplay'; // fork (snotra)
 import {
   useOptionalMessagesOperations,
   useIsMessagesViewReadOnly,
@@ -213,6 +214,7 @@ export function useAppBridge({
   onLoadedRef.current = onLoaded;
   onTeardownRef.current = onTeardown;
   onFailedRef.current = onFailed;
+  const adaptToSurface = useMCPAppSurfaceAdapter(); // fork (snotra)
   useEffect(() => {
     const iframe = iframeRef.current;
     const serverName = resource.serverName;
@@ -318,6 +320,7 @@ export function useAppBridge({
         hostContext,
       },
     );
+    adaptToSurface(bridge, iframe, hostContext, MAX_APP_VIEW_HEIGHT); // fork (snotra)
 
     const resizeObserver = new ResizeObserver(() => {
       if (cancelled) return;

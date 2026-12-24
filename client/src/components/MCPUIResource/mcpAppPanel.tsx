@@ -24,6 +24,11 @@ type MovedApp = { appKey: string; resource: UIResource; interactive?: boolean };
 const movedAppAtom = atom<MovedApp | null>(null);
 /** Servers whose Apps stay in the thread: the person closed the pane on one of them. */
 const suppressedServersAtom = atom<ReadonlySet<string>>(new Set<string>());
+/** The key of the App leaving the pane for the thread, where its card reopens it. */
+const returningKeyAtom = atom<string | null>(null);
+
+/** How long an App sent back to the thread waits for its card to reopen it; past that it is dropped. */
+export const RETURNING_APP_MAX_AGE_MS = 5_000;
 /** The latest App of the conversation naming each page, by the page's origin. */
 const appPagesAtom = atom<Readonly<Record<string, MovedApp>>>({});
 
@@ -32,6 +37,12 @@ type MCPAppPanelValue = {
   shownKey: string | null;
   show: (appKey: string, resource: UIResource, interactive?: boolean) => void;
   hide: () => void;
+  /** Closes the pane and reopens its App in the thread, from its card or from the App itself. */
+  bringBack: () => void;
+  /** The key of the App `bringBack` sends to the thread, until its card reopens it. */
+  returningKey: string | null;
+  /** Called by the card once it reopened the App. */
+  returned: () => void;
   /** Whether the Apps of this server stay in the thread instead of opening on their own. */
   isSuppressed: (serverName: string | undefined) => boolean;
   /** Records that this App shows the page at `pageUrl`. */
@@ -86,10 +97,15 @@ export function MCPAppPanelProvider({ children }: { children: React.ReactNode })
   const resetCurrentArtifactId = useResetRecoilState(store.currentArtifactId);
   const setVisible = useSetRecoilState(store.artifactsVisibility);
   const [suppressed, setSuppressed] = useAtom(suppressedServersAtom);
+  const [returningKey, setReturningKey] = useAtom(returningKeyAtom);
   const jotaiStore = useStore();
+
+  /* Set by `bringBack` before the pane closes, which Recoil and Jotai may commit apart. */
+  const sendingBack = useRef(false);
 
   const show = useCallback(
     (appKey: string, resource: UIResource, interactive = false) => {
+      sendingBack.current = false;
       /* Opening an App of a server is what lifts its suppression, as in Claude. */
       if (resource.serverName != null) {
         const serverName = resource.serverName;
@@ -100,6 +116,7 @@ export function MCPAppPanelProvider({ children }: { children: React.ReactNode })
           return next;
         });
       }
+      setReturningKey(null);
       setMoved({ appKey, resource, interactive });
       setArtifacts((previous) => ({
         ...(previous ?? {}),
@@ -114,7 +131,7 @@ export function MCPAppPanelProvider({ children }: { children: React.ReactNode })
       setCurrentArtifactId(MCP_APP_ARTIFACT_ID);
       setVisible(true);
     },
-    [setMoved, setSuppressed, setArtifacts, setCurrentArtifactId, setVisible],
+    [setMoved, setSuppressed, setReturningKey, setArtifacts, setCurrentArtifactId, setVisible],
   );
 
   const hide = useCallback(() => {
@@ -125,16 +142,31 @@ export function MCPAppPanelProvider({ children }: { children: React.ReactNode })
   const shownKey =
     visible && currentArtifactId === MCP_APP_ARTIFACT_ID ? (moved?.appKey ?? null) : null;
 
+  const bringBack = useCallback(() => {
+    sendingBack.current = true;
+    setReturningKey(shownKey);
+    hide();
+  }, [shownKey, setReturningKey, hide]);
+  const returned = useCallback(() => setReturningKey(null), [setReturningKey]);
+  useEffect(() => {
+    if (returningKey == null) return;
+    const timer = setTimeout(() => setReturningKey(null), RETURNING_APP_MAX_AGE_MS);
+    return () => clearTimeout(timer);
+  }, [returningKey, setReturningKey]);
+
   /* The pane closing while it shows an App suppresses that App's server; showing something else
-   * in the pane does not. */
+   * in the pane, or sending the App back to the thread, does not. */
   const shownServer = useRef<string | null>(null);
   useEffect(() => {
     const previous = shownServer.current;
     shownServer.current = shownKey != null ? (moved?.resource.serverName ?? null) : null;
     if (previous != null && !visible) {
-      setSuppressed((servers) =>
-        servers.has(previous) ? servers : new Set(servers).add(previous),
-      );
+      if (!sendingBack.current) {
+        setSuppressed((servers) =>
+          servers.has(previous) ? servers : new Set(servers).add(previous),
+        );
+      }
+      sendingBack.current = false;
     }
   }, [shownKey, visible, moved, setSuppressed]);
 
@@ -161,8 +193,18 @@ export function MCPAppPanelProvider({ children }: { children: React.ReactNode })
     [jotaiStore],
   );
   const value = useMemo(
-    () => ({ shownKey, show, hide, isSuppressed, registerPage, findPage }),
-    [shownKey, show, hide, isSuppressed, registerPage, findPage],
+    () => ({
+      shownKey,
+      show,
+      hide,
+      bringBack,
+      returningKey,
+      returned,
+      isSuppressed,
+      registerPage,
+      findPage,
+    }),
+    [shownKey, show, hide, bringBack, returningKey, returned, isSuppressed, registerPage, findPage],
   );
 
   return <MCPAppPanelContext.Provider value={value}>{children}</MCPAppPanelContext.Provider>;

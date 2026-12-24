@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Button } from '@librechat/client';
 import type { UIResource } from 'librechat-data-provider';
 import { useAutoOpenInPanel, useMCPAppPanel, useRegisterAppPage } from './mcpAppPanel';
@@ -32,7 +32,6 @@ export function useMCPAppPanelMove({
 }): { inPanel: boolean; moveToPanel: (() => void) | null; bringBack: () => void } {
   const panel = useMCPAppPanel();
   const inPanel = panel != null && panel.shownKey === appKey;
-  const [returnPending, setReturnPending] = useState(false);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -44,17 +43,18 @@ export function useMCPAppPanelMove({
   useAutoOpenInPanel(app, panel != null && !unavailable ? moveToPanel : null);
   useRegisterAppPage(appKey, app, interactive);
 
-  const bringBack = useCallback(() => {
-    setReturnPending(true);
-    panel?.hide();
-  }, [panel]);
+  /* The pane sends the App back, from this card or from the App asking for inline: the card that
+   * owns it reopens it here once the pane has let go. */
+  const bringBack = useCallback(() => panel?.bringBack(), [panel]);
+  const returning = panel != null && panel.returningKey === appKey;
+  const returned = panel?.returned;
 
   useEffect(() => {
-    if (returnPending && !inPanel) {
-      setReturnPending(false);
+    if (returning && !inPanel) {
+      returned?.();
       openRef.current();
     }
-  }, [returnPending, inPanel]);
+  }, [returning, inPanel, returned]);
 
   return { inPanel, moveToPanel: panel != null ? moveToPanel : null, bringBack };
 }

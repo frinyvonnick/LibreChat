@@ -8,6 +8,7 @@ import { useMCPAppsHost } from '~/Providers/MCPAppsPolicyContext';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
+import { PaneAppSurface } from '~/snotra/mcpAppDisplay';
 import { useLocalize } from '~/hooks';
 
 const BridgedAppFrame = lazyWithRecovery(() => import('./Bridge'));
@@ -47,17 +48,19 @@ function PanelApp({ resource, userId }: { resource: UIResource; userId: string }
     );
   }
   return (
-    <Suspense fallback={<MCPAppLoading spinner live={false} />}>
-      <BridgedAppFrame
-        app={resource}
-        userId={userId}
-        close={() => panel?.hide()}
-        closeButtonRef={closeButtonRef}
-        openButtonRef={openButtonRef}
-        defaultHeight={PANEL_DEFAULT_HEIGHT}
-        fill
-      />
-    </Suspense>
+    <PaneAppSurface>
+      <Suspense fallback={<MCPAppLoading spinner live={false} />}>
+        <BridgedAppFrame
+          app={resource}
+          userId={userId}
+          close={() => panel?.hide()}
+          closeButtonRef={closeButtonRef}
+          openButtonRef={openButtonRef}
+          defaultHeight={PANEL_DEFAULT_HEIGHT}
+          fill
+        />
+      </Suspense>
+    </PaneAppSurface>
   );
 }
 

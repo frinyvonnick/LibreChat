@@ -10,7 +10,9 @@ import { MCP_APP_ARTIFACT_ID, MCP_APP_ARTIFACT_TYPE } from '../mcpAppArtifact';
 import { MCPAppsPolicyProvider } from '~/Providers/MCPAppsPolicyContext';
 import { undockedArtifacts } from '~/components/Artifacts/state';
 import { useAppBridge } from '~/hooks/MCP/useAppBridge';
-import { MCPAppPanelProvider } from '../mcpAppPanel';
+import { MCPAppPanelProvider, RETURNING_APP_MAX_AGE_MS, useMCPAppPanel } from '../mcpAppPanel';
+import { MCPAppSurfaceContext } from '~/snotra/mcpAppDisplay';
+import type { MCPAppSurface } from '~/snotra/mcpAppDisplay';
 import MCPAppPanelFrame from '../MCPAppPanelFrame';
 import { MCPAppViews } from '../MCPAppViews';
 import { useMCPAppFrame } from '~/hooks/MCP';
@@ -278,6 +280,129 @@ describe('MCP App in the artifacts pane', () => {
 
     expect(screen.getByTestId('pane')).toHaveTextContent('com_ui_mcp_app_panel_undocked');
     expect(frames(screen.getByTestId('pane'))).toHaveLength(0);
+  });
+});
+
+/** Fork (snotra): the surface each view gives its bridge, which `ui/request-display-mode` uses. */
+let surfaces: MCPAppSurface[] = [];
+const lastSurface = () => surfaces[surfaces.length - 1];
+
+describe('MCP App display modes: the pane is fullscreen', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    surfaces = [];
+    mockUseMCPAppFrame.mockImplementation((resource) => makeFrameState(resource as UIResource));
+    mockUseAppBridge.mockImplementation(() => {
+      surfaces.push(React.useContext(MCPAppSurfaceContext));
+    });
+  });
+
+  afterEach(() => {
+    mockUseAppBridge.mockReset();
+  });
+
+  it('moves a thread app that asks for fullscreen to the pane', async () => {
+    renderHost({ attachments: [attachment('call-1', [app('create_view')])] });
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_mcp_app_open_named create_view/ }));
+    await waitFor(() => expect(frames(screen.getByTestId('thread'))).toHaveLength(1));
+    const surface = lastSurface();
+    expect(surface?.inPane).toBe(false);
+
+    act(() => surface?.move?.());
+
+    await waitFor(() => expect(frames(screen.getByTestId('pane'))).toHaveLength(1));
+    expect(frames(screen.getByTestId('thread'))).toHaveLength(0);
+    expect(lastSurface()?.inPane).toBe(true);
+  });
+
+  it('brings a pane app that asks for inline back into the thread, open', async () => {
+    renderHost({ attachments: [attachment('call-1', [app('create_view')])] });
+    openInPanel('create_view');
+    await waitFor(() => expect(frames(screen.getByTestId('pane'))).toHaveLength(1));
+
+    act(() => lastSurface()?.move?.());
+
+    expect(screen.queryByTestId('pane')).not.toBeInTheDocument();
+    await waitFor(() => expect(frames(screen.getByTestId('thread'))).toHaveLength(1));
+    expect(lastSurface()?.inPane).toBe(false);
+  });
+
+  it('lets an app that came back from the pane go fullscreen again', async () => {
+    renderHost({ attachments: [attachment('call-1', [app('create_view')])] });
+    openInPanel('create_view');
+    await waitFor(() => expect(frames(screen.getByTestId('pane'))).toHaveLength(1));
+    act(() => lastSurface()?.move?.());
+    await waitFor(() => expect(frames(screen.getByTestId('thread'))).toHaveLength(1));
+
+    expect(lastSurface()?.move).toEqual(expect.any(Function));
+  });
+
+  it('gives no way out to a thread app of a server whose pane the person closed', async () => {
+    renderHost({ attachments: [attachment('call-1', [app('create_view')])] });
+    openInPanel('create_view');
+    await waitFor(() => expect(frames(screen.getByTestId('pane'))).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'close pane' }));
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_mcp_app_open_named create_view/ }));
+    await waitFor(() => expect(frames(screen.getByTestId('thread'))).toHaveLength(1));
+
+    expect(lastSurface()).toEqual({ inPane: false });
+
+    openInPanel('create_view');
+    await waitFor(() => expect(frames(screen.getByTestId('pane'))).toHaveLength(1));
+    act(() => lastSurface()?.move?.());
+    await waitFor(() => expect(frames(screen.getByTestId('thread'))).toHaveLength(1));
+    expect(lastSurface()?.move).toEqual(expect.any(Function));
+  });
+
+  it('forgets an app on its way back when no card of the thread takes it', async () => {
+    jest.useFakeTimers();
+    const hostStore = createStore();
+    const probe = { panel: null as ReturnType<typeof useMCPAppPanel> };
+    function Probe() {
+      probe.panel = useMCPAppPanel();
+      return null;
+    }
+    render(
+      <JotaiProvider store={hostStore}>
+        <RecoilRoot>
+          <MCPAppPanelProvider>
+            <Probe />
+          </MCPAppPanelProvider>
+        </RecoilRoot>
+      </JotaiProvider>,
+    );
+    act(() => probe.panel?.show('gone', app('create_view')));
+    act(() => probe.panel?.bringBack());
+    expect(probe.panel?.returningKey).toBe('gone');
+
+    act(() => {
+      jest.advanceTimersByTime(RETURNING_APP_MAX_AGE_MS + 1);
+    });
+
+    expect(probe.panel?.returningKey).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it('gives a thread app nowhere to go where no pane host is mounted', async () => {
+    renderHost({ attachments: [attachment('call-1', [app('create_view')])], withPanel: false });
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_mcp_app_open_named create_view/ }));
+    await waitFor(() => expect(mockUseAppBridge).toHaveBeenCalled());
+    expect(lastSurface()).toEqual({ inPane: false });
+  });
+
+  it('draws a thread app across the conversation, whatever width the app reports', async () => {
+    mockUseMCPAppFrame.mockImplementation((resource) => ({
+      ...makeFrameState(resource as UIResource),
+      width: 510,
+    }));
+    renderHost({ attachments: [attachment('call-1', [app('create_view')])] });
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_mcp_app_open_named create_view/ }));
+    await waitFor(() => expect(frames(screen.getByTestId('thread'))).toHaveLength(1));
+
+    const box = frames(screen.getByTestId('thread'))[0].parentElement as HTMLElement;
+    expect(box.style.width).toBe('');
+    expect(box).toHaveClass('w-full');
   });
 });
 

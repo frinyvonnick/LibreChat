@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import { Button } from '@librechat/client';
 import { AppSuppressionContext } from '@librechat/chat/react';
+import { ThreadAppSurface } from '~/snotra/mcpAppDisplay'; // fork (snotra)
 import type { TAttachment, UIResource } from 'librechat-data-provider';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { MCPAppInPanelCard, MoveToPanelButton, useMCPAppPanelMove } from './MCPAppPanelControls'; // fork (snotra)
@@ -71,7 +72,8 @@ function ActiveMCPAppView({
 }) {
   const localize = useLocalize();
   return (
-    <>
+    <ThreadAppSurface app={app} moveToPanel={moveToPanel}>
+      {/* fork (snotra): display modes */}
       <Button
         type="button"
         variant="outline"
@@ -93,7 +95,7 @@ function ActiveMCPAppView({
           defaultHeight={DEFAULT_APP_VIEW_HEIGHT}
         />
       </Suspense>
-    </>
+    </ThreadAppSurface>
   );
 }
 

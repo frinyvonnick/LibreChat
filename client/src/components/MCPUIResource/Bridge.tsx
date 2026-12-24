@@ -75,8 +75,11 @@ export default function BridgedAppFrame({
   } else if (frame.status !== 'tornDown') {
     body = (
       <div
-        className={fill ? 'relative size-full overflow-hidden' : 'relative my-2 overflow-hidden'}
-        style={fill ? undefined : { height: frame.height, width: frame.width, maxWidth: '100%' }}
+        // Fork (snotra): the thread's width, not the App's reported `innerWidth`, which only grew.
+        className={
+          fill ? 'relative size-full overflow-hidden' : 'relative my-2 w-full overflow-hidden'
+        }
+        style={fill ? undefined : { height: frame.height, maxWidth: '100%' }}
       >
         <MCPAppFrame frame={frame} resource={app} spinner />
       </div>
