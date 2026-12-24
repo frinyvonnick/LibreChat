@@ -266,6 +266,7 @@ const {
   holdRunContext,
   usesPrefixCache,
   placeTurnContext,
+  placeAlwaysApplySkillPrimes,
   readPausedTurnContext,
   releasePausedTurnContext,
 } = require('@librechat/api');
@@ -4533,6 +4534,12 @@ class AgentClient extends BaseClient {
             `[AgentClient] Dropped ${primeResult.alwaysApplyDropped} always-apply prime(s) to stay within MAX_PRIMED_SKILLS_PER_TURN.`,
           );
         }
+        /** Fork (snotra): an always-apply skill keeps its first turn's place (`snotra/promptCache.ts`). */
+        ({ messages: initialMessages, indexTokenCountMap } = placeAlwaysApplySkillPrimes({
+          prefixCache: this.prefixCache === true,
+          messages: initialMessages,
+          indexTokenCountMap,
+        }));
       }
 
       assertModelBoundContent({

@@ -6,6 +6,7 @@ import {
   holdRunContext,
   usesPrefixCache,
   placeTurnContext,
+  placeAlwaysApplySkillPrimes,
   TURN_CONTEXT_KEY,
   withPlacedTurnContext,
   releasePausedTurnContext,
@@ -213,5 +214,53 @@ describe('a self subagent', () => {
     expect(resumed.placedTurnContext).toContain('Memories\n\nQueued');
     expect(resumed.placedTurnContext).toContain('Current date for this run');
     expect(resumed.dynamicToolContextMap).toEqual({});
+  });
+});
+
+describe("this turn's skill primes", () => {
+  const prime = (name: string, trigger: string) =>
+    new HumanMessage({
+      content: `skill ${name}`,
+      additional_kwargs: { isMeta: true, source: 'skill', trigger, skillName: name },
+    });
+
+  it('moves an always-apply prime first, keeps a manual one before the question, and their counts follow', () => {
+    const messages = [
+      human('first question', 'u1'),
+      new AIMessage('first answer'),
+      prime('plan', 'always-apply'),
+      prime('picked', 'manual'),
+      human('latest question', 'u2'),
+    ];
+    const placed = placeAlwaysApplySkillPrimes({
+      prefixCache: true,
+      messages,
+      indexTokenCountMap: { 0: 10, 1: 11, 2: 12, 3: 13, 4: 14 },
+    });
+
+    expect(placed.messages.map(text)).toEqual([
+      'skill plan',
+      'first question',
+      'first answer',
+      'skill picked',
+      'latest question',
+    ]);
+    expect(placed.indexTokenCountMap).toEqual({ 0: 12, 1: 10, 2: 11, 3: 13, 4: 14 });
+  });
+
+  it('leaves the messages as upstream placed them without the prefix cache', () => {
+    const messages = [
+      human('first question', 'u1'),
+      prime('plan', 'always-apply'),
+      human('q', 'u2'),
+    ];
+    const placed = placeAlwaysApplySkillPrimes({
+      prefixCache: false,
+      messages,
+      indexTokenCountMap: { 0: 1, 1: 2, 2: 3 },
+    });
+
+    expect(placed.messages).toBe(messages);
+    expect(placed.indexTokenCountMap).toEqual({ 0: 1, 1: 2, 2: 3 });
   });
 });

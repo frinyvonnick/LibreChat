@@ -23,6 +23,7 @@ import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { PromptCacheConfig } from '~/agents/promptCache';
 import type { PromptClock } from '~/agents/contextUpdates';
 import { formatRunDateContext, splitConversationContext } from '~/agents/contextUpdates';
+import { SKILL_MESSAGE_SOURCE, SKILL_TRIGGER_ALWAYS_APPLY } from '~/agents/skills';
 import { GenerationJobManager } from '~/stream/GenerationJobManager';
 import { isStableContextEnabled } from '~/agents/promptCache';
 import { applyRetainedAnswers } from '~/agents/hitl/answers';
@@ -346,6 +347,51 @@ export async function placeTurnContext({
     );
   }
   return { ...placed, dynamicContext };
+}
+
+function isAlwaysApplySkillPrime(message: BaseMessage): boolean {
+  const kwargs = message.additional_kwargs ?? {};
+  return kwargs.source === SKILL_MESSAGE_SOURCE && kwargs.trigger === SKILL_TRIGGER_ALWAYS_APPLY;
+}
+
+/**
+ * Upstream primes an always-apply skill again on every turn, just before the latest user message,
+ * and does not store it: each request then differs from the previous one from that message on.
+ * With the prefix cache the primes go first in the messages instead, where the first turn of the
+ * conversation sent them, and stay there on later turns. Manual primes keep upstream's place.
+ *
+ * Cost, accepted: in a long conversation the skill sits far from the latest message, and a
+ * summary made during the run takes it in; the next turn primes it again at the start of what
+ * the summary kept.
+ */
+export function placeAlwaysApplySkillPrimes({
+  prefixCache,
+  messages,
+  indexTokenCountMap,
+}: {
+  prefixCache: boolean;
+  messages: BaseMessage[];
+  indexTokenCountMap?: Record<number, number>;
+}): { messages: BaseMessage[]; indexTokenCountMap?: Record<number, number> } {
+  if (!prefixCache) {
+    return { messages, indexTokenCountMap };
+  }
+  const order = messages.map((_message, index) => index);
+  const primes = order.filter((index) => isAlwaysApplySkillPrime(messages[index]));
+  if (primes.length === 0) {
+    return { messages, indexTokenCountMap };
+  }
+  const moved = [...primes, ...order.filter((index) => !isAlwaysApplySkillPrime(messages[index]))];
+  let counts: Record<number, number> | undefined;
+  if (indexTokenCountMap) {
+    counts = {};
+    moved.forEach((from, to) => {
+      if (indexTokenCountMap[from] != null) {
+        (counts as Record<number, number>)[to] = indexTokenCountMap[from];
+      }
+    });
+  }
+  return { messages: moved.map((index) => messages[index]), indexTokenCountMap: counts };
 }
 
 /**

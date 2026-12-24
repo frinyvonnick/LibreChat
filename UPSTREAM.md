@@ -1126,6 +1126,28 @@ contexte rangé illisible fait reprendre sans lui.
 
 Test : [`api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« a turn resumed after a card, without stableContext » : « gives it the paused turn's system message byte for byte, though the memories changed » ; « gives each agent of the run its own system message back » ; « keeps the run context when the resumed run pauses on a second card » ; « inspects the stored run context again on resume and blocks a memory the filters refuse » ; « inspects the stored run context again on resume and blocks a memory's key the filters refuse » ; « inspects the stored run context again on resume and blocks an attached file's text the filters refuse » ; « resumes under a memory key rule when the agent's memory block holds no key ») ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« gives the resumed run the paused turn's run context, by agent » ; « resumes without the run context when the stored one is malformed: %s », dont la forme d'un seul texte) ; non joué sur le boîtier
 
+#### Scénario : un skill chargé d'office garde la place du premier tour
+
+L'amont remet à chaque tour un skill `always-apply` juste avant le dernier message de la
+personne, sans le ranger dans la conversation : chaque requête diffère de la précédente dès ce
+message, et llama.cpp relit la conversation (agent Fichiers et son skill `plan-produce-review`,
+0,86 du prompt repris au boîtier le 24/12). Avec le cache de préfixe, le skill part en tête des
+messages, là où le premier tour l'a envoyé, et y reste. Un skill appelé à la main (`$`) garde la
+place de l'amont. Coût accepté : dans une longue conversation le skill est loin du dernier
+message, et un résumé fait pendant le run l'emporte ; le tour suivant le remet en tête de ce que
+le résumé a gardé.
+
+- Étant donné un agent seul sur un endpoint custom, avec `stableContext` et un skill `always-apply`
+- Quand le second tour part
+- Alors ses messages commencent par ceux du premier tour, skill compris, et le skill n'y est qu'une fois
+
+Test : [`client.promptCache.snotra.spec.js`](api/server/controllers/agents/__tests__/client.promptCache.snotra.spec.js) (« an agent's always-apply skill » : « stays where the first turn sent it, so the next turn starts with the previous one » ; « goes just before the latest user message, as upstream sends it, without stableContext ») ; [`promptCache.spec.ts`](packages/api/src/snotra/promptCache.spec.ts) (« moves an always-apply prime first, keeps a manual one before the question, and their counts follow » ; « leaves the messages as upstream placed them without the prefix cache »)
+
+Test de comportement extérieur, à jouer par un agent en navigateur, même préprod : deux messages
+à l'agent Fichiers dans une conversation neuve. Au relais du boîtier, la clé de conversation ne
+change pas entre les deux tours, et la ligne `prompt reuse` de llama montre plus de 90 % du prompt
+repris au second.
+
 #### Scénario : là où le contexte reste dans le message système
 
 - Étant donné l'endpoint OpenAI natif, `stableContext` coupé, un tour déclenché par un événement,

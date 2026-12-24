@@ -456,6 +456,55 @@ describe('AgentClient prompt cache of a custom endpoint (snotra)', () => {
     expect(JSON.stringify(secondMessages.at(-1))).not.toContain('image-1');
   });
 
+  describe("an agent's always-apply skill", () => {
+    const SKILL_BODY = 'Plan the work, produce it, then have it reviewed.';
+    const withSkill = (client) => {
+      client.options.agent.alwaysApplySkillPrimes = [
+        { name: 'plan-produce-review', body: SKILL_BODY },
+      ];
+      return client;
+    };
+    const roleAndText = (message) => `${message.getType()}: ${contentText(message)}`;
+    const skillIndexes = (messages) =>
+      messages.flatMap((message, index) =>
+        contentText(message).includes(SKILL_BODY) ? [index] : [],
+      );
+
+    it('stays where the first turn sent it, so the next turn starts with the previous one', async () => {
+      const first = withSkill(makeClient());
+      const firstInput = await runTurn(first);
+      const metadata = first.buildResponseMetadata();
+
+      const second = withSkill(makeClient());
+      second.options.req.turnStartedAt = THIRD_TURN;
+      const stored = rows();
+      stored[2].createdAt = new Date(SECOND_TURN).toISOString();
+      const secondInput = await runTurn(
+        second,
+        [
+          ...stored,
+          answer('a2', 'u2', 'second answer', metadata),
+          user('u3', 'a2', 'third question'),
+        ],
+        'u3',
+      );
+
+      const firstMessages = firstInput.messages.map(roleAndText);
+      const secondMessages = secondInput.messages.map(roleAndText);
+      expect(skillIndexes(firstInput.messages)).toHaveLength(1);
+      expect(skillIndexes(secondInput.messages)).toEqual(skillIndexes(firstInput.messages));
+      expect(secondMessages.slice(0, firstMessages.length)).toEqual(firstMessages);
+      expect(contentText(secondInput.messages.at(-1))).toContain('third question');
+    });
+
+    it('goes just before the latest user message, as upstream sends it, without stableContext', async () => {
+      const input = await runTurn(withSkill(makeClient({ stableContext: false })));
+
+      expect(skillIndexes(input.messages)).toEqual([input.messages.length - 2]);
+      expect(contentText(input.messages.at(-1))).toContain('latest question');
+    });
+  });
+
   describe('a turn resumed after a card, without stableContext', () => {
     const FILE_TEXT = 'Handbook: the office opens at 9.';
     const SECOND_FILE_TEXT = 'Runbook: deploys happen on Tuesdays.';
