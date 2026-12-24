@@ -208,8 +208,10 @@ describe('run file manifest', () => {
     const b = { executionId: 'self-b', agentId: 'lead' };
     manifest.stage(a, { id: 'csv', filename: 'report.csv' });
     const file = await manifest.publish(a, 'csv');
-    expect((await manifest.list(b)).map((entry) => entry.file_id)).not.toContain(file.file_id);
     await expect(manifest.publish(b, 'csv')).rejects.toThrow('Only artifacts');
+    // Fork (snotra) sister-copy-file: the sister copy reads it, on purpose; it still cannot
+    // publish it. Proven in manifest.snotra.spec.ts.
+    expect((await manifest.list(b)).map((entry) => entry.file_id)).toContain(file.file_id);
   });
 
   it('requires both deployment permission and explicit recipients for sibling sharing', async () => {

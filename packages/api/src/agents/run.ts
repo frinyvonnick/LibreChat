@@ -202,6 +202,7 @@ import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
 import { supportsQueuedCompaction } from '~/agents/queuedCompaction';
+import { giveSelfCopyRunFileTools } from './files/sister-copy-run';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
@@ -2718,6 +2719,7 @@ function buildSubagentConfigs(
       ? ' The copy can delegate to the same subagents.'
       : ' The copy cannot delegate to subagents; give a subtask that needs one to that subagent directly.';
   }
+  giveSelfCopyRunFileTools(selfConfig, agentInput); // Fork (snotra) sister-copy-file.
   if (selfConfig?.agentInputs != null) {
     /** Sealed last: whether the copy nests decides the delegation tool its prefix carries. */
     finalizeAgentInput(selfConfig.agentInputs);

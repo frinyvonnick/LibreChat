@@ -2055,3 +2055,37 @@ chaîne du fork, lue à ces deux endroits par une ligne d'appel.
   gardent le nom de l'amont
 
 Test : [`client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx`](client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx) (« names the agents group « Mes agents » in French » ; « keeps « My Agents » in English » ; « leaves the other groups their upstream name ») et [`client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx`](client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx) (mêmes noms) ; non vérifié en prod : rejouer l'essai A6 du carnet de QA de Snotra
+
+### Fonctionnalité : une copie d'un agent publie son fichier, et sa sœur le lit
+
+Slug : sister-copy-file
+
+La boucle produire-relire d'un agent spécialisé lance chaque étape dans une copie de lui-même
+(`self`). L'amont retire tous les outils de graphe d'une copie, donc les outils de fichiers d'un
+tour partagé (`list_run_files`, `publish_artifact`, `read_run_file`) : la copie de production ne
+publiait pas son fichier, et chaque copie a son propre bac, donc la copie de relecture ne le
+trouvait pas (QA du 24/12, essai F3, bug B16). `allowSiblingSharing` de l'amont ne vaut que pour
+des agents nommés. Ces patchs (P5 et P6) étaient perdus à la reconstruction du 23/12 ; ils
+reviennent ici. La logique vit dans `packages/api/src/agents/files/sister-copy.ts` et
+`sister-copy-run.ts` ; `run.ts` et `manifest.ts` gardent une ligne d'appel chacun. Le test de
+l'amont « does not confuse concurrent self-spawns with the parent or each other » change exprès :
+une copie lit ce que sa sœur a publié, elle ne peut toujours pas le publier à sa place.
+
+#### Scénario : une copie reçoit les outils de fichiers d'un tour partagé, et eux seuls
+
+- Étant donné un agent dont le tour partage ses fichiers
+- Quand il lance une copie de lui-même
+- Alors la copie dispose de `list_run_files`, `publish_artifact` et `read_run_file`, sans
+  `ask_user_question` ; elle ne peut pas lancer de copie d'elle-même, et ses sous-agents restent
+  ceux que décide l'amont ; sans partage de fichiers, la copie reste celle de l'amont
+
+Test : [`packages/api/src/agents/files/runtime.snotra.spec.ts`](packages/api/src/agents/files/runtime.snotra.spec.ts) (« gives a self copy the run-file tools, and only them, once the SDK builds its inputs » ; « keeps a nesting copy to its explicit subagents, never a copy of itself » ; « leaves the self entry to the SDK when the run shares no files ») ; non vérifié en prod : rejouer l'essai F3 du carnet de QA de Snotra
+
+#### Scénario : la copie de relecture lit ce que la copie de production a publié
+
+- Étant donné deux copies d'un même agent lancées par lui dans le même tour
+- Quand la première publie un fichier
+- Alors la seconde le voit et le lit ; une copie d'un autre appel du même agent, ou un agent
+  nommé lancé par le même parent, ne le voit pas
+
+Test : [`packages/api/src/agents/files/manifest.snotra.spec.ts`](packages/api/src/agents/files/manifest.snotra.spec.ts) (« lets a self copy read what its sister copy published, and nobody else » ; « keeps the copies of two calls of the same agent apart » ; « refuses a named call that shares a parent with a copy of the same agent ») et [`e2e/specs/mock/run-file-copies.spec.ts`](e2e/specs/mock/run-file-copies.spec.ts) (« a production copy publishes, its sister reads the file, a named sibling cannot », non joué le 24/12) ; non vérifié en prod : rejouer l'essai F3 du carnet de QA de Snotra

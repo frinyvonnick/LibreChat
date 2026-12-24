@@ -1,6 +1,7 @@
 import { canToolResourceConsume, EToolResources, FileSources } from 'librechat-data-provider';
 import type { RunFileProvenance, TFile } from 'librechat-data-provider';
 import { canConsumeCodeFile, isDestinationUnchosen } from '~/files/consumers';
+import { isSisterCopy } from './sister-copy';
 
 export interface RunFileScope {
   userId: string;
@@ -230,6 +231,8 @@ export function createRunFileManifest<TArtifact extends RunArtifact>({
     if (actor.executionId === provenance.executionId && actor.agentId === provenance.agentId) {
       return true;
     }
+    // Fork (snotra) sister-copy-file.
+    if (isSisterCopy(executions.get(actor.executionId), actor, provenance)) return true;
     let parentId = provenance.parentExecutionId;
     let parentAgentId = provenance.parentAgentId;
     const visited = new Set<string>();
