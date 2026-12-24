@@ -1135,7 +1135,8 @@ message, et llama.cpp relit la conversation (agent Fichiers et son skill `plan-p
 messages, là où le premier tour l'a envoyé, et y reste. Un skill appelé à la main (`$`) garde la
 place de l'amont. Coût accepté : dans une longue conversation le skill est loin du dernier
 message, et un résumé fait pendant le run l'emporte ; le tour suivant le remet en tête de ce que
-le résumé a gardé.
+le résumé a gardé. Sans résumé (`summarization` coupé), l'élagage du SDK le jetterait le premier
+sur un tour qui dépasse la fenêtre.
 
 - Étant donné un agent seul sur un endpoint custom, avec `stableContext` et un skill `always-apply`
 - Quand le second tour part
