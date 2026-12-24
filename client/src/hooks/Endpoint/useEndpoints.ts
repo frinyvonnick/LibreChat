@@ -3,7 +3,6 @@ import { Feather } from 'lucide-react';
 import { ProviderIcon } from '@librechat/client';
 import {
   Permissions,
-  alternateName,
   EModelEndpoint,
   PermissionTypes,
   getEndpointField,
@@ -17,6 +16,8 @@ import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIco
 import { resolveProviderIcon, resolveFallbackProvider } from './useProviderIcon';
 import { useModelCatalog, useGetEndpointsQuery } from '~/data-provider';
 import { useHasAccess, useShowMarketplace } from '~/hooks';
+import { getEndpointLabel } from '~/snotra/endpointLabel';
+import useLocalize from '~/hooks/useLocalize';
 import { mapEndpoints } from '~/utils';
 
 const defaultInterface = getConfigDefaults().interface;
@@ -87,6 +88,7 @@ export const useEndpoints = ({
     permission: Permissions.USE,
   });
   const showAgentMarketplace = useShowMarketplace();
+  const localize = useLocalize();
 
   const filteredEndpoints = useMemo(() => {
     if (only) {
@@ -142,7 +144,7 @@ export const useEndpoints = ({
       // Base result object with formatted default icon
       const result: Endpoint = {
         value: ep,
-        label: alternateName[ep] || ep,
+        label: getEndpointLabel(ep, localize),
         hasModels,
         isLoading,
         isUnavailable,
@@ -197,6 +199,7 @@ export const useEndpoints = ({
     agentsQuery,
     endpointsConfig,
     filteredEndpoints,
+    localize,
     modelsQuery.data,
     modelsQuery.endpointQueries,
     showAgentMarketplace,

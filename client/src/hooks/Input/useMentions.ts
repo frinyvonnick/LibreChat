@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import {
   Permissions,
-  alternateName,
   PermissionBits,
   EModelEndpoint,
   PermissionTypes,
@@ -23,10 +22,12 @@ import {
 import { mapEndpoints, getModelLabel, getPresetTitle } from '~/utils';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import { useCatalogReady } from '~/hooks/useCatalogWarmup';
+import { getEndpointLabel } from '~/snotra/endpointLabel';
 import { EndpointIcon } from '~/components/Endpoints';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { filterMentionEndpoints } from './mentions';
 import useModelSpecs from '~/hooks/Agents/specs';
+import useLocalize from '~/hooks/useLocalize';
 
 /** An entry of the `@` list. Entries are many and few are on screen, so an entry says what its icon
  *  shows and the icon itself is built when the entry is drawn. */
@@ -40,6 +41,7 @@ const defaultInterface = getConfigDefaults().interface;
 
 export default function useMentions() {
   const { lang } = useChatSettings();
+  const localize = useLocalize();
   const agentsReady = useCatalogReady('agents');
   const hasAgentAccess = useHasAccess({
     permissionType: PermissionTypes.AGENTS,
@@ -161,7 +163,7 @@ export default function useMentions() {
       ...(interfaceConfig.modelSelect === true ? validEndpoints : []).map((endpoint) => ({
         id: `endpoint:${endpoint}`,
         value: endpoint,
-        label: alternateName[endpoint as string] ?? endpoint ?? '',
+        label: getEndpointLabel(endpoint, localize),
         type: 'endpoint' as const,
         face: { conversation: { endpoint } },
       })),
@@ -199,6 +201,7 @@ export default function useMentions() {
     validEndpointSet,
     endpointsConfig,
     lang,
+    localize,
     interfaceConfig.presets,
     interfaceConfig.modelSelect,
   ]);

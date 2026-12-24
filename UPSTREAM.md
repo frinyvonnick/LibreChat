@@ -2037,3 +2037,21 @@ Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/ch
 - Alors le compteur de temps écoulé s'affiche comme avant
 
 Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx) (« counts elapsed time again once the answer is sent and the turn resumes » ; « keeps counting elapsed time while nothing waits on the person »)
+
+### Fonctionnalité : le groupe des agents s'appelle « Mes agents » en français
+
+Slug : agents-endpoint-label
+
+L'amont écrit le nom du groupe des agents en dur, en anglais (`alternateName` de
+`packages/data-provider/src/config.ts`) : le sélecteur de modèle et le menu @ affichaient
+« My Agents » dans l'interface française (QA du 24/12, essai A6, bug B17). Le nom passe par une
+chaîne du fork, lue à ces deux endroits par une ligne d'appel.
+
+#### Scénario : le sélecteur et le menu @ nomment le groupe dans la langue de l'interface
+
+- Étant donné une personne qui a accès aux agents
+- Quand elle ouvre le sélecteur de modèle, ou le menu @, en français puis en anglais
+- Alors le groupe des agents s'appelle « Mes agents », puis « My Agents » ; les autres groupes
+  gardent le nom de l'amont
+
+Test : [`client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx`](client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx) (« names the agents group « Mes agents » in French » ; « keeps « My Agents » in English ») et [`client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx`](client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx) (mêmes noms) ; non vérifié en prod : rejouer l'essai A6 du carnet de QA de Snotra
