@@ -1994,6 +1994,10 @@ garde un jour. Le client compte pourtant ce tour comme en cours : sous la répon
 « écoulé » tournait toute la pause et faisait croire à une génération bloquée (QA du 24/12, essai
 X2).
 
+Limite assumée : seul l'onglet qui a répondu le sait. Un autre onglet ouvert sur la même
+conversation garde « En attente de ta réponse » jusqu'à la fin du tour repris ; le corriger
+demanderait de toucher au flux de reprise de l'amont.
+
 #### Scénario : une question en attente remplace le compteur par « en attente de ta réponse »
 
 - Étant donné un tour en pause sur une question de l'agent, ou sur une carte d'accord
@@ -2007,11 +2011,6 @@ Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/ch
 
 - Étant donné une question à laquelle la personne vient de répondre, ou un tour sans pause
 - Quand le tour reprend ou continue
-- Alors le compteur de temps écoulé s'affiche comme avant, compté depuis l'envoi du tour, pause
-  comprise
-
-Limite assumée : seul l'onglet qui a répondu le sait. Un autre onglet ouvert sur la même
-conversation garde « En attente de ta réponse » jusqu'à la fin du tour repris ; le corriger
-demanderait de toucher au flux de reprise de l'amont.
+- Alors le compteur de temps écoulé s'affiche comme avant
 
 Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx) (« counts elapsed time again once the answer is sent and the turn resumes » ; « keeps counting elapsed time while nothing waits on the person »)
