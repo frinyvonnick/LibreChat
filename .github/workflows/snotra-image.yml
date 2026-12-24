@@ -155,6 +155,8 @@ jobs:
   # Puts the image just built and inspected into production: writes its tag into
   # ARG LIBRECHAT_IMAGE_TAG of Snotra's librechat/brand/Dockerfile on main, which Coolify
   # redeploys, then waits until production serves this commit; red if it never does.
+  # The push waits until LibreChat runs no generation (its /metrics, read with the secret
+  # LIBRECHAT_METRICS_SECRET), at most SNOTRA_IDLE_TIMEOUT_SECONDS of snotra-bump.sh.
   # A pushed commit that needs a hand-made Snotra change carries the line
   # `Snotra-Deploy: manual`, and this job leaves Snotra alone. The steps live in
   # snotra-bump.sh, tested by tests/snotra-bump.sh.
@@ -166,7 +168,8 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/snotra'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The wait for idle (30 min) plus the wait for production (40 min), with a margin.
+    timeout-minutes: 90
     permissions:
       contents: read
     env:
@@ -231,6 +234,7 @@ jobs:
         if: steps.skip.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          LIBRECHAT_METRICS_SECRET: ${{ secrets.LIBRECHAT_METRICS_SECRET }}
         run: bash .github/workflows/snotra-bump.sh bump
 
       - name: Wait for production to serve this commit

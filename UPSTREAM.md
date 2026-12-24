@@ -385,6 +385,28 @@ Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra
 
 Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« a push refused by a newer main starts again from it » ; « a push refused every time fails after the attempts »)
 
+#### Scénario : le push qui redéploie LibreChat attend qu'aucune réponse ne soit en cours
+
+- Étant donné le job « Bump Snotra » pour LibreChat, juste avant le push vers `main` de Snotra
+  (Coolify redéploie LibreChat dès que `main` change, et un tour en cours vit en mémoire du
+  conteneur)
+- Quand `/metrics` de la production, lu avec le secret `LIBRECHAT_METRICS_SECRET` (le
+  `METRICS_SECRET` de LibreChat), compte des générations en cours (jauge
+  `generation_jobs_in_flight`, toutes bases confondues)
+- Alors le job attend, et pousse dès que la jauge vaut zéro ; une jauge jamais posée depuis le
+  démarrage vaut zéro. Seule une réponse entière est lue : un transfert coupé en route (curl
+  sort en 18, 28…) n'est jamais un repos, même s'il porte déjà la ligne `# TYPE`. Au plafond
+  `SNOTRA_IDLE_TIMEOUT_SECONDS`, compté une fois pour toutes les tentatives de push, ou si la
+  réponse reste illisible (refus, coupure, jauge absente ou mal formée), il ne pousse pas et le
+  dit en erreur dans la CI, avec le seul code de sortie de curl. Le secret part dans un en-tête
+  lu depuis un fichier, jamais sur la ligne de commande. Le job de canvas-drop ne lit pas ce
+  signal : son redéploiement ne touche pas LibreChat
+- Limite : une carte d'approbation laissée sans réponse garde sa génération en cours ; elle
+  bloque donc le déploiement 30 minutes, puis le job échoue sans pousser. Il se relance une fois
+  la carte tranchée
+
+Test : [`.github/workflows/tests/snotra-bump.sh`](.github/workflows/tests/snotra-bump.sh) (« LibreChat: the push waits until no generation runs » ; « LibreChat: a gauge never set means no generation » ; « LibreChat: still busy at the cap, main is left unchanged » ; « LibreChat: a refused /metrics is never idle, and the curl code is told » ; « LibreChat: a transfer cut after the TYPE line (curl 18) is never idle » ; « LibreChat: a transfer that times out after the TYPE line (curl 28) is never idle » ; « LibreChat: a transfer cut between two stores is never idle » ; « LibreChat: the cap holds for every push attempt together » ; « LibreChat: a garbled gauge is never idle » ; « LibreChat: every store counts » ; « LibreChat: an answer without the gauge is never idle » ; « LibreChat: an unreadable answer is not echoed » ; « LibreChat: no metrics secret, no push » ; « canvas-drop: never reads LibreChat's generations » ; « the metrics secret stays off the command line ») ; lecture de la vraie `/metrics` de la production : non vérifié (`METRICS_SECRET` n'est pas encore posé dans Coolify). Un tour lancé entre la lecture et le redéploiement (construction Coolify, environ une minute) n'est couvert que par la grâce d'arrêt (fonctionnalité `rolling-update`)
+
 ### Fonctionnalité : `/goal` relance un agent jusqu'à ce que l'objectif soit atteint
 
 Slug : goal
@@ -1438,6 +1460,9 @@ lui).
 - Quand l'arrêt commence
 - Alors une nouvelle génération est refusée, celles du processus gardent leur flux et l'arrêt les
   attend jusqu'à ce délai, avant la tâche de l'amont qui ferme les flux
+- Limite : l'évaluation de `/goal` part après la fin du job (`notifyGoalTurnEnd`). Une grâce qui
+  finit pendant cette évaluation peut laisser sortir le processus avant la mise en file de la
+  relance, pourtant admise pendant l'arrêt (`shutdownAdmittedSources`)
 
 Test : [`packages/api/src/snotra/shutdown/generationGrace.spec.ts`](packages/api/src/snotra/shutdown/generationGrace.spec.ts) (« refuses new generations and resolves once the running one completes » ; « gives up at the end of the grace while a generation still runs » ; « resolves at once when this process runs no generation » ; « registers nothing without a grace, so shutdown keeps the upstream behaviour » ; « runs before the pre-drain task that stops the generations ») ; [`api/server/index.spec.js`](api/server/index.spec.js) (« lets running generations finish before the shutdown stops them »)
 

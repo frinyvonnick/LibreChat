@@ -10,8 +10,9 @@
 #   dependencies  installs in SNOTRA_DIR the one package its guarding tests import,
 #                 at the version and integrity of Snotra's package-lock.json
 #   bump          changes the one line naming the image, replays the Snotra tests that
-#                 guard it, commits and pushes to main; a refused push starts again
-#                 from the new main
+#                 guard it, commits, waits until LibreChat runs no generation (target
+#                 librechat only: its redeploy would cut them) and pushes to main; a
+#                 refused push starts again from the new main
 #   wait          polls production until it serves BUILD_COMMIT, fails after the timeout
 #
 # The same file lives in Snotra's LibreChat and canvas-drop forks; SNOTRA_TARGET says
@@ -24,7 +25,9 @@
 #   FORK_REPOSITORY   owner/name of this fork, for the GitHub compare API (gh)
 #   RUN_URL           the workflow run, quoted in the commit message
 #   PUSHED_MESSAGES   the messages of the pushed commits (skip)
-#   SERVED_BASE_URL   the production address of the target (wait)
+#   SERVED_BASE_URL   the production address of the target (wait; bump for librechat)
+#   LIBRECHAT_METRICS_SECRET  LibreChat's METRICS_SECRET, to read its /metrics (bump for
+#                     librechat)
 #
 # Test: bash .github/workflows/tests/snotra-bump.sh
 set -euo pipefail
@@ -34,6 +37,11 @@ SNOTRA_PUSH_ATTEMPTS=${SNOTRA_PUSH_ATTEMPTS:-5}
 SNOTRA_DEPLOY_TIMEOUT_SECONDS=${SNOTRA_DEPLOY_TIMEOUT_SECONDS:-2400}
 SNOTRA_DEPLOY_POLL_SECONDS=${SNOTRA_DEPLOY_POLL_SECONDS:-30}
 SNOTRA_REQUEST_TIMEOUT_SECONDS=${SNOTRA_REQUEST_TIMEOUT_SECONDS:-15}
+# How long the push to main waits for LibreChat to run no generation, every push attempt
+# together, and how often it looks. At the cap, nothing is pushed: a person's answer is never
+# cut to ship an image.
+SNOTRA_IDLE_TIMEOUT_SECONDS=${SNOTRA_IDLE_TIMEOUT_SECONDS:-1800}
+SNOTRA_IDLE_POLL_SECONDS=${SNOTRA_IDLE_POLL_SECONDS:-15}
 
 # The author of every commit this script writes. Snotra's `npm run push -- --main` merges
 # main into dev only when main's extra commits all come from this author.
@@ -151,6 +159,58 @@ check_moves_forward() {
     fail "${BUILD_COMMIT::12} is not after ${current_commit}, the commit Snotra serves (compare: ${status:0:20})"
 }
 
+# Sets running to how many generations LibreChat runs (the sum of its generation_jobs_in_flight
+# gauge, every store), or to nothing when the answer is unreadable, and curl_exit to curl's
+# exit code. Only a whole answer is read: a transfer cut midway (curl 18, 28...) could hold
+# the TYPE line and no sample, which would read as idle. A gauge never set since the start
+# serves only its TYPE line: no generation. The answer is untrusted: only a count comes out,
+# never any of its text. The secret goes in a header read from a file, off the command line.
+read_running_generations() {
+  local body
+  running=''
+  curl_exit=0
+  body=$(curl --silent --fail --max-time "$SNOTRA_REQUEST_TIMEOUT_SECONDS" \
+    --header @<(printf 'Authorization: Bearer %s\n' "$LIBRECHAT_METRICS_SECRET") \
+    "${SERVED_BASE_URL}/metrics" 2> /dev/null) || curl_exit=$?
+  ((curl_exit == 0)) || return 0
+  running=$(node -e "let input = ''; process.stdin.on('data', (d) => (input += d)).on('end', () => {
+      const lines = input.split('\n');
+      if (!lines.includes('# TYPE generation_jobs_in_flight gauge')) return;
+      let total = 0;
+      for (const line of lines) {
+        if (!/^generation_jobs_in_flight[{ ]/.test(line)) continue;
+        const sample = /^generation_jobs_in_flight(\{[^}]*\})? ([0-9]+)$/.exec(line);
+        if (!sample) return;
+        total += Number(sample[2]);
+      }
+      console.log(total);
+    });" <<< "$body") || running=''
+}
+
+# Returns once LibreChat runs no generation; fails at idle_deadline (epoch seconds), so the
+# redeploy that would cut a running answer never starts. The deadline is set once per bump:
+# it holds for every push attempt together.
+wait_for_idle_librechat() {
+  local running curl_exit
+  while true; do
+    read_running_generations
+    if [[ "$running" == 0 ]]; then
+      echo "LibreChat runs no generation; pushing."
+      return 0
+    fi
+    echo "LibreChat runs ${running:-an unreadable number of} generation(s); waiting before the push."
+    (($(date +%s) < idle_deadline)) || break
+    sleep "$SNOTRA_IDLE_POLL_SECONDS"
+  done
+  if [[ -n "$running" ]]; then
+    fail "LibreChat still runs ${running} generation(s) after ${SNOTRA_IDLE_TIMEOUT_SECONDS} s; main is left unchanged, rerun this job once it is idle"
+  fi
+  if ((curl_exit != 0)); then
+    fail "${SERVED_BASE_URL}/metrics could not be read for ${SNOTRA_IDLE_TIMEOUT_SECONDS} s (last read: curl exit code ${curl_exit}); main is left unchanged (is LIBRECHAT_METRICS_SECRET LibreChat's METRICS_SECRET?)"
+  fi
+  fail "${SERVED_BASE_URL}/metrics gave no readable generation count for ${SNOTRA_IDLE_TIMEOUT_SECONDS} s; main is left unchanged"
+}
+
 write_commit_message() {
   printf '%s\n' \
     "chore(${SNOTRA_TARGET}): servir l'image du fork ${IMAGE_TAG}" \
@@ -169,6 +229,11 @@ command_bump() {
   load_target
   check_build
   require SNOTRA_DIR FORK_REPOSITORY RUN_URL
+  local idle_deadline
+  if [[ "$SNOTRA_TARGET" == librechat ]]; then
+    require SERVED_BASE_URL LIBRECHAT_METRICS_SECRET
+    idle_deadline=$(($(date +%s) + SNOTRA_IDLE_TIMEOUT_SECONDS))
+  fi
   cd "$SNOTRA_DIR"
   local attempt current current_commit message_file
   message_file=$(mktemp)
@@ -192,6 +257,8 @@ command_bump() {
     write_commit_message "$message_file"
     git add -- "$target_file"
     git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" commit --quiet --file "$message_file"
+    # Right before the push: Coolify redeploys LibreChat as soon as main changes.
+    [[ "$SNOTRA_TARGET" != librechat ]] || wait_for_idle_librechat
     if git push --quiet origin HEAD:refs/heads/main; then
       echo "Pushed $(git rev-parse --short=12 HEAD) to Snotra main: ${target_file} names ${IMAGE_TAG}."
       return 0

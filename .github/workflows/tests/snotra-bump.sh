@@ -16,16 +16,52 @@ trap 'rm -rf "$work_dir"' EXIT
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
 
 old_commit=0123456789ab
+# Stands for LibreChat's METRICS_SECRET; a test value, never a real one.
+fake_metrics_secret=fake-metrics-secret-for-tests
 build_commit=89abcdef0123456789abcdef0123456789abcdef
 other_commit=fedcba9876543210fedcba9876543210fedcba98
 failures=0
 
 mkdir -p "$work_dir/bin"
 printf '#!%s\nprintf "%%s\\n" "$FAKE_COMPARE_STATUS"\n' "$BASH" > "$work_dir/bin/gh"
-# Each call answers the next line of FAKE_CURL_ANSWERS (the last one repeats).
-printf '#!%s\nn=$(cat "$FAKE_CURL_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$FAKE_CURL_COUNT"\nline=$(sed -n "$((n + 1))p" "$FAKE_CURL_ANSWERS"); [[ -n "$line" ]] || line=$(tail -n1 "$FAKE_CURL_ANSWERS")\nprintf "%%s" "$line"\n' \
-  "$BASH" > "$work_dir/bin/curl"
+# /metrics answers the next file of FAKE_METRICS_DIR (the last one repeats; "refused" is a
+# 401; a file <n>.exit makes curl stop with that code after printing answer <n>, as a cut
+# transfer does), and records the arguments and the headers it was sent. Any other address answers
+# the next line of FAKE_CURL_ANSWERS (the last one repeats).
+{
+  printf '#!%s\n' "$BASH"
+  cat <<'FAKE_CURL'
+if [[ ${!#} == */metrics ]]; then
+  printf '%s\n' "$*" >> "$FAKE_METRICS_ARGS"
+  while (($#)); do
+    if [[ $1 == --header ]]; then shift; cat "${1#@}" >> "$FAKE_METRICS_HEADERS"; fi
+    shift
+  done
+  n=$(cat "$FAKE_METRICS_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$FAKE_METRICS_COUNT"
+  answer="$FAKE_METRICS_DIR/$((n + 1))"
+  [[ -f $answer ]] || answer="$FAKE_METRICS_DIR/$(ls "$FAKE_METRICS_DIR" | sort -n | tail -n1)"
+  if [[ "$(cat "$answer")" == refused ]]; then
+    echo "curl: (22) The requested URL returned error: 401" >&2
+    exit 22
+  fi
+  cat "$answer"
+  [[ -f $answer.exit ]] && exit "$(cat "$answer.exit")"
+  exit 0
+fi
+n=$(cat "$FAKE_CURL_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$FAKE_CURL_COUNT"
+line=$(sed -n "$((n + 1))p" "$FAKE_CURL_ANSWERS"); [[ -n "$line" ]] || line=$(tail -n1 "$FAKE_CURL_ANSWERS")
+printf "%s" "$line"
+FAKE_CURL
+} > "$work_dir/bin/curl"
+# A fake clock for the idle wait: `date +%s` reads FAKE_CLOCK (1000 when absent), `sleep`
+# moves it forward at once. Any other use of date goes to the real one.
+real_date=$(command -v date)
+printf '#!%s\nif [[ "$*" == +%%s ]]; then cat "$FAKE_CLOCK" 2>/dev/null || echo 1000; else exec %q "$@"; fi\n' \
+  "$BASH" "$real_date" > "$work_dir/bin/date"
+printf '#!%s\nnow=$(cat "$FAKE_CLOCK" 2>/dev/null || echo 1000); echo $((now + ${1%%%%.*})) > "$FAKE_CLOCK"\n' \
+  "$BASH" > "$work_dir/bin/sleep"
 chmod +x "$work_dir/bin/gh" "$work_dir/bin/curl"
+chmod +x "$work_dir/bin/date" "$work_dir/bin/sleep"
 
 # A fresh bare "Snotra" whose main names the old images; prints its path.
 make_snotra() {
@@ -58,7 +94,43 @@ run_script() {
     RUN_URL=https://github.com/frinyvonnick/canvas-drop/actions/runs/20123456789 \
     FAKE_COMPARE_STATUS=ahead FAKE_CURL_COUNT="$work_dir/curl-count" FAKE_CURL_ANSWERS="$work_dir/answers" \
     SNOTRA_DEPLOY_POLL_SECONDS=0 SNOTRA_DEPLOY_TIMEOUT_SECONDS=0 \
+    SERVED_BASE_URL=https://example.invalid LIBRECHAT_METRICS_SECRET="$fake_metrics_secret" \
+    FAKE_METRICS_DIR="$work_dir/metrics" FAKE_METRICS_COUNT="$work_dir/metrics-count" \
+    FAKE_METRICS_ARGS="$work_dir/metrics-args" FAKE_METRICS_HEADERS="$work_dir/metrics-headers" \
+    SNOTRA_IDLE_POLL_SECONDS=0 SNOTRA_IDLE_TIMEOUT_SECONDS=0 FAKE_CLOCK="$work_dir/clock" \
     "$@" bash "$script" "$subcommand" > "$work_dir/out" 2>&1
+}
+
+# The /metrics text of a LibreChat running <count> generations ("none": the gauge was never
+# set, so only its HELP and TYPE lines are served).
+metrics_text() {
+  printf '%s\n' '# HELP generation_jobs_total Generation jobs by backing store and result' \
+    '# TYPE generation_jobs_total counter' 'generation_jobs_total{store="memory",result="completed"} 7' \
+    '# HELP generation_jobs_in_flight Generation jobs currently running in this process' \
+    '# TYPE generation_jobs_in_flight gauge'
+  [[ $1 == none ]] || printf 'generation_jobs_in_flight{store="memory"} %s\n' "$1"
+}
+
+# set_metrics <answer>...: the answers of /metrics, in order. An answer is a count, "none",
+# "refused", cut-<count or none>-<curl exit code> (that text, then curl stops with the code),
+# or a file of $work_dir holding the whole text.
+set_metrics() {
+  local index=0 answer
+  rm -rf "$work_dir/metrics" "$work_dir/metrics-count" "$work_dir/metrics-args" "$work_dir/metrics-headers" \
+    "$work_dir/clock"
+  mkdir -p "$work_dir/metrics"
+  for answer in "$@"; do
+    index=$((index + 1))
+    case "$answer" in
+      refused) echo refused > "$work_dir/metrics/$index" ;;
+      none | [0-9]*) metrics_text "$answer" > "$work_dir/metrics/$index" ;;
+      cut-*-*)
+        metrics_text "$(cut -d- -f2 <<< "$answer")" > "$work_dir/metrics/$index"
+        cut -d- -f3 <<< "$answer" > "$work_dir/metrics/$index.exit"
+        ;;
+      *) cp "$work_dir/$answer" "$work_dir/metrics/$index" ;;
+    esac
+  done
 }
 
 image_tag_of() {
@@ -82,6 +154,8 @@ play_bump() {
       git -C "$work_dir/intruder" push --quiet origin main && rm -rf "$work_dir/intruder"
     before=$((before + 1))
   fi
+  # By default LibreChat runs no generation.
+  set_metrics ${METRICS:-0}
   if [[ -n "${REFUSE_PUSH:-}" ]]; then
     printf '#!/bin/sh\nexit 1\n' > "$bare/hooks/pre-receive" && chmod +x "$bare/hooks/pre-receive"
   fi
@@ -96,6 +170,17 @@ play_bump() {
   fi
   if ((expected_commits > 0)) && ! check_bump_commit "$bare" "$target"; then
     echo "FAIL: $name (the commit on main is not the expected bump)"
+    failures=$((failures + 1))
+    return
+  fi
+  if [[ -n "${EXPECT_OUTPUT:-}" ]] && ! grep -q -- "$EXPECT_OUTPUT" "$work_dir/out"; then
+    echo "FAIL: $name (the output does not say: $EXPECT_OUTPUT)"
+    sed 's/^/    /' "$work_dir/out"
+    failures=$((failures + 1))
+    return
+  fi
+  if [[ -n "${EXPECT_METRICS_CALLS:-}" && "$(cat "$work_dir/metrics-count" 2>/dev/null || echo 0)" != "$EXPECT_METRICS_CALLS" ]]; then
+    echo "FAIL: $name (/metrics read $(cat "$work_dir/metrics-count" 2>/dev/null || echo 0) time(s), expected $EXPECT_METRICS_CALLS)"
     failures=$((failures + 1))
     return
   fi
@@ -159,6 +244,53 @@ TAG="main-2026121-f445c04b7-snotra-${build_commit::12}" \
   play_bump "LibreChat: a main base tag out of format is refused" librechat 1 0
 INTRUDER=1 play_bump "a push refused by a newer main starts again from it" librechat 0 1
 REFUSE_PUSH=1 play_bump "a push refused every time fails after the attempts" librechat 1 0 SNOTRA_PUSH_ATTEMPTS=2
+
+# LibreChat waits until it runs no generation before the push that redeploys it.
+METRICS="2 1 0" EXPECT_METRICS_CALLS=3 play_bump "LibreChat: the push waits until no generation runs" \
+  librechat 0 1 SNOTRA_IDLE_TIMEOUT_SECONDS=5
+METRICS="none" play_bump "LibreChat: a gauge never set means no generation" librechat 0 1
+EXPECT_OUTPUT="::error::.*still runs 1 generation" METRICS="1" \
+  play_bump "LibreChat: still busy at the cap, main is left unchanged" librechat 1 0
+EXPECT_OUTPUT="curl exit code 22" METRICS="refused" \
+  play_bump "LibreChat: a refused /metrics is never idle, and the curl code is told" librechat 1 0
+# A transfer cut after the TYPE line, or between two stores, is never read as idle.
+EXPECT_OUTPUT="curl exit code 18" METRICS="cut-none-18" \
+  play_bump "LibreChat: a transfer cut after the TYPE line (curl 18) is never idle" librechat 1 0
+EXPECT_OUTPUT="curl exit code 28" METRICS="cut-none-28" \
+  play_bump "LibreChat: a transfer that times out after the TYPE line (curl 28) is never idle" librechat 1 0
+METRICS="cut-0-18" play_bump "LibreChat: a transfer cut between two stores is never idle" librechat 1 0
+# The cap holds for every push attempt together: attempt 1 waits 5 s, attempt 2 waits 5 s,
+# attempt 3 starts at the cap and fails without waiting more.
+EXPECT_OUTPUT="still runs 1 generation" EXPECT_METRICS_CALLS=5 METRICS="1 0 1 0 1 0" REFUSE_PUSH=1 \
+  play_bump "LibreChat: the cap holds for every push attempt together" librechat 1 0 \
+  SNOTRA_PUSH_ATTEMPTS=3 SNOTRA_IDLE_TIMEOUT_SECONDS=10 SNOTRA_IDLE_POLL_SECONDS=5
+metrics_text 0 | sed 's/^generation_jobs_in_flight{store="memory"} 0$/generation_jobs_in_flight{store="memory"} zero/' \
+  > "$work_dir/metrics-garbled"
+METRICS="metrics-garbled" play_bump "LibreChat: a garbled gauge is never idle" librechat 1 0
+metrics_text 0 > "$work_dir/metrics-two-stores"
+echo 'generation_jobs_in_flight{store="redis"} 2' >> "$work_dir/metrics-two-stores"
+METRICS="metrics-two-stores" play_bump "LibreChat: every store counts" librechat 1 0
+metrics_text none | grep -v '^# TYPE generation_jobs_in_flight' > "$work_dir/metrics-no-gauge"
+METRICS="metrics-no-gauge" play_bump "LibreChat: an answer without the gauge is never idle" librechat 1 0
+printf '%s\n' '::notice::injected' > "$work_dir/metrics-injected"
+METRICS="metrics-injected" play_bump "LibreChat: an unreadable answer is not echoed" librechat 1 0
+if grep -q '^::notice' "$work_dir/out"; then
+  echo "FAIL: LibreChat: an unreadable answer is not echoed (the answer reached the log)"
+  failures=$((failures + 1))
+fi
+play_bump "LibreChat: no metrics secret, no push" librechat 1 0 LIBRECHAT_METRICS_SECRET=
+EXPECT_METRICS_CALLS=0 play_bump "canvas-drop: never reads LibreChat's generations" canvas-drop 0 1 \
+  LIBRECHAT_METRICS_SECRET=
+
+# The secret goes in a header read from a file, never on curl's command line.
+play_bump "LibreChat: the metrics secret is sent as a bearer" librechat 0 1
+if grep -qF "$fake_metrics_secret" "$work_dir/metrics-args" ||
+  ! grep -qxF "Authorization: Bearer $fake_metrics_secret" "$work_dir/metrics-headers"; then
+  echo "FAIL: the metrics secret is not sent as a bearer header, out of the command line"
+  failures=$((failures + 1))
+else
+  echo "ok: the metrics secret stays off the command line"
+fi
 
 # Already served: bump twice on the same Snotra.
 bare=$(make_snotra)
