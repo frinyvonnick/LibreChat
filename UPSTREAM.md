@@ -2545,3 +2545,60 @@ Test : [`packages/api/src/snotra/subagentStepBudget.snotra.spec.ts`](packages/ap
 - Alors il trouve `floor(recursion_limit / 3) × 3`, et la limite par défaut pour un agent inconnu
 
 Test : [`packages/api/src/snotra/subagentStepBudget.snotra.spec.ts`](packages/api/src/snotra/subagentStepBudget.snotra.spec.ts) (« gives each agent of the tree the limit the SDK gives its child run » ; « falls back to the default limit for an agent it never saw »)
+
+### Fonctionnalité : un agent au bout de son budget répond au lieu d'échouer
+
+Slug : agent-budget
+
+Un agent ou un sous-agent qui dépense toutes ses étapes finissait sur `Recursion limit of N
+reached`, et le parent ne recevait que cette erreur (tour du 24/12 : deux chercheurs, dont un de
+38 minutes, sans rien rendre). Le correctif vit dans le fork du SDK, à partir de
+`v4.2.31-snotra.2` : un agent réglé avec `finalAnswerAtLimit` fait son dernier appel au modèle
+sans outils, avec la consigne de rendre ce qu'il a en disant ce qui manque ; un sous-agent réglé
+avec `timeLimitMs` fait le même appel une fois son temps passé, en coupant la génération ou
+l'outil en cours. Côté LibreChat, `packages/api/src/snotra/agentBudget.ts` traduit le bloc
+`snotra.agentBudget` de librechat.yaml en ces réglages, sur tous les agents du run : agents
+racines, sous-agents nommés, membres de graphe, sous-agents chargés à la demande (leur résolveur
+est enveloppé). `run.ts` l'appelle sur une ligne avant `Run.create` ; le schéma vit dans
+`packages/data-provider/src/snotra/config.ts`.
+
+```yaml
+snotra:
+  agentBudget:
+    finalAnswerAtLimit: true
+    subagentTimeLimitSeconds: 900
+```
+
+Les deux correctifs déjà là restent : l'avis de fin de tours précède le dernier appel, et le hook
+qui rend le travail d'un sous-agent coupé sert de filet si le dernier appel échoue malgré tout.
+
+Limite connue : le comportement de bout en bout (dernier appel sans outils, coupe au temps) est
+prouvé par les tests du fork du SDK ; ici, les tests prouvent que les réglages arrivent au SDK.
+
+#### Scénario : chaque agent du run reçoit les réglages
+
+- Étant donné `snotra.agentBudget` avec `finalAnswerAtLimit: true` et
+  `subagentTimeLimitSeconds: 600`, et un agent qui délègue à un sous-agent
+- Quand le run est créé
+- Alors l'agent racine et le sous-agent portent `finalAnswerAtLimit`, et la config du sous-agent
+  porte `timeLimitMs: 600000` ; un membre de graphe et un sous-agent chargé à la demande les
+  reçoivent aussi, et un résolveur n'est jamais enveloppé deux fois
+
+Test : [`packages/api/src/snotra/agentBudget.snotra.spec.ts`](packages/api/src/snotra/agentBudget.snotra.spec.ts) (« gives every agent of the run its final answer and every subagent its time limit » et « gives a lazy subagent of a real run its settings once resolved », vrai `createRun` ; « reaches graph members and subagents resolved on demand » ; « reaches the grandchildren of a subagent resolved on demand » ; « wraps a resolver once when the budget is applied again » ; « keeps a value already set on an agent or a subagent »)
+
+#### Scénario : sans le bloc, le run reste celui de l'amont
+
+- Étant donné un librechat.yaml sans `snotra.agentBudget`
+- Quand le run est créé
+- Alors aucun agent ne porte `finalAnswerAtLimit` et aucun sous-agent de `timeLimitMs`
+
+Test : [`packages/api/src/snotra/agentBudget.snotra.spec.ts`](packages/api/src/snotra/agentBudget.snotra.spec.ts) (« leaves the run as upstream builds it without the setting »)
+
+#### Scénario : le bloc se vérifie au chargement
+
+- Étant donné un bloc `snotra.agentBudget`
+- Quand librechat.yaml se charge
+- Alors une durée nulle, négative, non entière ou au-delà d'une journée (86 400 s), ou une clé
+  mal écrite, est refusée
+
+Test : [`packages/data-provider/src/snotra/agentBudget.spec.ts`](packages/data-provider/src/snotra/agentBudget.spec.ts)

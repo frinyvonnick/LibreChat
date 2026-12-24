@@ -65,8 +65,32 @@ export const snotraRunFilesSchema = z
   .object({ readLimits: runFileReadLimitsSchema.optional() })
   .strict();
 
+/** Feature agent-budget: the longest subagent time limit an install may set, one day. */
+const SUBAGENT_TIME_LIMIT_MAX_SECONDS = 86_400;
+
+/**
+ * `snotra.agentBudget`: an agent at the end of its budget answers instead of failing (SDK fork
+ * from `v4.2.31-snotra.2`). `finalAnswerAtLimit` makes the last model call of every agent go out
+ * without tools; `subagentTimeLimitSeconds` stops a subagent past that time the same way.
+ */
+export const agentBudgetConfigSchema = z
+  .object({
+    finalAnswerAtLimit: z.boolean().optional(),
+    subagentTimeLimitSeconds: z
+      .number()
+      .int()
+      .min(1)
+      .max(SUBAGENT_TIME_LIMIT_MAX_SECONDS)
+      .optional(),
+  })
+  .strict();
+
+export type TAgentBudgetConfig = z.infer<typeof agentBudgetConfigSchema>;
+
 export const snotraConfigSchema = z
   .object({
+    /** An agent at the end of its budget answers: `agentBudgetConfigSchema`. */
+    agentBudget: agentBudgetConfigSchema.optional(),
     /** `/goal`: `goal-config.ts`. */
     goal: goalConfigSchema.optional(),
     runFiles: snotraRunFilesSchema.optional(),

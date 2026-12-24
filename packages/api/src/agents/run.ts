@@ -204,6 +204,7 @@ import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
 import { getOpenAIEndpointParameters } from '~/endpoints/openai/parameters';
 import { SEND_MESSAGE, sessionSendApprovalAsks } from './sessions/contract';
 import { buildAgentInitialToolSessions } from '~/agents/codeFilesSession';
+import { applyAgentBudget, readAgentBudget } from '~/snotra/agentBudget';
 import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
@@ -4387,6 +4388,7 @@ export async function createRun({
     // older versions ignore the field.
     ...(streamLimits && { streamLimits }),
   };
+  applyAgentBudget(runConfig.graphConfig, readAgentBudget(appConfig)); // Fork (snotra) agent-budget.
   const run = registration
     ? await createSdkAgentRun({
         registration,
