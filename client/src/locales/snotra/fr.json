@@ -1,4 +1,5 @@
 {
+  "com_ui_awaiting_reply": "En attente de ta réponse",
   "com_ui_canvas_page_open_tab": "Ouvrir dans un onglet",
   "com_ui_goal_active": "Objectif actif",
   "com_ui_goal_cleared": "Objectif retiré : {{0}}",

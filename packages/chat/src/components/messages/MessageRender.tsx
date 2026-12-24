@@ -219,6 +219,7 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       footer={
         <MessageFooter
           index={index}
+          conversationId={msg.conversationId ?? conversation?.conversationId}
           isSubmitting={isSubmitting}
           isLatestMessage={isLatestMessage}
           isCreatedByUser={msg.isCreatedByUser}

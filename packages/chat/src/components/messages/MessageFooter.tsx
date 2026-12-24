@@ -1,8 +1,9 @@
 import { cn } from '@librechat/client';
 import type { ReactNode } from 'react';
 import { revealOnRowHoverClasses, messageFooterClasses } from './styles';
+import ElapsedOrAwaitingReply from '../../snotra/AwaitingReply';
 import { useRowReached } from '../../react/messages/offscreen';
-import Elapsed, { shouldShowElapsed } from './Elapsed';
+import { shouldShowElapsed } from './Elapsed';
 import SiblingSwitch from './SiblingSwitch';
 import SubRow from './SubRow';
 
@@ -10,6 +11,8 @@ import SubRow from './SubRow';
 export type MessageFooterProps = {
   /** The pane the row renders in. */
   index: number;
+  /** Fork (snotra): the row's conversation, whose pause on the person replaces the timer. */
+  conversationId?: string | null;
   isSubmitting: boolean;
   isLatestMessage: boolean;
   isCreatedByUser?: boolean;
@@ -27,6 +30,7 @@ export type MessageFooterProps = {
 /** A message row's footer: elapsed time while it streams, sibling navigation and the toolbar. */
 export default function MessageFooter({
   index,
+  conversationId,
   isSubmitting,
   isLatestMessage,
   isCreatedByUser,
@@ -58,7 +62,7 @@ export default function MessageFooter({
         isCreatedByUser,
         siblingIdx,
         siblingCount,
-      }) && <Elapsed index={index} />}
+      }) && <ElapsedOrAwaitingReply index={index} conversationId={conversationId} />}
       {/* A user turn is right-aligned, so its retry navigation can belong at the
           outer edge under the bubble rather than inboard of the actions.
 

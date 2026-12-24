@@ -1984,3 +1984,29 @@ chemin qu'elle n'a pas.
 - Alors le message reste « Workspace tool request invalid », sans détail
 
 Test : [`packages/api/src/code/workspace.spec.ts`](packages/api/src/code/workspace.spec.ts) (« keeps the generic message for an invalid host setting outside the request fields » ; « keeps the generic message for an invalid worktree request, which has no path »)
+
+### Fonctionnalité : un tour en pause sur la personne dit qu'il attend sa réponse
+
+Slug : paused-turn-awaits-reply
+
+L'amont met le tour en pause quand l'agent pose une question ou lève une carte d'accord, et le
+garde un jour. Le client compte pourtant ce tour comme en cours : sous la réponse, le compteur
+« écoulé » tournait toute la pause et faisait croire à une génération bloquée (QA du 24/12, essai
+X2).
+
+#### Scénario : une question en attente remplace le compteur par « en attente de ta réponse »
+
+- Étant donné un tour en pause sur une question de l'agent, ou sur une carte d'accord
+- Quand la personne regarde le pied de la dernière réponse
+- Alors elle lit « En attente de ta réponse » (« Waiting for your reply » en anglais), et aucun
+  compteur de temps écoulé
+
+Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx) (« says it waits for their reply instead of counting elapsed time » ; « says the same while a card waits for their decision ») ; non vérifié en prod : rejouer l'essai X2 du carnet de QA de Snotra, une question à choix laissée sans réponse plus d'une minute
+
+#### Scénario : le compteur revient quand la réponse est envoyée
+
+- Étant donné une question à laquelle la personne vient de répondre, ou un tour sans pause
+- Quand le tour reprend ou continue
+- Alors le compteur de temps écoulé s'affiche comme avant
+
+Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx) (« counts elapsed time again once the answer is sent and the turn resumes » ; « keeps counting elapsed time while nothing waits on the person »)
