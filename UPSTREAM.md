@@ -2054,4 +2054,4 @@ chaîne du fork, lue à ces deux endroits par une ligne d'appel.
 - Alors le groupe des agents s'appelle « Mes agents », puis « My Agents » ; les autres groupes
   gardent le nom de l'amont
 
-Test : [`client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx`](client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx) (« names the agents group « Mes agents » in French » ; « keeps « My Agents » in English ») et [`client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx`](client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx) (mêmes noms) ; non vérifié en prod : rejouer l'essai A6 du carnet de QA de Snotra
+Test : [`client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx`](client/src/hooks/Endpoint/__tests__/useEndpoints.snotra.spec.tsx) (« names the agents group « Mes agents » in French » ; « keeps « My Agents » in English » ; « leaves the other groups their upstream name ») et [`client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx`](client/src/hooks/Input/__tests__/useMentions.snotra.spec.tsx) (mêmes noms) ; non vérifié en prod : rejouer l'essai A6 du carnet de QA de Snotra
