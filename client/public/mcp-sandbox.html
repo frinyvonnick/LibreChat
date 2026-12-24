@@ -305,18 +305,22 @@
         }
       });
 
+      // Fork (snotra): Firefox refuses a cross-origin parent as the `source` of a constructed
+      // MessageEvent, so the bootstrap sets it on the event afterwards; the App's transport keeps
+      // only messages from its parent. The load check is answered in the capture phase and stopped
+      // there: it is the proxy's, and the App would log it as a message it cannot parse.
       function buildBootstrap(nonce) {
         return (
           '<script>(function(){var C=new MessageChannel(),P=parent;' +
           'C.port1.onmessage=function(e){var d=e.data;if(d.method===' +
           JSON.stringify(CHALLENGE_METHOD) +
           '){C.port1.postMessage(d.challenge)}else if(d.message){' +
-          'dispatchEvent(new MessageEvent("message",{data:d.message,source:P,origin:' +
+          'var v=new MessageEvent("message",{data:d.message,origin:' +
           JSON.stringify(window.location.origin) +
-          '}))}};' +
+          '});Object.defineProperty(v,"source",{value:P});dispatchEvent(v)}};' +
           'addEventListener("message",function(e){if(e.source===P&&e.data&&e.data.method===' +
           JSON.stringify(LOAD_METHOD) +
-          ')C.port1.postMessage(e.data.challenge)});' +
+          '){e.stopImmediatePropagation();C.port1.postMessage(e.data.challenge)}},true);' +
           'P.postMessage({jsonrpc:"2.0",method:' +
           JSON.stringify(ATTEST_METHOD) +
           ',params:{nonce:' +

@@ -885,6 +885,32 @@ Cas d'essai en navigateur : le carnet QA Excalidraw, joué par un agent avec Pla
 
 Mesure de départ du 24/12, sur la prod d’avant ce correctif : sous Firefox, (a) rouge (« Échec du chargement de la vue interactive », `TypeError` du `MessageEvent` et « Failed to parse message »), (b) et (c) rouges faute d'app, (d) non joué (l'app n'a pas démarré) ; sous Chromium, (a) rouge (« Failed to parse message », le dessin s'affiche), (b) et (c) rouges (« Edit » ne fait rien), (d) rouge (bloc de 300 px dans une colonne de 880 px). WebKit et (e) non joués : téléchargement du moteur et lien de partage sans accord.
 
+### Fonctionnalité : une MCP App s'ouvre sous Firefox
+
+Slug : mcp-app-sandbox-firefox
+
+Le proxy du bac à sable (`client/public/mcp-sandbox.html`, amont, PR #20263) injecte dans la vue une amorce qui rejoue chaque message de l'hôte par `new MessageEvent("message", { source: parent })`. Firefox refuse en `source` un parent d'une autre origine (`TypeError: MessageEvent constructor: 'source' member of MessageEventInit could not be converted…`, mesuré sur Firefox 162 le 24/12) : l'app ne recevait jamais la réponse à `ui/initialize` et restait vide. Chrome et Safari acceptent. L'amorce crée maintenant l'événement sans `source`, puis le pose sur l'événement ; l'app garde son contrôle `event.source === window.parent`. Le même jour, l'app recevait aussi le contrôle de chargement du proxy (`sandbox-check-load`, clé `challenge`) et le rejetait (« Failed to parse message ») : l'amorce y répond en phase de capture et l'arrête là. Les deux défauts sont à l'amont, toujours présents sur `main` le 24/12 ; correctif gardé chez nous (aucune PR à l'amont, décision du 23/12).
+
+Ne change pas : la CSP de la vue, construite depuis `_meta.ui.csp` du serveur. Les deux refus d'`eval` vus dans la console de Firefox sont des sondes rattrapées par l'app (le dessin s'affiche sous Safari avec la même CSP) : `unsafe-eval` reste fermé.
+
+Test de comportement extérieur : celui de la fonctionnalité « une MCP App passe du fil au panneau des artefacts » (schéma Excalidraw), joué sous Firefox : l'app s'affiche, et la console ne montre ni `TypeError` dans `about:srcdoc` ni « Failed to parse message ».
+
+#### Scénario : l'app reçoit les messages de l'hôte sous Firefox
+
+- Étant donné une vue dont le `MessageEvent` refuse un `source` d'une autre origine, comme Firefox
+- Quand le proxy lui remet un message de l'hôte
+- Alors l'app le reçoit, avec son parent pour `source`, et le défi de vie du proxy reçoit toujours sa réponse
+
+Test : [`client/src/utils/__tests__/mcpSandbox.snotra.spec.ts`](client/src/utils/__tests__/mcpSandbox.snotra.spec.ts) (« hands a host message to the App with its parent as source where MessageEvent refuses one » ; « still answers a liveness challenge through the View port ») ; joué aussi dans Firefox 162 sans écran le 24/12, sur une page jetable qui joue le proxy avec l'amorce produite par le fichier : l'app reçoit le message de son parent, l'amorce d'avant lève la `TypeError` ; l'app réelle en prod : non vérifié, carnet ci-dessus
+
+#### Scénario : le contrôle de chargement du proxy n'atteint pas l'app
+
+- Étant donné une vue qui vient de charger
+- Quand le proxy lui envoie son contrôle de chargement
+- Alors l'amorce y répond par le port de la vue, et l'app ne le voit pas ; tout autre message du parent atteint l'app
+
+Test : [`client/src/utils/__tests__/mcpSandbox.snotra.spec.ts`](client/src/utils/__tests__/mcpSandbox.snotra.spec.ts) (« keeps the proxy load check away from the App, which would fail to parse it » ; « lets every other message from the parent reach the App » ; « leaves a load check from anyone but the parent to the App, and proves nothing for it ») ; même essai dans Firefox 162 : le proxy reçoit la preuve, l'app ne voit que le message de l'hôte
+
 ### Fonctionnalité : une image d'outil MCP arrive au modèle du boîtier comme une image
 
 Slug : mcp-image-custom-endpoint
