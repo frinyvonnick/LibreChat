@@ -539,7 +539,8 @@ export default function SubagentCall({
           <SubagentPreview
             key={preview.index}
             part={preview.part}
-            messageId={`${parentMessageId}:${toolCallId}:${partIndex}:preview`}
+            // fork (snotra): the child's key, so the cards it draws read the progress routed there
+            messageId={subagentProgressKey(parentMessageId, toolCallId, partIndex)}
           />
         ) : null}
         {!showPreview && canOpenDurablePanel && backgroundHandle != null ? (

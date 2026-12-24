@@ -1786,7 +1786,13 @@ ses étapes dans sa carte, au panneau de celui qui l'a lancé : l'amont cherchai
 les parties du message seulement, gardait ses mises à jour en attente pour de bon, et sa carte
 restait sur « Démarrage… » pendant qu'il travaillait
 ([`packages/chat/src/snotra/nestedSubagents.ts`](packages/chat/src/snotra/nestedSubagents.ts), clé de la carte dans
-[`packages/chat/src/snotra/childPanelKey.ts`](packages/chat/src/snotra/childPanelKey.ts)).
+[`packages/chat/src/snotra/childPanelKey.ts`](packages/chat/src/snotra/childPanelKey.ts)). Le panneau d'un sous-agent en cours dessine
+son contenu sous la clé d'invocation de ce sous-agent, et l'aperçu sous sa carte aussi : l'amont
+les dessinait sous un identifiant de message inventé (`<message>:<appel>:assistant` pour le
+panneau, `<message>:<appel>:<place>:preview` pour l'aperçu), si bien que les cartes des copies
+lisaient une progression que personne n'écrit, même une fois les mises à jour bien rangées
+(prod, 24/12 : quatre cartes sur « Démarrage… » 35 minutes, et la carte du spécialiste, dans le
+fil, avec « Starting… » en aperçu).
 
 Limites connues : un sous-agent « threadé » (événements numérotés) n'est pas rejoué par ce
 chemin, il garde sa propre reprise par le flux d'activité détaché. Avec le magasin Redis, chaque
@@ -1830,8 +1836,9 @@ Test : [`packages/chat/src/snotra/__tests__/subagentLiveCaps.spec.ts`](packages/
 - Étant donné l'agent Snotra qui confie une recherche large au spécialiste Recherche web, qui lance quatre copies de lui-même, une par volet
 - Quand la personne ouvre le panneau du spécialiste pendant que les copies travaillent, puis la carte d'une copie
 - Alors chaque carte de copie montre ce que fait la copie (pensée, recherches, pages lues), pas « Démarrage… », et son panneau montre ses étapes depuis la première ; il en va de même si le panneau du spécialiste s'ouvre avant que le message ait reçu sa première synchronisation
+- Et dans le fil, l'aperçu sous la carte du spécialiste montre l'étape en cours de la copie, pas « Starting… »
 
-Test : [`packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts`](packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts) (« routes a copy started by the child to its card in the child panel » ; « releases a copy buffered before the message sync, after its parent child » ; « never claims a call of the message for a copy whose parent child is unknown » ; « keys a card in a child panel by its call, whatever its place in the child content » ; « routes a subagent three levels down to its card in the copy panel » ; « releases a waiting copy as soon as its parent child is claimed by its own update ») ; non joué en navigateur : rejouer avec l'agent Snotra sur une question large (« tout ce qu'il faut savoir pour… »), puis recharger la page après la fin du tour et rouvrir une copie
+Test : [`packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts`](packages/chat/src/snotra/__tests__/nestedSubagents.spec.ts) (« routes a copy started by the child to its card in the child panel » ; « releases a copy buffered before the message sync, after its parent child » ; « never claims a call of the message for a copy whose parent child is unknown » ; « keys a card in a child panel by its call, whatever its place in the child content » ; « routes a subagent three levels down to its card in the copy panel » ; « releases a waiting copy as soon as its parent child is claimed by its own update ») ; [`packages/chat/src/components/subagents/__tests__/panel.snotra.spec.tsx`](packages/chat/src/components/subagents/__tests__/panel.snotra.spec.tsx) (« draws the child content under its invocation key, where the copies it starts are routed ») ; [`packages/chat/src/components/parts/__tests__/SubagentCall.snotra.spec.tsx`](packages/chat/src/components/parts/__tests__/SubagentCall.snotra.spec.tsx) (« draws its preview under the child key, so a copy the child started shows its step there ») ; le routage est rejoué sur un flux de prod capturé le 24/12 (4 648 mises à jour, dont 1 881 des copies, toutes rangées à leur carte), hors dépôt ; non joué en navigateur après le correctif : rejouer avec l'agent Snotra sur une question large (« tout ce qu'il faut savoir pour… »), puis recharger la page après la fin du tour et rouvrir une copie
 
 ### Fonctionnalité : un compte machine gère les agents sans organisation (tenant)
 

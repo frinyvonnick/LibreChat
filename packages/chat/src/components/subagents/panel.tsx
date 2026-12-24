@@ -64,6 +64,7 @@ import { SubagentActivity, SubagentActivityScrollSurface } from './transcript';
 import { eventSubagentSelection } from '../../react/subagents/eventSelection';
 import { isMacPlatform, resolveComposerKeyDown } from '../../core/shortcuts';
 import { TaskContentScopeContext } from '../../react/subagents/scope';
+import { withChildPanelMessageId } from '../../snotra/childPanelKey';
 import { isLiveSubagentStatus } from '../../react/subagents/status';
 import { useParentSubagents } from '../../react/subagents/parents';
 import { getSubagentPrompt } from '../../react/subagents/prompt';
@@ -181,7 +182,8 @@ export default function SubagentThreadPanel({
   const resetSelection = useCallback(() => setSelection(null), [setSelection]);
   const agentsMap = host.useAgentsMap();
   const { byMessageId, byThreadId, refresh } = useParentSubagents();
-  const progress = panelStore.useProgress(subagentSelectionProgressKey(selection));
+  const progressKey = subagentSelectionProgressKey(selection);
+  const progress = panelStore.useProgress(progressKey);
   const activityId = subagentProgressKey(
     selection.parentMessageId,
     selection.toolCallId,
@@ -1006,7 +1008,8 @@ export default function SubagentThreadPanel({
     ],
   );
   const activity = useMemo(() => {
-    if (selection.durable == null) return liveActivity;
+    // fork (snotra): a live child is drawn under its invocation key, see childPanelKey.ts
+    if (selection.durable == null) return withChildPanelMessageId(liveActivity, progressKey);
     if (taskView == null) {
       const activityWithoutData =
         progress == null ? { ...liveActivity, status: 'dispatched' as const } : liveActivity;
@@ -1036,7 +1039,7 @@ export default function SubagentThreadPanel({
       return merged;
     }
     return { ...merged, controls: [...(merged.controls ?? []), transientControl] };
-  }, [liveActivity, progress, selection.durable, taskView, transientControl]);
+  }, [liveActivity, progress, progressKey, selection.durable, taskView, transientControl]);
   const selectedActorAgentId =
     selectedEventActor?.agentId ?? threadView?.agentId ?? foregroundAgentId;
   const selectedActorAgent = resolveChildAgent(
