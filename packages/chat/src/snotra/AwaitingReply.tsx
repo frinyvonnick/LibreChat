@@ -10,7 +10,8 @@ import Elapsed from '../components/messages/Elapsed';
  * Fork (snotra): whether the conversation's run waits on the person, a question or a card the
  * server paused on (it keeps the pause for a day). An answered question stays the pending action
  * until the resumed run ends, so it counts as waiting only until its answer is sent; an approved
- * card leaves the pending action as soon as its decision is sent.
+ * card leaves the pending action as soon as its decision is sent. Both are known only to the tab
+ * that answered: another tab on the same conversation keeps "waiting" until the resumed run ends.
  */
 function useAwaitsPerson(conversationId: string | null | undefined): boolean {
   const pending = useAtomValue(pendingApprovalActionFamily(conversationId ?? Constants.NEW_CONVO));

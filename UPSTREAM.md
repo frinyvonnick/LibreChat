@@ -2007,6 +2007,11 @@ Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/ch
 
 - Étant donné une question à laquelle la personne vient de répondre, ou un tour sans pause
 - Quand le tour reprend ou continue
-- Alors le compteur de temps écoulé s'affiche comme avant
+- Alors le compteur de temps écoulé s'affiche comme avant, compté depuis l'envoi du tour, pause
+  comprise
+
+Limite assumée : seul l'onglet qui a répondu le sait. Un autre onglet ouvert sur la même
+conversation garde « En attente de ta réponse » jusqu'à la fin du tour repris ; le corriger
+demanderait de toucher au flux de reprise de l'amont.
 
 Test : [`packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx`](packages/chat/src/snotra/__tests__/AwaitingReply.spec.tsx) (« counts elapsed time again once the answer is sent and the turn resumes » ; « keeps counting elapsed time while nothing waits on the person »)
