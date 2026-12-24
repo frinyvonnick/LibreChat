@@ -23,5 +23,6 @@
   "com_ui_mcp_app_open_in_panel": "Ouvrir dans le panneau",
   "com_ui_mcp_app_open_in_panel_named": "Ouvrir dans le panneau : {{0}} ({{1}})",
   "com_ui_mcp_app_panel_undocked": "Cette application ne tourne que dans le panneau ancré. Rattachez le panneau pour l'utiliser.",
+  "com_ui_project_file_type_unsupported": "Les fichiers d’un projet passent par la recherche de fichiers, qui ne lit que les fichiers texte et les documents.",
   "com_ui_shutdown_resume": "↻ Il y a eu une coupure pour cause de mise à jour. Reprends là où tu en étais."
 }

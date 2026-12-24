@@ -2089,3 +2089,22 @@ Test : [`packages/api/src/agents/files/runtime.snotra.spec.ts`](packages/api/src
   nommé lancé par le même parent, ne le voit pas
 
 Test : [`packages/api/src/agents/files/manifest.snotra.spec.ts`](packages/api/src/agents/files/manifest.snotra.spec.ts) (« lets a self copy read what its sister copy published, and nobody else » ; « keeps the copies of two calls of the same agent apart » ; « refuses a named call that shares a parent with a copy of the same agent ») et [`e2e/specs/mock/run-file-copies.spec.ts`](e2e/specs/mock/run-file-copies.spec.ts) (« a production copy publishes, its sister reads the file, a named sibling cannot », non joué le 24/12) ; non vérifié en prod : rejouer l'essai F3 du carnet de QA de Snotra
+
+### Fonctionnalité : le refus d'un fichier de projet se lit en français
+
+Slug : project-file-refusal-fr
+
+Depuis la montée du 23/12, l'amont refuse dans un projet un fichier que la recherche de fichiers
+ne sait pas lire (#20480), avec la chaîne `com_ui_project_file_type_unsupported`. Le fichier
+français de l'amont ne l'a pas : l'interface française affichait le refus en anglais (QA du
+24/12, essai G2, bug B17). La chaîne française vit dans `client/src/locales/snotra/fr.json`. Le
+refus lui-même reste celui de l'amont : un `.docm` n'entre pas dans un projet (décision
+d'Yvonnick), il reste accepté dans une conversation.
+
+#### Scénario : un fichier de projet refusé se dit en français
+
+- Étant donné une personne qui a l'interface en français
+- Quand elle ajoute à un projet un fichier que la recherche de fichiers ne lit pas
+- Alors le refus s'affiche en français
+
+Test : [`client/src/locales/snotra/projectFileType.snotra.spec.ts`](client/src/locales/snotra/projectFileType.snotra.spec.ts) (« says in French that a project file type is not supported ») ; non vérifié en prod : rejouer l'essai G2 du carnet de QA de Snotra
