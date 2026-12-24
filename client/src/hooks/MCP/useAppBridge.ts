@@ -25,12 +25,12 @@ import {
   MAX_APP_VIEW_HEIGHT,
 } from '~/utils/mcpApps';
 import { appViewSandbox, useDedicatedSandboxes } from '~/components/MCPUIResource/mcpAppSandboxes'; // fork (snotra)
-import { useMCPAppSurfaceAdapter } from '~/snotra/mcpAppDisplay'; // fork (snotra)
 import {
   useOptionalMessagesOperations,
   useIsMessagesViewReadOnly,
   useMCPAppsPolicy,
 } from '~/Providers';
+import { useMCPAppSurfaceAdapter } from '~/snotra/mcpAppDisplay'; // fork (snotra)
 import { buildHostStyleVariables, readHostTheme } from './styles';
 import { logger } from '~/utils';
 

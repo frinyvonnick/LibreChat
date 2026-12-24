@@ -1,11 +1,11 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { UIResource } from 'librechat-data-provider';
-import { APP_MOVE_COOLDOWN_MS, MCPAppSurfaceContext } from '~/snotra/mcpAppDisplay';
 import type { MCPAppSurface } from '~/snotra/mcpAppDisplay';
 import { fetchMCPResourceHtml, MAX_APP_VIEW_HEIGHT, validateMCPAppBinding } from '~/utils/mcpApps';
+import { APP_MOVE_COOLDOWN_MS, MCPAppSurfaceContext } from '~/snotra/mcpAppDisplay';
 import { useAppBridge } from '~/hooks/MCP/useAppBridge';
 
 /**

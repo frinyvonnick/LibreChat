@@ -1,7 +1,7 @@
 import { createContext, createElement, useCallback, useContext, useMemo, useRef } from 'react';
-import type { ReactNode } from 'react';
 import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import type { UIResource } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import { useMCPAppPanel } from '~/components/MCPUIResource/mcpAppPanel';
 
 /**

@@ -10,7 +10,6 @@ import React, {
 } from 'react';
 import { Button } from '@librechat/client';
 import { AppSuppressionContext } from '@librechat/chat/react';
-import { ThreadAppSurface } from '~/snotra/mcpAppDisplay'; // fork (snotra)
 import type { TAttachment, UIResource } from 'librechat-data-provider';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { MCPAppInPanelCard, MoveToPanelButton, useMCPAppPanelMove } from './MCPAppPanelControls'; // fork (snotra)
@@ -18,6 +17,7 @@ import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPoli
 import { selectToolCallUIResources, getInlineResourceHtml } from '~/utils/mcpApps';
 import { showsAPageOfSomeoneElse } from '~/snotra/pageAccess'; // fork (snotra)
 import { useIsMessagesViewReadOnly } from '~/Providers/MessagesViewContext';
+import { ThreadAppSurface } from '~/snotra/mcpAppDisplay'; // fork (snotra)
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
 import { useLocalize } from '~/hooks';

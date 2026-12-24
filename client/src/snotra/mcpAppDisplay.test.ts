@@ -1,3 +1,4 @@
+import type { MCPAppSurface } from './mcpAppDisplay';
 import {
   APP_MOVE_COOLDOWN_MS,
   adaptBridge,
@@ -7,7 +8,6 @@ import {
   displayModeOf,
   hasRecentGesture,
 } from './mcpAppDisplay';
-import type { MCPAppSurface } from './mcpAppDisplay';
 
 const now = (task: () => void) => task();
 const gesture = { gesture: true, sinceLastMoveMs: Infinity };

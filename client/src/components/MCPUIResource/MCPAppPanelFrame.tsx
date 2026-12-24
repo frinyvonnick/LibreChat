@@ -6,9 +6,9 @@ import { MessagesViewProvider } from '~/Providers/MessagesViewContext';
 import { useMCPAppPanel, useMovedMCPAppEntry } from './mcpAppPanel';
 import { useMCPAppsHost } from '~/Providers/MCPAppsPolicyContext';
 import { artifactsUndocked } from '~/components/Artifacts/state';
+import { PaneAppSurface } from '~/snotra/mcpAppDisplay';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { MCPAppLoading } from './MCPAppFrame';
-import { PaneAppSurface } from '~/snotra/mcpAppDisplay';
 import { useLocalize } from '~/hooks';
 
 const BridgedAppFrame = lazyWithRecovery(() => import('./Bridge'));
