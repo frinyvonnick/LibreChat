@@ -37,6 +37,7 @@ import type {
   StreamPreemption,
   LCToolRegistry,
   SubagentConfig,
+  SubagentUpdateEvent,
   GraphEdge,
   SubagentResolveContext,
   SubagentConfigEntry,
@@ -194,6 +195,7 @@ import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm
 import { formatRunDateContext, splitConversationContext } from './contextUpdates';
 import { hasModelBoundContentProtection } from '../middleware/modelBoundContent';
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
+import { createSubagentStepLimitRecovery } from '~/snotra/subagentStepLimit';
 import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
 import { getOpenAIEndpointParameters } from '~/endpoints/openai/parameters';
 import { SEND_MESSAGE, sessionSendApprovalAsks } from './sessions/contract';
@@ -4109,6 +4111,17 @@ export async function createRun({
     ],
     internal: true,
   });
+  /** Fork (snotra) subagent-step-limit-recovery: see `~/snotra/subagentStepLimit`. */
+  const stepLimitRecovery = agentInputs.some((input) => (input.subagentConfigs?.length ?? 0) > 0)
+    ? createSubagentStepLimitRecovery()
+    : undefined;
+  if (stepLimitRecovery != null) {
+    hooks.register('PostToolUse', {
+      pattern: String(Constants.SUBAGENT),
+      hooks: [stepLimitRecovery.hook],
+      internal: true,
+    });
+  }
   /**
    * Deployment-plugin hooks (Agent Plugins `ai.librechat/hooks/hooks.json`)
    * register last so internal policy hooks (HITL, labels, steering) keep
@@ -4182,6 +4195,18 @@ export async function createRun({
       [GraphEvents.ON_SUBAGENT_UPDATE]: agentUsage.children(
         runHandlers?.[GraphEvents.ON_SUBAGENT_UPDATE],
       ),
+    };
+  }
+  if (stepLimitRecovery != null) {
+    const inner = runHandlers?.[GraphEvents.ON_SUBAGENT_UPDATE];
+    runHandlers = {
+      ...runHandlers,
+      [GraphEvents.ON_SUBAGENT_UPDATE]: {
+        handle: (event, data, metadata, graph) => {
+          stepLimitRecovery.observe(data as SubagentUpdateEvent);
+          return inner?.handle(event, data, metadata, graph);
+        },
+      },
     };
   }
   if (protection != null) {

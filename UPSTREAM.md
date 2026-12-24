@@ -2407,3 +2407,90 @@ Test : [`packages/api/src/snotra/skippedDirectories.snotra.spec.ts`](packages/ap
   que le filtre de noms de fichiers refuse rend l'appel en erreur sans montrer ce nom
 
 Test : [`packages/api/src/snotra/skippedDirectories.snotra.spec.ts`](packages/api/src/snotra/skippedDirectories.snotra.spec.ts) (« a full result and the skipped directories notice fit together in the readable bound » ; « an empty search marked truncated keeps saying so beside the skipped directories » ; « the file-name filter also reads the skipped directory paths »)
+
+### Fonctionnalité : un sous-agent coupé par sa limite d'étapes rend son travail à son parent
+
+Slug : subagent-step-limit-recovery
+
+Quand un sous-agent atteint sa limite d'étapes (`recursion_limit`, divisée par trois pour un
+sous-agent), le SDK rattrape l'erreur et ne rend au parent que « Subagent error: Recursion limit
+of N reached… » : le dernier texte de l'enfant, ses fichiers et les rendus de ses propres copies
+sont perdus (tour de recherche du 24/12 : 39 minutes de travail effacées, puis une relance
+identique coupée au même mur). Le run reçoit pourtant tout le flux de l'enfant, appel par appel,
+avant que le SDK rende l'échec. La logique vit dans `packages/api/src/snotra/subagentStepLimit.ts` ;
+`run.ts` garde l'écoute du flux et l'enregistrement d'un hook `PostToolUse` sur l'outil
+`subagent`, posés seulement quand un agent du run peut lancer des sous-agents.
+
+Hors de ce lot, proposés à part : un dernier appel au modèle sans outils quand les étapes sont
+épuisées (le SDK n'offre aucun hook qui retire les outils d'un appel ; il faut un changement dans
+son fork), et une limite de temps par sous-agent.
+
+Effet de bord connu : un hook `PostToolUse` coupe le démarrage anticipé des sous-agents du SDK
+(`prestartSubagent`) dans un run sans approbation humaine. Avec l'approbation (cartes), ce
+démarrage est déjà coupé.
+
+Limites connues : un tour repris après une carte d'approbation repart d'un état vide, donc un
+enfant coupé après la reprise ne rend que ce qu'il a fait depuis. Quand la file des mises à jour
+d'un enfant déborde dans le SDK (64 en attente), il jette d'abord les moins prioritaires, dont des
+morceaux d'arguments : un appel peut arriver illisible, et le rapport le dit au lieu de le taire
+(débordement non reproduit, seul le traitement d'arguments tronqués est testé).
+
+#### Scénario : le parent reçoit le travail du sous-agent coupé
+
+- Étant donné un agent qui délègue à un sous-agent qui ne s'arrête jamais : à chaque tour il écrit
+  un brouillon et un fichier par un vrai `create_file`, et à son premier tour il confie une page à
+  une copie de lui-même
+- Quand le sous-agent atteint sa limite d'étapes
+- Alors le parent ne lit plus le message de LangChain sur `recursionLimit` : il lit que
+  l'enfant a utilisé toutes ses étapes (9), que ce n'est ni une panne ni un plantage, et qu'il ne
+  faut pas relancer la même tâche telle quelle, puis la liste des fichiers écrits (appels
+  `create_file` et `edit_file` revenus sans erreur, fichiers publiés), le dernier texte écrit, et
+  en dernier les rendus des copies et sous-agents de l'enfant
+
+Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« hands the parent its last text, its files, its copies’ reports and the cut », vrai `createRun`, vrai SDK, modèle scripté) ; non joué sur le boîtier
+
+#### Scénario : le parent reçoit le contenu du fichier que l'enfant a écrit
+
+Le parent ne peut pas ouvrir ce fichier lui-même : la sortie d'un enfant lui reste privée tant que
+l'enfant ne l'a pas publiée (test amont « keeps generated outputs private until publication and
+permits only the producing execution to publish » de
+[`packages/api/src/agents/files/manifest.spec.ts`](packages/api/src/agents/files/manifest.spec.ts)).
+Le 24/12, le dernier texte du spécialiste faisait 78 caractères ; sa réponse, 29 196, était dans
+`reponse.md`, jamais publié.
+
+- Étant donné un sous-agent coupé qui a écrit plusieurs versions d'un fichier par `create_file`
+- Quand le parent lit le résultat
+- Alors il lit le contenu de la dernière version, une seule fois, avec son chemin et la mention
+  que les modifications suivantes (`edit_file`) ne sont pas appliquées ; si ce dernier appel a été
+  coupé avant de tourner, le contenu est rendu avec la mention qu'il n'a peut-être jamais été écrit
+
+Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« hands the parent the content of the file it wrote last, the parent cannot read it ») ; non joué sur le boîtier
+
+#### Scénario : un fichier voulu n'est pas annoncé comme écrit
+
+- Étant donné un sous-agent coupé dont un appel d'écriture a échoué (« Error: … ») ou a été coupé
+  avant de tourner, ou dont un appel est arrivé avec des arguments tronqués
+- Quand le parent lit le résultat
+- Alors le fichier figure parmi ceux qu'il a voulu écrire, pas parmi ceux qu'il a écrits (sauf si
+  un autre appel l'a écrit), son contenu porte la mention « peut-être jamais écrit », et un appel
+  illisible est compté en clair
+
+Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« says written only for a file whose call came back without an error » ; « keeps a failed call and a call cut before it ran apart, as files it tried to write » ; « does not list a file it also wrote among the files it only tried to write » ; « says so when a call reached it with arguments cut short »)
+
+#### Scénario : le rapport garde l'essentiel quand il est tronqué
+
+- Étant donné un sous-agent coupé qui a écrit des fichiers, un texte et reçu des rendus de copies
+- Quand le parent lit le résultat, que le SDK borne en coupant sa fin (au plus 30 % de la fenêtre
+  de contexte du parent, sous un plafond fixe du SDK)
+- Alors la coupure vient d'abord, puis les fichiers, le dernier texte, le contenu du fichier, et
+  les rendus en dernier ; sans texte ni fichier, le rapport le dit en clair
+
+Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« puts the cut first and the longest part, the reports, last » ; « says plainly when the subagent wrote no text and no file »)
+
+#### Scénario : les autres résultats ne changent pas
+
+- Étant donné un sous-agent qui finit, un autre échec de sous-agent, ou un autre outil
+- Quand son résultat revient au parent
+- Alors il passe tel quel
+
+Test : [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« leaves any other subagent result alone » ; « replaces nothing for a tool other than subagent, or a subagent that finished »)
