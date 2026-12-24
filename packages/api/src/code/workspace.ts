@@ -23,6 +23,7 @@ import { executeDurableWorkspaceRequest, WorkspaceResponseTransportError } from 
 import { COMMAND_RESULT_FEATURE_HEADERS, isCommandResources } from './resources';
 import { canDispatchWorkspaceRequest } from '~/stream/internal/providerLease';
 import { describeCommandFailure, readCommandFailure } from './failure';
+import { acceptSkippedDirectories } from '~/snotra/skippedDirectories';
 import { CODE_API_RATE_LIMIT_WAIT_DEFAULT_MS } from './limits';
 import { WORKSPACE_EDIT_MATCH_STRATEGIES } from './edits';
 import { recordPayload } from '~/telemetry/memory';
@@ -1771,7 +1772,7 @@ export async function executeWorkspaceTool({
         rateLimitWaitMs: codeApiMaxRetryWaitMs,
         readJson: (response, requestSignal) =>
           readBoundedJson(response, requestSignal, true, onBytes),
-        validateResult: isValidResult,
+        validateResult: acceptSkippedDirectories(isValidResult),
         rejected: async (response, requestSignal, attempt) => {
           const error = await readErrorBody(response, requestSignal, onBytes);
           return {
@@ -1960,7 +1961,7 @@ export async function executeWorkspaceTool({
         continue;
       }
       const result = await readBoundedJson(response, requestSignal, false, onBytes);
-      if (!isValidResult(wireRequest, result)) {
+      if (!acceptSkippedDirectories(isValidResult)(wireRequest, result)) {
         throw new WorkspaceToolHttpError('invalid');
       }
       outcome = 'completed';

@@ -176,6 +176,11 @@ import {
   isContentFilterError,
 } from '~/middleware/contentFilter';
 import {
+  emptyResultSentence,
+  skippedDirectoriesNotice,
+  skippedDirectoryPaths,
+} from '~/snotra/skippedDirectories';
+import {
   hasIntentArg,
   stripIntentArg,
   stripIntentLabelsFromToolDefinitions,
@@ -2631,25 +2636,28 @@ async function handleWorkspaceSearchCall(
       const filtered = filteredFileResult(tc, req, match.path, match.text);
       if (filtered != null) return filtered;
     }
+    for (const path of skippedDirectoryPaths(result)) {
+      const filtered = filteredFileNameResult(tc, req, path);
+      if (filtered != null) return filtered;
+    }
+    const skippedNotice = skippedDirectoriesNotice(result);
+    const readableBytes = MAX_READABLE_BYTES - Buffer.byteLength(skippedNotice, 'utf8');
     const unboundedContent =
       result.matches.length === 0
-        ? 'No matches found.'
+        ? emptyResultSentence('search', result, 'No matches found.')
         : result.matches
             .map((match) => `workspace/${match.path}:${match.line}:${match.column}: ${match.text}`)
             .join('\n');
     const truncationNotice = '\n\n[results truncated]';
-    const locallyTruncated = Buffer.byteLength(unboundedContent, 'utf8') > MAX_READABLE_BYTES;
+    const locallyTruncated = Buffer.byteLength(unboundedContent, 'utf8') > readableBytes;
     const truncated = locallyTruncated || result.truncated;
     const content = truncated
-      ? truncateUtf8(
-          unboundedContent,
-          MAX_READABLE_BYTES - Buffer.byteLength(truncationNotice, 'utf8'),
-        )
+      ? truncateUtf8(unboundedContent, readableBytes - Buffer.byteLength(truncationNotice, 'utf8'))
       : unboundedContent;
     return {
       toolCallId: tc.id,
       status: 'success',
-      content: truncated ? `${content}${truncationNotice}` : content,
+      content: `${truncated ? `${content}${truncationNotice}` : content}${skippedNotice}`,
     };
   } catch (error) {
     if (error instanceof WorkspaceToolHttpError) {
@@ -2721,17 +2729,23 @@ async function handleWorkspaceListCall(
       ...(signal ? { signal } : {}),
     });
 
-    for (const path of result.paths) {
+    for (const path of [...result.paths, ...skippedDirectoryPaths(result)]) {
       const filtered = filteredFileNameResult(tc, req, path);
       if (filtered != null) return filtered;
     }
+    const skippedNotice = skippedDirectoriesNotice(result);
     if (result.paths.length === 0) {
       return {
         toolCallId: tc.id,
         status: 'success',
-        content: 'The attached workspace contains no discoverable files in that path.',
+        content: `${emptyResultSentence(
+          'list',
+          result,
+          'The attached workspace contains no discoverable files in that path.',
+        )}${skippedNotice}`,
       };
     }
+    const readableBytes = MAX_READABLE_BYTES - Buffer.byteLength(skippedNotice, 'utf8');
     const renderedPaths: string[] = [];
     let content = '';
     let contentBytes = 0;
@@ -2743,7 +2757,7 @@ async function handleWorkspaceListCall(
         ? `\n\n[results truncated; continue with after_path: ${JSON.stringify(path)}]`
         : '';
       const entryBytes = Buffer.byteLength(`${separator}${entry}`, 'utf8');
-      if (contentBytes + entryBytes + Buffer.byteLength(notice, 'utf8') > MAX_READABLE_BYTES) {
+      if (contentBytes + entryBytes + Buffer.byteLength(notice, 'utf8') > readableBytes) {
         break;
       }
       renderedPaths.push(entry);
@@ -2761,7 +2775,7 @@ async function handleWorkspaceListCall(
     return {
       toolCallId: tc.id,
       status: 'success',
-      content: `${content}${truncationNotice}`,
+      content: `${content}${truncationNotice}${skippedNotice}`,
     };
   } catch (error) {
     if (error instanceof WorkspaceToolHttpError) {

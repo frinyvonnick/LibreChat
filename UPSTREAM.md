@@ -2171,3 +2171,61 @@ Test : [`api/server/controllers/agents/__tests__/client.systemTail.snotra.spec.j
 - Alors son corps et son en-tête `content-length` sont ceux du client OpenAI
 
 Test : [`packages/api/src/snotra/systemTail.spec.ts`](packages/api/src/snotra/systemTail.spec.ts) (« sends the request as it is when the system message does not start with the instructions » ; « changes nothing for a native endpoint, or without instructions » ; « changes nothing for a custom endpoint other than the box, whose template may refuse a second system message » ; « leaves the shared configuration of the agent untouched ») ; non vérifié en prod : B4 (« Dis-moi bonjour en une phrase ») sur le compte de test, après la pose du gabarit du boîtier
+
+### Fonctionnalité : la liste et la recherche du PC disent quels dossiers elles ont sautés
+
+Slug : code-skipped-directories
+
+code-machine tient chaque dossier du chemin pendant qu'il le vérifie ; un dossier qu'un autre
+programme garde ouvert (un terminal placé dedans, un éditeur, l'Explorateur) ne peut pas être
+vérifié. La liste et la recherche le sautent et le disent dans un champ facultatif
+`skippedDirectories: [{ path, reason }]` du résultat. L'amont refuse toute clé inconnue : sans
+ce changement, un tel résultat devenait une erreur. Le fork valide le champ aussi strictement que
+le reste (au plus 100 entrées, clés `path` et `reason` seules, raison dans une liste fermée qui
+ne contient que `held_by_another_program`, chemin soumis à la règle d'un chemin listé, dossier
+donné une seule fois) et le dit au modèle. Un saut ne passe jamais par `truncated`, qui veut dire
+« continuer avec `after_path` ». Limite : dans un worktree lié, les chemins sautés ne reçoivent
+pas le préfixe `.worktrees/<nom>/` ; le relais de Snotra n'envoie pas de worktree lié. Aucun
+réglage.
+
+#### Scénario : un résultat avec des dossiers sautés est accepté, un champ mal formé est refusé
+
+- Étant donné un PC attaché qui répond à une liste ou à une recherche
+- Quand le résultat porte `skippedDirectories`
+- Alors un champ bien formé est gardé ; une raison inconnue, une clé de plus, un chemin hors du
+  dossier demandé, absolu, qui remonte, avec un saut de ligne ou trop long, un dossier donné deux
+  fois, plus de 100 entrées, ou le champ sur une autre opération rendent le résultat invalide ;
+  un résultat sans le champ est lu comme avant
+
+Test : [`packages/api/src/snotra/skippedDirectories.snotra.spec.ts`](packages/api/src/snotra/skippedDirectories.snotra.spec.ts) (« keeps a valid skippedDirectories field in a listing and a search » ; « still accepts a result without the field, as before » ; « rejects a result whose skippedDirectories holds %s » ; « rejects skippedDirectories on an operation that does not carry it »)
+
+#### Scénario : le modèle lit que le résultat est incomplet, quel dossier manque et quoi faire
+
+- Étant donné une liste ou une recherche dont le PC a sauté `src/deep`
+- Quand le modèle lit le résultat
+- Alors il lit les fichiers trouvés, puis que le résultat est incomplet, le dossier
+  `workspace/src/deep`, qu'un autre programme le garde ouvert, et qu'il faut fermer ce programme
+  puis relancer l'outil ; rien ne l'invite à continuer avec `after_path`
+
+Test : [`packages/api/src/snotra/skippedDirectories.snotra.spec.ts`](packages/api/src/snotra/skippedDirectories.snotra.spec.ts) (« a listing names the skipped directory, the reason and what to do » ; « a search names the skipped directory, and an empty one never reads as complete » ; « a skip never passes for a truncated result »)
+
+#### Scénario : un résultat vide avec des dossiers sautés ne passe jamais pour complet
+
+- Étant donné une liste ou une recherche sans aucun fichier trouvé, dont le PC a sauté un dossier
+- Quand le modèle lit le résultat
+- Alors il ne lit ni « contains no discoverable files » ni « No matches found. » seul, mais que
+  rien n'a été trouvé hors des dossiers sautés, nommés en dessous ; la liste des dossiers reste
+  bornée, les suivants comptés ; sans dossier sauté, le texte est celui de l'amont, mot pour mot
+
+Test : [`packages/api/src/snotra/skippedDirectories.snotra.spec.ts`](packages/api/src/snotra/skippedDirectories.snotra.spec.ts) (« an empty listing with skipped directories never reads as complete » ; « the notice stays bounded however many directories were skipped » ; « a result without skipped directories reads exactly as before »)
+
+#### Scénario : l'avis tient dans la borne de lecture, garde la troncature et passe le filtre de noms
+
+- Étant donné une liste ou une recherche assez longue pour remplir la borne de lecture de l'amont,
+  ou une recherche vide marquée tronquée, dont le PC a sauté des dossiers
+- Quand le modèle lit le résultat
+- Alors le résultat et l'avis tiennent ensemble dans la borne (la place de l'avis est retirée de
+  la borne avant le rendu), la mention de troncature de l'amont reste, et un nom de dossier sauté
+  que le filtre de noms de fichiers refuse rend l'appel en erreur sans montrer ce nom
+
+Test : [`packages/api/src/snotra/skippedDirectories.snotra.spec.ts`](packages/api/src/snotra/skippedDirectories.snotra.spec.ts) (« a full result and the skipped directories notice fit together in the readable bound » ; « an empty search marked truncated keeps saying so beside the skipped directories » ; « the file-name filter also reads the skipped directory paths »)
