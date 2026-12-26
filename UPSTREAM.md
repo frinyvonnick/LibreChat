@@ -211,6 +211,67 @@ Test : [`packages/api/src/agents/hitl/byom.snotra.spec.ts`](packages/api/src/age
 Non vérifié : le parcours réel (une commande en fond lancée par Coder sur le PC, la carte puis le
 résultat qui revient au tour suivant) ; il demande une préproduction avec le relais et un PC.
 
+### Fonctionnalité : un crochet d'approbation qui plante refuse au lieu de laisser passer
+
+Slug : hook-failure-denies
+
+Un crochet de `endpoints.agents.toolApproval.hooks` est une garde : quand il ne peut pas juger,
+l'appel qu'il visait est refusé, avec une raison que lit le modèle. Chez l'amont, un module qui ne
+se charge pas est journalisé puis ignoré, et un crochet qui lève une erreur ou dépasse son délai
+ne rend aucune décision : l'appel suit alors la règle statique (`bypass` chez Snotra), si bien
+qu'un `git push` d'un agent partait sans carte quand `git-push-ask.mjs` plantait.
+
+Le travail est coupé en deux. Le refus au chargement vit ici. Le refus au moment de l'appel vit
+dans le fork du SDK (`frinyvonnick/agents`, scénario « A PreToolUse hook that fails denies the
+call » de son `UPSTREAM.md`, étiquette `v4.2.31-snotra.3`) ; il agit dans LibreChat parce que
+`overrides["@librechat/agents"]` du `package.json` racine pointe sur le tarball
+`v4.2.31-snotra.3`, épinglé par `package-lock.json`. Avec une version plus ancienne du SDK, un
+crochet chargé qui plante laisse encore passer l'appel.
+
+Changements de comportement voulus :
+
+- tout crochet `PreToolUse` qui lève une erreur ou dépasse son délai bloque désormais l'outil
+  qu'il juge, et pas seulement ceux de `toolApproval.hooks` : le crochet de la règle statique, la
+  revue de session et les crochets des PC attachés aussi (effet du SDK) ;
+- un `matcher` qui ne compile pas refuse tous les outils : on ne peut pas savoir lesquels le
+  crochet gardait, le choix sûr est gardé.
+
+#### Scénario : un module de crochet qui ne se charge pas refuse les outils de son matcher
+
+- Étant donné une entrée `toolApproval.hooks` dont le module ne s'importe pas, n'exporte pas de
+  constructeur, ou dont le constructeur ne rend pas de fabrique
+- Quand un agent appelle un outil que le matcher de l'entrée vise, même en mode `bypass`
+- Alors l'appel est refusé, et le modèle lit que le crochet nommé n'a pas pu se charger ; les
+  outils hors du matcher ne changent pas, et l'erreur reste aussi au journal du démarrage
+
+Test : [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts) (« denies the tools of its matcher when the module cannot be imported » ; « denies when the module does not export a builder » ; « denies when the builder does not return a factory » ; « blocks a covered tool and lets another run through the run wiring in bypass mode »)
+
+#### Scénario : un matcher qui ne compile pas refuse tous les outils
+
+- Étant donné une entrée dont le `matcher` n'est pas une expression régulière valide
+- Quand un agent appelle un outil, quel qu'il soit
+- Alors l'appel est refusé : on ne peut pas savoir quels outils le crochet gardait
+
+Test : [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts) (« denies every tool when the matcher itself does not compile »)
+
+#### Scénario : un module qui se charge, qui se recharge, ou des crochets vidés ne refusent rien de plus
+
+- Étant donné un module de crochet qui se charge, ou qui se charge au rechargement de la
+  configuration après un échec, ou des crochets vidés par `clearToolApprovalHooks`
+- Quand un agent appelle un outil de son matcher
+- Alors seul le crochet décide, sans refus ajouté ; après le vidage, aucun refus ne reste
+
+Test : [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts) (« leaves a module that loads untouched » ; « drops the refusal once a config reload loads the module » ; « clears the refusals with the registered hooks »)
+
+#### Scénario : un crochet qui lève une erreur ou dépasse son délai refuse l'appel
+
+- Étant donné le SDK `v4.2.31-snotra.3`, et un crochet `PreToolUse` chargé qui lève
+  une erreur ou dépasse son délai (30 s par défaut)
+- Quand un agent appelle un outil de son matcher, dans tout mode d'approbation
+- Alors l'outil ne tourne pas et le modèle lit `Blocked: Approval policy could not be evaluated`
+
+Test : [le test preToolUseFailClosed du fork du SDK](https://github.com/frinyvonnick/agents/blob/snotra/src/snotra/preToolUseFailClosed.test.ts) (« denies the call when the hook throws » ; « denies the call when the hook runs past its timeout »), qui prouve le refus dans le SDK ; [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts) (« denies through the run wiring when a loaded hook throws at call time »), qui prouve le refus d'un crochet qui lève, passé par `buildHITLRunWiring` puis `executeHooks` du SDK installé. Non vérifié dans ce fork : le dépassement de délai (prouvé seulement dans le SDK), et le parcours réel : rejouer l'essai D1 du carnet de QA de Snotra sur une préproduction avec un crochet cassé exprès.
+
 ### Fonctionnalité : un lien vers une page canvas-drop dans une réponse
 
 Slug : canvas-answer-link

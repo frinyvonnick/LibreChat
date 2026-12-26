@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { logger } from '@librechat/data-schemas';
 import type { TToolApprovalHookConfig } from 'librechat-data-provider';
 import type { ToolApprovalHookFactory } from './hooks';
+import { denyToolsOfFailedHookModule } from '~/snotra/toolApprovalHookLoadFailure';
 import { registerToolApprovalHook } from './hooks';
 
 /**
@@ -60,6 +61,7 @@ function resolveModuleSpecifier(spec: string, basePath: string): string {
  * Robust by design: a bad entry (unimportable module, non-function export, builder that
  * throws or returns a non-function) is logged and skipped — one misconfigured hook never
  * crashes startup or blocks the others. Returns the number of hooks successfully registered.
+ * Fork snotra: a skipped entry leaves a stand-in that denies the tools of its matcher.
  *
  * SECURITY: each `module` is dynamically imported and executed in-process. This is
  * admin-level config (librechat.yaml); only reference trusted code.
@@ -95,6 +97,7 @@ export async function loadToolApprovalHooks(
             `[toolApprovalHooks] Invalid matcher regex ${JSON.stringify(entry.matcher)} for module "${entry.module}"; skipping`,
             regexErr,
           );
+          loadedUnregisters.push(denyToolsOfFailedHookModule(entry));
           continue;
         }
       }
@@ -117,6 +120,7 @@ export async function loadToolApprovalHooks(
         logger.error(
           `[toolApprovalHooks] Module "${entry.module}" did not export a hook-builder function; skipping`,
         );
+        loadedUnregisters.push(denyToolsOfFailedHookModule(entry));
         continue;
       }
 
@@ -125,6 +129,7 @@ export async function loadToolApprovalHooks(
         logger.error(
           `[toolApprovalHooks] Builder from "${entry.module}" did not return a factory function; skipping`,
         );
+        loadedUnregisters.push(denyToolsOfFailedHookModule(entry));
         continue;
       }
 
@@ -139,6 +144,7 @@ export async function loadToolApprovalHooks(
         `[toolApprovalHooks] Failed to load tool-approval hook module "${entry.module}"; skipping`,
         err,
       );
+      loadedUnregisters.push(denyToolsOfFailedHookModule(entry));
     }
   }
 

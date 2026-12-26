@@ -1,5 +1,9 @@
 import type { AppConfig } from '@librechat/data-schemas';
 import type { HookCallback } from '@librechat/agents';
+import {
+  clearFailedToolApprovalHookStandIns,
+  failedToolApprovalHookStandIns,
+} from '~/snotra/toolApprovalHookLoadFailure';
 
 /**
  * Per-run context handed to a {@link ToolApprovalHookFactory} when a run is built. It carries
@@ -103,6 +107,7 @@ export function getRegisteredToolApprovalHookCount(): number {
 /** Remove every registered hook. Test/teardown helper. */
 export function clearToolApprovalHooks(): void {
   registeredHooks.length = 0;
+  clearFailedToolApprovalHookStandIns();
 }
 
 /**
@@ -123,6 +128,7 @@ export function buildToolApprovalHooks(
       built.push({ hook, matcher });
     }
   }
+  built.push(...failedToolApprovalHookStandIns());
   return built;
 }
 

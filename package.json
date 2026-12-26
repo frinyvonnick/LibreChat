@@ -335,7 +335,7 @@
     "gaxios": {
       "uuid": "^11.1.1"
     },
-    "@librechat/agents": "https://github.com/frinyvonnick/agents/releases/download/v4.2.31-snotra.2/librechat-agents-4.2.31-snotra.2.tgz"
+    "@librechat/agents": "https://github.com/frinyvonnick/agents/releases/download/v4.2.31-snotra.3/librechat-agents-4.2.31-snotra.3.tgz"
   },
   "nodemonConfig": {
     "ignore": [
