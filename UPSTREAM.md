@@ -272,6 +272,80 @@ Test : [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](pa
 
 Test : [le test preToolUseFailClosed du fork du SDK](https://github.com/frinyvonnick/agents/blob/snotra/src/snotra/preToolUseFailClosed.test.ts) (« denies the call when the hook throws » ; « denies the call when the hook runs past its timeout »), qui prouve le refus dans le SDK ; [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts) (« denies through the run wiring when a loaded hook throws at call time »), qui prouve le refus d'un crochet qui lève, passé par `buildHITLRunWiring` puis `executeHooks` du SDK installé. Non vérifié dans ce fork : le dépassement de délai (prouvé seulement dans le SDK), et le parcours réel : rejouer l'essai D1 du carnet de QA de Snotra sur une préproduction avec un crochet cassé exprès.
 
+### Fonctionnalité : un crochet d'approbation lit ce que la personne a tapé
+
+Slug : hook-user-messages
+
+L'entrée `PreToolUse` du SDK porte l'appel, jamais la conversation, et l'état d'un spécialiste ne
+tient que la consigne écrite par son parent. Un crochet de `toolApproval.hooks` qui juge une
+commande au regard de la demande (le juge des commandes de Snotra) la lit donc dans son contexte
+par run : `ToolApprovalHookContext.userMessages`. Les mêmes crochets servent les appels des
+spécialistes, qui reçoivent la même liste.
+
+La liste ne tient que le texte que la personne a envoyé avec la requête du tour, et seulement si
+l'origine du tour, posée par l'étape d'entrée de la route à partir du jeton du déclencheur, dit
+`user`, et si le tour est un message neuf (ni modification, ni régénération, ni suite, ni
+compaction, qui rejouent une ligne en base). Sinon elle est vide : le crochet sait que la demande
+est illisible et choisit la carte. Aucune ligne en base n'est lue, parce qu'aucune ne prouve que la
+personne l'a tapée ici : les lignes marquées `isCreatedByUser` viennent aussi du déclencheur
+(événements, tâches planifiées, relances de `/goal`, tours en file, canaux), des copies d'une
+conversation partagée par quelqu'un d'autre et des imports, qui gardent tous les champs, et le
+tampon `trigger` manque sur les lignes enregistrées avant la mise en service du 23/12.
+
+La liste est toujours là et gelée (`Object.freeze`) : `buildToolApprovalHooks` donne une liste
+vide à chaque fabrique de crochet quand l'appelant n'en construit pas (routes compatibles OpenAI,
+Responses, Slack), et un crochet ne peut pas la modifier pour le suivant.
+
+Borne : `snotra.toolApprovalUserMessages.userMessageCharactersMax` du yaml (4000 par défaut),
+comptée en points de code, pour ne jamais couper un emoji en deux ; un texte plus long garde sa fin
+et commence par `[…] `.
+
+Limites voulues : le texte d'un document joint n'y est pas (il est dans `fileContext`) ; les
+messages précédents de la conversation non plus, faute de marque fiable ; la liste est vide à la
+reprise après une carte ; elle est vide aussi pour une passation (`/handoff`), dont la route ne
+pose pas d'origine ; un message de pilotage envoyé pendant le run (`/chat/steer`) n'y entre pas,
+la liste est construite au départ du run.
+
+Risque connu : un lien `?prompt=…&submit=true` envoie le texte du lien sans que la personne tape
+rien, et ce texte arrive dans la liste comme si elle l'avait écrit (origine `user`, message neuf).
+L'envoi automatique ne joue que si `interface.autoSubmitFromUrl` est activé (faux par défaut,
+absent du `librechat/librechat.yaml` de Snotra) ou pour une invite mise en file par l'application
+elle-même. Une amorce de conversation ou une invite de la bibliothèque, envoyée d'un clic, y
+arrive aussi : la personne l'a choisie, sans l'avoir écrite. Activer `autoSubmitFromUrl` ferait
+d'un lien reçu une demande que le juge croit tapée.
+
+#### Scénario : le crochet d'un spécialiste reçoit la demande du tour, et rien d'autre
+
+- Étant donné une conversation avec une demande plus ancienne, un résultat d'outil et une amorce de skill (run réel, spec de `packages/api`), ou avec une ligne copiée d'une conversation partagée par quelqu'un d'autre et un résultat d'outil (client des agents, spec de `api`), puis une demande que la personne envoie, avec `isContinued` et `isRegenerate` à `false` comme le client les envoie, et un agent qui délègue à un spécialiste avec sa propre consigne
+- Quand le spécialiste appelle un outil que vise un crochet de `toolApproval.hooks`
+- Alors le contexte du crochet porte exactement le texte de la demande du tour, dans une liste gelée ; ni la consigne du parent, ni le résultat d'outil, ni l'amorce, ni la ligne copiée, ni la demande plus ancienne
+
+Test : [`packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts`](packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts) (« gives the specialist’s call exactly the request the user typed this turn through the run wiring » ; « gives the specialist’s call exactly the request the user typed this turn through the hooks resolved before the run, as the agents client builds them » ; « keeps the text a signed-in person sent with a fresh message » ; « keeps the text of a fresh message as the client sends it, replay flags set to false » ; « gives a hook a list it cannot change » ; « returns a frozen list ») ; [`api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js`](api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js) (« builds the run’s hooks with the request the person sent this turn, and no stored row » ; « builds the hooks with the request of a fresh message sent as the client sends it, replay flags set to false »), qui passe par `loadHistory`, `buildMessages` et `chatCompletion` du client des agents. Non vérifié : le parcours réel ; à jouer en navigateur sur le profil e2e : la personne écrit une demande, Snotra délègue, le journal du crochet montre la longueur et l'empreinte de la demande, pas la consigne.
+
+#### Scénario : un tour que la personne n'a pas tapé donne une liste vide
+
+- Étant donné un tour envoyé par le déclencheur (un événement, une tâche planifiée, une relance de `/goal`, un tour mis en file), un tour dont aucune étape d'entrée n'a lu l'origine, ou un corps qui se dit lui-même `user`
+- Quand un crochet reçoit son contexte
+- Alors la liste est vide, même si la ligne du tour est enregistrée comme tapée par la personne
+
+Test : [`packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts`](packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts) (« gives the specialist’s call an empty list on an event turn, so it cannot read a request » ; « gives an empty list for an event turn » ; « gives an empty list for a relaunch of /goal » ; « gives an empty list for a relaunch of /goal, which enters as an event » ; « gives an empty list for a schedule occurrence » ; « gives an empty list for a queued turn » ; « gives an empty list for a request whose sender no ingress step read » ; « reads who sent the request from its verified origin, not from its body ») ; [`api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js`](api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js) (« builds an event turn’s hooks with an empty list, though its row is stored as typed by the user »). Non vérifié : un vrai tour d'événement ou une vraie relance de `/goal` envoyés par le déclencheur.
+
+#### Scénario : un tour qui rejoue une ligne en base, ou une reprise, donne une liste vide
+
+- Étant donné une régénération, une suite, une modification, une compaction, ou un run repris après une carte (il est reconstruit sans la requête d'origine)
+- Quand un crochet reçoit son contexte
+- Alors la liste est vide, pas absente ; un appelant qui ne construit pas de liste (API compatible OpenAI, Responses, Slack) donne aussi une liste vide
+
+Test : [`packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts`](packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts) (« gives an empty list for a regeneration, which replays a stored row » ; « gives an empty list for a compaction, which replays a stored row » ; « gives the hook an empty list on a resumed run, so it cannot read the request » ; « gives an empty list to a run whose caller builds none (OpenAI, Responses, Slack) through the run wiring » ; « gives an empty list to a run whose caller builds none (OpenAI, Responses, Slack) through the hooks resolved before the run ») ; [`api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js`](api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js) (« builds a resumed run’s hooks with an empty list, so a hook knows it cannot read the request »)
+
+#### Scénario : la demande lue est bornée
+
+- Étant donné `snotra.toolApprovalUserMessages.userMessageCharactersMax` plus court que la demande
+- Quand un crochet reçoit son contexte
+- Alors la demande garde sa fin et commence par `[…] `, pour que le crochet sache qu'elle est coupée ; la borne compte les points de code, un emoji à la coupe reste entier
+
+Test : [`packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts`](packages/api/src/snotra/toolApprovalUserMessages.snotra.spec.ts) (« cuts a long request at its start, keeps its end, and marks the cut » ; « cuts by code points, so an emoji at the cut stays whole » ; « counts an emoji as one character against the bound » ; « reads its bound from `snotra.toolApprovalUserMessages` ») ; [`api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js`](api/server/controllers/agents/__tests__/client.hookUserMessages.snotra.spec.js) (« bounds the request by snotra.toolApprovalUserMessages ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« gives the named default when librechat.yaml sets nothing » ; « refuses a bound below one, and a count of messages it no longer reads »)
+
 ### Fonctionnalité : un lien vers une page canvas-drop dans une réponse
 
 Slug : canvas-answer-link

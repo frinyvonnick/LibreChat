@@ -269,6 +269,7 @@ const {
   placeAlwaysApplySkillPrimes,
   readPausedTurnContext,
   releasePausedTurnContext,
+  toolApprovalUserMessages, // fork (snotra)
 } = require('@librechat/api');
 const {
   Run,
@@ -4242,6 +4243,7 @@ class AgentClient extends BaseClient {
             conversationId: this.conversationId,
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
+            userMessages: toolApprovalUserMessages(this.options.req, appConfig), // fork (snotra)
           })
         : undefined;
       const admissionToolApprovalHooks = [
@@ -5194,6 +5196,8 @@ class AgentClient extends BaseClient {
             conversationId: this.conversationId,
             tenantId: resolveRequestTenantId(this.options.req ?? {}),
             appConfig,
+            /** Fork (snotra): a resume holds no conversation rows; the hook cannot read the request. */
+            userMessages: [],
           })
         : undefined;
 

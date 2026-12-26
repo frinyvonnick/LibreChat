@@ -4,6 +4,7 @@ import {
   clearFailedToolApprovalHookStandIns,
   failedToolApprovalHookStandIns,
 } from '~/snotra/toolApprovalHookLoadFailure';
+import { withToolApprovalUserMessages } from '~/snotra/toolApprovalUserMessages';
 
 /**
  * Per-run context handed to a {@link ToolApprovalHookFactory} when a run is built. It carries
@@ -22,6 +23,14 @@ export interface ToolApprovalHookContext {
   tenantId?: string;
   /** The resolved app config for the request. */
   appConfig?: AppConfig;
+  /**
+   * Fork (snotra) hook-user-messages: the request a signed-in person typed this turn, bounded
+   * (`~/snotra/toolApprovalUserMessages`); never a stored row, a tool result or an injected
+   * message. Empty when the request cannot be read (a triggered, replayed or resumed turn) or
+   * when the caller builds no such list: `buildToolApprovalHooks` hands every factory a frozen
+   * list.
+   */
+  userMessages?: readonly string[];
 }
 
 /**
@@ -122,8 +131,9 @@ export function buildToolApprovalHooks(
   context: ToolApprovalHookContext,
 ): ResolvedToolApprovalHook[] {
   const built: ResolvedToolApprovalHook[] = [];
+  const hookContext = withToolApprovalUserMessages(context); // fork (snotra): hook-user-messages
   for (const { factory, matcher } of registeredHooks) {
-    const hook = factory(context);
+    const hook = factory(hookContext);
     if (hook) {
       built.push({ hook, matcher });
     }

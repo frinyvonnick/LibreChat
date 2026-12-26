@@ -5,6 +5,8 @@ import {
   RUN_FILE_READ_DEFAULT_MAX_CELLS,
   RUN_FILE_READ_DEFAULT_MAX_LINES,
   RUN_FILE_READ_DEFAULT_MAX_OUTPUT_CHARS,
+  toolApprovalUserMessagesSchema,
+  TOOL_APPROVAL_USER_MESSAGE_DEFAULT_CHARACTERS_MAX,
 } from './config';
 import { configSchema } from '../config';
 
@@ -63,5 +65,31 @@ describe('snotra.runFiles.readLimits', () => {
   it('refuses a misspelled cap', () => {
     const result = snotraConfigSchema.safeParse({ runFiles: { readLimits: { maxLine: 50 } } });
     expect(result.success).toBe(false);
+  });
+});
+
+/** The bound of what a tool-approval hook reads of the user's request (feature hook-user-messages). */
+describe('snotra.toolApprovalUserMessages', () => {
+  it('gives the named default when librechat.yaml sets nothing', () => {
+    expect(toolApprovalUserMessagesSchema.parse({})).toEqual({
+      userMessageCharactersMax: TOOL_APPROVAL_USER_MESSAGE_DEFAULT_CHARACTERS_MAX,
+    });
+  });
+
+  it('keeps a configured bound', () => {
+    const parsed = snotraConfigSchema.parse({
+      toolApprovalUserMessages: { userMessageCharactersMax: 40 },
+    });
+    expect(parsed.toolApprovalUserMessages).toEqual({ userMessageCharactersMax: 40 });
+  });
+
+  it('refuses a bound below one, and a count of messages it no longer reads', () => {
+    expect(
+      snotraConfigSchema.safeParse({ toolApprovalUserMessages: { userMessageCharactersMax: 0 } })
+        .success,
+    ).toBe(false);
+    expect(
+      snotraConfigSchema.safeParse({ toolApprovalUserMessages: { userMessagesMax: 3 } }).success,
+    ).toBe(false);
   });
 });

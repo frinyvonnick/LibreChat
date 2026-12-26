@@ -458,7 +458,10 @@ describe('recordToolApprovalAllows', () => {
     } finally {
       clearToolApprovalHooks();
     }
-    expect(hookContexts).toEqual([{ userId: 'u1', conversationId: 'c1', tenantId: 't1' }]);
+    expect(hookContexts).toEqual([
+      // fork (snotra): hook-user-messages, a caller that builds no list gives an empty one
+      { userId: 'u1', conversationId: 'c1', tenantId: 't1', userMessages: [] },
+    ]);
     expect(addConvoToolApprovalAllows).not.toHaveBeenCalled();
     expect(request.resolvedConversation).toEqual({ conversationId: 'c1' });
   });

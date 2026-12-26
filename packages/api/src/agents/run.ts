@@ -2822,6 +2822,7 @@ export async function createRun({
   approvalCard = false,
   pauseGap,
   resolvedToolApprovalHooks,
+  userMessages, // fork (snotra): hook-user-messages
   skillLearning,
   toolApprovalStorage,
   reviewedToolApprovals,
@@ -3016,6 +3017,8 @@ export async function createRun({
    * Reuse them here so a context-aware factory is evaluated exactly once for the run.
    */
   resolvedToolApprovalHooks?: readonly ResolvedToolApprovalHook[];
+  /** Fork (snotra) hook-user-messages: `ToolApprovalHookContext.userMessages` of this run. */
+  userMessages?: readonly string[];
   /** Skill learning gate for this request (`resolveSkillLearningRun`); absent when disabled. */
   skillLearning?: SkillLearningRun;
   toolApprovalStorage?: ToolApprovalGrantStorage;
@@ -3936,6 +3939,7 @@ export async function createRun({
       conversationId: requestBody?.conversationId,
       tenantId: tenantId ?? user?.tenantId,
       appConfig,
+      userMessages, // fork (snotra): hook-user-messages
     },
     mcpToolAliases,
     [
@@ -3946,6 +3950,7 @@ export async function createRun({
           conversationId: requestBody?.conversationId,
           tenantId: tenantId ?? user?.tenantId,
           appConfig,
+          userMessages, // fork (snotra): hook-user-messages
         })),
       ...(attachedHook ? [{ hook: attachedHook }] : []),
       /** Last, so its `allowedDecisions` (no `edit`) is the one the fold keeps. */

@@ -87,6 +87,29 @@ export const agentBudgetConfigSchema = z
 
 export type TAgentBudgetConfig = z.infer<typeof agentBudgetConfigSchema>;
 
+/** Feature hook-user-messages: characters kept of the user's request, its end kept, at most. */
+export const TOOL_APPROVAL_USER_MESSAGE_DEFAULT_CHARACTERS_MAX = 4_000;
+/** The highest `userMessageCharactersMax` an install may set. */
+const TOOL_APPROVAL_USER_MESSAGE_CHARACTERS_CEILING = 100_000;
+
+/**
+ * `snotra.toolApprovalUserMessages`: what a tool-approval hook reads of the request the user typed
+ * this turn (`ToolApprovalHookContext.userMessages`), so a hook can judge a call against it: the
+ * request cut to its last `userMessageCharactersMax` characters, and marked when cut.
+ */
+export const toolApprovalUserMessagesSchema = z
+  .object({
+    userMessageCharactersMax: z
+      .number()
+      .int()
+      .min(1)
+      .max(TOOL_APPROVAL_USER_MESSAGE_CHARACTERS_CEILING)
+      .default(TOOL_APPROVAL_USER_MESSAGE_DEFAULT_CHARACTERS_MAX),
+  })
+  .strict();
+
+export type TToolApprovalUserMessages = z.infer<typeof toolApprovalUserMessagesSchema>;
+
 export const snotraConfigSchema = z
   .object({
     /** An agent at the end of its budget answers: `agentBudgetConfigSchema`. */
@@ -97,6 +120,8 @@ export const snotraConfigSchema = z
     shutdown: snotraShutdownSchema.optional(),
     /** Resume a reply cut by an update: `shutdownResume.ts`. */
     shutdownResume: shutdownResumeConfigSchema.optional(),
+    /** What a tool-approval hook reads of the user's messages: `toolApprovalUserMessagesSchema`. */
+    toolApprovalUserMessages: toolApprovalUserMessagesSchema.optional(),
   })
   .strict();
 
