@@ -9103,7 +9103,9 @@ describe('AgentClient - titleConvo', () => {
       expect(result.tokenCountMap['msg-1']).toBe(20);
       expect(result.promptTokens).toBe(200);
       expect(client.indexTokenCountMap[0]).toBe(200);
-      expect(client.memoryPayload[0].content).toBe('What is written here?');
+      expect(client.memoryPayload[0].content).toBe(
+        'What is written here?\n\nAttached files: "current.txt" (file_id: current-file)', // fork (snotra)
+      );
     });
 
     it('recounts a quote-bearing history row from quote-merged content and keeps the memory payload unbuilt without file context', async () => {

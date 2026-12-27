@@ -2955,3 +2955,26 @@ alors, comme chez l'amont.
 - Alors le parent est réveillé avec le résultat de la tâche, au statut annulé, et encore si l'exécution du réveil est rejouée ; une tâche que le parent a annulée lui-même ne le réveille pas, comme chez l'amont ; un message envoyé à la tâche, ou un arrêt d'une tâche déjà finie, ne marque rien
 
 Test : [`packages/api/src/snotra/userCancelledSubagentTask.snotra.spec.ts`](packages/api/src/snotra/userCancelledSubagentTask.snotra.spec.ts) (« wakes the parent with the cancelled result once the person stopped the task » ; « keeps upstream silence for a task the parent cancelled itself » ; « wakes the parent again when the wake-up is replayed with the same claim » ; « forgets a stop older than its bound, and keeps stops apart by person » ; « marks a cancel, so the wake-up that the cancel starts finds the mark » ; « marks nothing for a message to the task » ; « marks nothing when the task had already finished, or its parent had cancelled it »). Joué au banc local par l'interface le 27/12 ; non vérifié en prod.
+
+### Fonctionnalité : le modèle sait qu'un fichier est joint, même s'il ne le lit que par outil
+
+Slug : attached-files-note
+
+Nouveau à cette montée. La note vit dans `createHistoryPrompt` (`packages/api/src/agents/historyPrompt.ts`), qui assemble
+le prompt et la copie lue par l'agent de mémoire sur la nouvelle base.
+
+#### Scénario : un CSV joint est nommé dans le message de la personne
+
+- Étant donné un déploiement où un CSV ne part au modèle que par outil (`defaultLLMDeliveryPath: none`)
+- Quand la personne envoie un message avec ce fichier
+- Alors le message lu par le modèle se termine par « Attached files: "ventes.csv" (file_id: …) », le nom entre guillemets, sur une ligne, borné à `ATTACHED_FILE_NAME_MAX_LENGTH` caractères ; le message affiché garde le texte tapé, et la copie lue par l'agent de mémoire porte la même note
+
+Test : [`api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.js`](api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.js) (« names the file of the current turn in the user message sent to the model » ; « writes the same note in the memory copy, which leaves out the file context » ; « leaves a user message without files as typed ») ; [`packages/api/src/agents/attachedFilesNote.spec.ts`](packages/api/src/agents/attachedFilesNote.spec.ts) (« names each attached file and its id after the text of a user turn » ; « quotes a file name, so a crafted name cannot pass for the note or for the id » ; « cuts a file name longer than the cap ») ; [`e2e/specs/mock/scenarios/attached-files-note.spec.ts`](e2e/specs/mock/scenarios/attached-files-note.spec.ts) (« the model is told a file is attached, on its turn and in the history »). Relevé en prod le 27/12 : les requêtes de Snotra des passes CSV ne portaient aucune trace du fichier ; Snotra a répondu une fois sur trois « Je ne vois aucun fichier joint ».
+
+#### Scénario : la note reste la même une fois le message dans l'historique
+
+- Étant donné le message de la personne avec ses fichiers, au tour suivant
+- Quand le modèle relit la conversation
+- Alors chaque message porte la note de ses propres fichiers, dans leur ordre, octet pour octet : elle ne lit que le nom et l'identifiant du fichier, que le message enregistré garde, et le cache de prompt du boîtier reprend le préfixe
+
+Test : [`api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.js`](api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.js) (« sends the same user message once it is history » ; « names each turn its own files, in order, from the history and from the current turn ») ; [`packages/api/src/agents/attachedFilesNote.spec.ts`](packages/api/src/agents/attachedFilesNote.spec.ts) (« writes the same note from the stored message, which keeps only the name and the id ») ; [`e2e/specs/mock/scenarios/attached-files-note.spec.ts`](e2e/specs/mock/scenarios/attached-files-note.spec.ts) (« the model is told a file is attached, on its turn and in the history »)

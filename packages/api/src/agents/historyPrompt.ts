@@ -13,6 +13,7 @@ import {
 import { dropUnresolvedToolCallParts, stripUnresolvedToolCallParts } from './truncation';
 import { createHistoryContextNote } from './contextUpdates';
 import { dropUnusableSummaryParts } from './compaction';
+import { appendAttachedFilesNote } from './attachedFilesNote'; // fork (snotra)
 
 type HistoryRow = Parameters<typeof formatMessage>[0]['message'] &
   Pick<TMessage, 'tokenCount' | 'files' | 'quotes' | 'trigger'> & {
@@ -81,6 +82,7 @@ export function createHistoryPrompt({
     const message = base(row);
     if (Array.isArray(row.quotes) && row.quotes.length > 0) prependQuotes(message, row.quotes);
     applyAttachmentOnlyText(message, files);
+    appendAttachedFilesNote(message, files); // fork (snotra)
     return message;
   }
 
@@ -93,6 +95,8 @@ export function createHistoryPrompt({
       if (hasQuotes) prependQuotes(message, row.quotes);
       const event = appendEvent(message, row.trigger);
       applyAttachmentOnlyText(message, files);
+      /** Snotra: the stored count covers the text as typed: recount the noted one. */
+      const filesNoted = appendAttachedFilesNote(message, files);
 
       const context = note?.(row, i);
       const before = message.content;
@@ -107,7 +111,8 @@ export function createHistoryPrompt({
         db === 0 ||
         Boolean(isVisionModel && (row.image_urls || row.files)) ||
         hasQuotes ||
-        event.recount;
+        event.recount ||
+        filesNoted; // fork (snotra)
       let stored = db;
       if (recounted && differs) {
         copies[i] =

@@ -19,6 +19,7 @@ const { tryBindReplay } = require('./model-replay');
 const { runFileDeliveryResponses } = require('./run-files-model');
 const { createRunFileLifecycleResponses } = require('./run-files-lifecycle-model');
 const { createRunFileReadResponses } = require('./run-file-read-model');
+const { attachedFileAssertionResponses } = require('./snotra-fake-model-assertions'); // fork (snotra)
 const { createRunFileCopiesResponses } = require('./run-file-copies-model');
 const subagentHistory = require('../fixtures/subagent-history.cjs');
 const { calculatorInput } = require('../fixtures/calculator.cjs');
@@ -4734,6 +4735,9 @@ function resolveResponses({ graph, messages, text, toolNames, conversationId }) 
       },
     };
   }
+
+  const attachedFile = attachedFileAssertionResponses(getLatestUserText(messages), text); // fork (snotra)
+  if (attachedFile) return attachedFile; // fork (snotra)
 
   const providerFileAssertion = providerFileAssertionResponses({ messages, text });
   if (providerFileAssertion) {

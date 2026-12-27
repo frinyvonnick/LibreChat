@@ -10,6 +10,7 @@ export * from './chat/steer';
 export * from './chat/usage';
 export * from './callerCapabilities';
 export * from './client';
+export * from './attachedFilesNote'; // fork (snotra)
 export * from './config';
 export * from './checkpointer';
 export * from './checkpoints/deletion';
