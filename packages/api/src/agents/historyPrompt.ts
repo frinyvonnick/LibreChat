@@ -11,9 +11,9 @@ import {
   applyAttachmentOnlyText,
 } from './client';
 import { dropUnresolvedToolCallParts, stripUnresolvedToolCallParts } from './truncation';
+import { appendAttachedFilesNote } from './attachedFilesNote'; // fork (snotra)
 import { createHistoryContextNote } from './contextUpdates';
 import { dropUnusableSummaryParts } from './compaction';
-import { appendAttachedFilesNote } from './attachedFilesNote'; // fork (snotra)
 
 type HistoryRow = Parameters<typeof formatMessage>[0]['message'] &
   Pick<TMessage, 'tokenCount' | 'files' | 'quotes' | 'trigger'> & {
