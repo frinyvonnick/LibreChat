@@ -6,6 +6,7 @@
  */
 import type { IConversation, IMessage } from '@librechat/data-schemas';
 import type { Response } from 'express';
+import type { AgentContinueTriggerEnvelope } from '~/agents/triggers/envelope';
 import type { ServerRequest } from '~/types';
 import {
   USER_CANCELLED_SUBAGENT_TASK_TTL_MS,
@@ -15,7 +16,6 @@ import {
 } from './userCancelledSubagentTask';
 import { createSubagentCompletionWakeupResolver } from '~/agents/subagentCompletionWakeup';
 import { createAgentTriggerEnvelope } from '~/agents/triggers/envelope';
-import type { AgentContinueTriggerEnvelope } from '~/agents/triggers/envelope';
 import { createSubagentControlHandler } from '~/agents/control';
 import { STOPPED_TASK_FILES_NOTE } from './stoppedTaskFiles';
 
