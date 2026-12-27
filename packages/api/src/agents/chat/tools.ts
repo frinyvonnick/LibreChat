@@ -24,11 +24,11 @@ import type { TurnScope } from '~/agents/scope';
 import { scheduleExecution } from '~/schedules/authorization/subject';
 import { createGeneratedFileQueue } from '~/files/provision/callback';
 import { createWorkspaceAttachmentPrimer } from '~/code/attachments';
+import { refuseWithdrawnComputerTool } from '~/snotra/computerTools';
 import { isStableContextEnabled } from '~/agents/promptCache';
 import { getMCPRequestContext } from '~/mcp/request';
 import { readEventBinding } from './origin';
 import { readChatTurnState } from './state';
-import { refuseWithdrawnComputerTool } from '~/snotra/computerTools';
 
 /** What a run keeps per agent for its tools: the run-file context plus the MCP lookup fields. */
 export interface ChatToolContext extends RunFileToolContext, WorkspaceAttachmentToolContext {

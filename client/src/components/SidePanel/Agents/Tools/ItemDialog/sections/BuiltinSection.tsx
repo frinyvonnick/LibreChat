@@ -10,12 +10,12 @@ import OrchestrationHub from '../../../Advanced/OrchestrationHub';
 import { replaceOtherArtifacts } from '../../items/mutations';
 import { useVerifyAgentToolAuth } from '~/data-provider';
 import CodeBackground from '../../../Code/Background';
+import ComputerTools from '~/snotra/ComputerTools';
 import CodeSettings from '../../../Code/Settings';
 import SearchAction from '../../../Search/Action';
 import FileContext from '../../../FileContext';
 import FileSearch from '../../../FileSearch';
 import CodeFiles from '../../../Code/Files';
-import ComputerTools from '~/snotra/ComputerTools';
 import { useLocalize } from '~/hooks';
 
 interface Props {
