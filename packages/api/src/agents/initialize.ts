@@ -166,6 +166,7 @@ import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { getGoogleInputTokenLimit } from '~/endpoints/google/llm';
 import { registerArtifactTools } from '~/exhibit/tools/register';
 import { ContentFilterError } from '../middleware/contentFilter';
+import { streamedFileToolSurface } from '~/snotra/liveFileWrite';
 import { resolveToolRoleGrants } from '~/tools/rolePermissions';
 import { createRequestAgentExecutionContext } from './runtime';
 import { resolveTurnDeliveryRouting } from './files/delivery';
@@ -3162,7 +3163,11 @@ export async function initializeAgent(
           provider: agent.provider,
           model: agent.model_parameters?.model ?? agent.model ?? undefined,
         },
-        { toolDefinitions: definitions, toolRegistry: undefined },
+        // Fork (snotra) live-file-write: a listed agent's create_file names its content text.
+        streamedFileToolSurface(agent.id, runtime.appConfig?.config?.snotra?.liveFileWrite, {
+          toolDefinitions: definitions,
+          toolRegistry: undefined,
+        }),
       ).toolDefinitions,
     defer: (added) => {
       if (!deferralEnabled) {

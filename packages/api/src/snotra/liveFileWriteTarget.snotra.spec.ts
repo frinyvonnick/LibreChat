@@ -302,3 +302,48 @@ describe('createLiveFileWriteApproval', () => {
     ).resolves.toBe(false);
   });
 });
+
+describe('createLiveFileWriteApproval, second review of 27/12', () => {
+  const settings = new Map([
+    [
+      CODER,
+      {
+        configSchema: {
+          permissions: { fileWrite: { default: 'allow', allowed: ['ask', 'allow', 'deny'] } },
+        },
+      } as never,
+    ],
+  ]);
+  const machineHook = createAttachedCodeEnvironmentPolicyHook(new Set([CODER]), settings);
+  const request = { agentId: CODER, filePath: 'scripts/a.gd' };
+
+  it('allows none in a run under a grant, whose policy may ask or deny create_file', async () => {
+    await expect(
+      createLiveFileWriteApproval({ machineHook, approvalHooks: [], delegated: true })(request),
+    ).resolves.toBe(false);
+    await expect(
+      createLiveFileWriteApproval({ machineHook, approvalHooks: [], delegated: false })(request),
+    ).resolves.toBe(true);
+  });
+
+  it('allows none while plugin hooks are installed, read at each preview', async () => {
+    let installed = false;
+    const approval = createLiveFileWriteApproval({
+      machineHook,
+      approvalHooks: [],
+      pluginHooks: () => installed,
+    });
+    await expect(approval(request)).resolves.toBe(true);
+    installed = true;
+    await expect(approval(request)).resolves.toBe(false);
+  });
+
+  it('allows none while a hook for that agent has a matcher that does not compile', async () => {
+    const hook: HookCallback<'PreToolUse'> = async () => ({});
+    await expect(
+      createLiveFileWriteApproval({ machineHook, approvalHooks: [{ hook, matcher: '(' }] })(
+        request,
+      ),
+    ).resolves.toBe(false);
+  });
+});

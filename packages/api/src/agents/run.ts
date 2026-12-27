@@ -3993,6 +3993,8 @@ export async function createRun({
                 mapToolApprovalPolicy(effectiveToolApprovalPolicy(), input.toolName) ?? {},
               )(input, hookSignal),
       approvalHooks: programmaticApprovalHooks,
+      delegated: grantExecution != null || granted === true,
+      pluginHooks: () => getPluginHookSource()?.hasHooks() === true,
     }),
   );
   approvalWiring?.hooks.register('PostToolUse', { hooks: [agentApprovalSession.rememberHook] });

@@ -49,13 +49,30 @@ export function noteLiveFileWriteApproval(
 
 type PreToolUseInput = Parameters<HookCallback<'PreToolUse'>>[0];
 
+function scopesAgent(hook: ResolvedToolApprovalHook, agentId: string): boolean {
+  return hook.agentIds == null || hook.agentIds.has(agentId);
+}
+
+function compiles(matcher: string | undefined): boolean {
+  if (matcher == null) return true;
+  try {
+    new RegExp(matcher);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The approval of a run's previews, from the hooks its real `create_file` goes through. A
  * preview may write only when the machine's policy, under the mode read now, allows the write
  * outright; when the static policy neither asks nor denies; and when no tool approval hook can
  * see `create_file` for that agent, since such a hook decides on the whole call, which a preview
- * does not have yet. The skill learning hook needs no check of its own: it asks only for a skill
- * file, which the machine's policy already asks about.
+ * does not have yet, nor one whose matcher does not compile (the original check would skip it).
+ * A run under a grant (a schedule, an API key) gets none, since its grant policy may ask or deny
+ * any tool; nor does a run while plugin hooks are installed, read at each preview. The skill
+ * learning hook needs no check of its own: it asks only for a skill file, which the machine's
+ * policy already asks about.
  */
 export function createLiveFileWriteApproval(input: {
   /** The run's `createAttachedCodeEnvironmentPolicyHook`, which reads the live mode. */
@@ -63,11 +80,17 @@ export function createLiveFileWriteApproval(input: {
   /** The run's static tool approval policy, for `create_file`. */
   policyHook?: HookCallback<'PreToolUse'>;
   approvalHooks: readonly ResolvedToolApprovalHook[];
+  /** The run executes under a grant (`grantExecution`), whose policy hook gates every tool. */
+  delegated?: boolean;
+  /** Whether plugin hooks are installed now (`getPluginHookSource()?.hasHooks()`). */
+  pluginHooks?: () => boolean;
 }): LiveFileWriteApproval {
-  const { machineHook, policyHook, approvalHooks } = input;
+  const { machineHook, policyHook, approvalHooks, delegated, pluginHooks } = input;
   return async ({ agentId, filePath }) => {
-    if (machineHook == null) return false;
+    if (machineHook == null || delegated === true || pluginHooks?.() === true) return false;
     if (resolvedToolApprovalHooksCanMatch(approvalHooks, ['create_file'], agentId)) return false;
+    if (approvalHooks.some((hook) => scopesAgent(hook, agentId) && !compiles(hook.matcher)))
+      return false;
     const call = {
       hook_event_name: 'PreToolUse',
       runId: '',
