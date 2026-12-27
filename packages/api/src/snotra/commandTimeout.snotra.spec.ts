@@ -11,7 +11,6 @@ import {
  */
 const THIRTY_MINUTES_MS = 30 * 60_000;
 const snotraPcConfigSchema = {
-  admission: { durableRequests: true },
   limits: { defaultCommandTimeoutMs: 120_000, maxCommandTimeoutMs: THIRTY_MINUTES_MS },
 };
 
