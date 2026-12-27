@@ -58,6 +58,8 @@ jest.mock('@librechat/api', () => ({
   createToolTimingAdapter: jest.requireActual('@librechat/api').createToolTimingAdapter,
   stampCommandExecutor: jest.requireActual('@librechat/api').stampCommandExecutor,
   stampSkillId: jest.requireActual('@librechat/api').stampSkillId,
+  /** Fork (snotra) live-file-write: a run without a writer ignores the update. */
+  observeLiveFileWrite: jest.requireActual('@librechat/api').observeLiveFileWrite,
   createToolExecuteHandler: jest.fn(() => ({ handle: jest.fn() })),
 }));
 

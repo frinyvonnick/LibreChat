@@ -49,6 +49,7 @@ const {
   stampCommandExecutor,
   stampSkillId,
   writeGuarded,
+  observeLiveFileWrite,
 } = require('@librechat/api');
 const { processFileCitations } = require('~/server/services/Files/Citations');
 const { processCodeOutput, runPreviewFinalize } = require('~/server/services/Files/Code/process');
@@ -680,6 +681,8 @@ function getDefaultHandlers({
      * chain is configured to suppress intermediates.
      */
     handle: async (event, data, metadata) => {
+      /** Fork (snotra) live-file-write: a foreground child's file fills as it streams. */
+      observeLiveFileWrite(data?.runId, data);
       const isLastAgent = checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node);
       const visible = isLastAgent || !metadata?.hide_sequential_outputs;
       /**

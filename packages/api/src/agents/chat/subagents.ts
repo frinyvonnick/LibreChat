@@ -50,6 +50,7 @@ import {
   resolveAgentCodeExecution,
 } from '~/code/agent';
 import { canAuthorSkillFiles, resolveAgentScopedSkillIds } from '~/agents/skills';
+import { noteLiveFileWriteAgentContext } from '~/snotra/liveFileWriteTarget';
 import { resolveSubagentCodeWorkspaceInheritance } from '~/code/inheritance';
 import { resolveCodeExecutionWorkspaceSelections } from '~/agents/execution';
 import { copyToolApprovalAdmissionMetadata } from '~/agents/hitl/admission';
@@ -691,6 +692,8 @@ export async function prepareSubagents<TToolContext extends WorkspaceAttachmentT
       Object.assign(userMCPAuthMap, config.userMCPAuthMap);
     }
     const toolContext = buildAgentToolContext({ agent: routedAgent, config });
+    // Fork (snotra) live-file-write: the child's previews go to the folder it works in.
+    noteLiveFileWriteAgentContext(context.parentRunId, agentId, config.codeExecutionContext);
     subagentCodeRouting.attach(agentToolContexts, {
       agentId,
       context,

@@ -31,6 +31,7 @@ import {
   buildAttachedWorkspaceBashDescription,
 } from '~/code/command';
 import { TOOL_SELECTION_WILDCARD, resolveToolOption } from './selection';
+import { streamedFileParameters } from '~/snotra/liveFileWrite';
 import { isWorktreeLifecycleTool } from '~/code/worktree-tools';
 import { toolkitExpansion } from '~/tools/toolkits/mapping';
 import { normalizeAgentToolKeys } from '~/mcp/utils';
@@ -1184,7 +1185,10 @@ function attachedFileAuthoringParameters(
 const ATTACHED_CODE_CREATE_FILE_DEF: LCTool = Object.freeze({
   ...CODE_CREATE_FILE_DEF,
   description: ATTACHED_CODE_CREATE_FILE_DESCRIPTION,
-  parameters: attachedFileAuthoringParameters(CODE_CREATE_FILE_PARAMETERS, false),
+  // Fork (snotra) live-file-write: content named text, so it streams after path and overwrite.
+  parameters: streamedFileParameters(
+    attachedFileAuthoringParameters(CODE_CREATE_FILE_PARAMETERS, false),
+  ),
 }) as LCTool;
 
 const ATTACHED_CODE_EDIT_FILE_DEF: LCTool = Object.freeze({
@@ -1196,7 +1200,10 @@ const ATTACHED_CODE_EDIT_FILE_DEF: LCTool = Object.freeze({
 const ATTACHED_SKILL_CREATE_FILE_DEF: LCTool = Object.freeze({
   ...SKILL_CREATE_FILE_DEF,
   description: ATTACHED_SKILL_CREATE_FILE_DESCRIPTION,
-  parameters: attachedFileAuthoringParameters(SKILL_CREATE_FILE_PARAMETERS, true),
+  // Fork (snotra) live-file-write: content named text, so it streams after path and overwrite.
+  parameters: streamedFileParameters(
+    attachedFileAuthoringParameters(SKILL_CREATE_FILE_PARAMETERS, true),
+  ),
 }) as LCTool;
 
 const ATTACHED_SKILL_EDIT_FILE_DEF: LCTool = Object.freeze({

@@ -88,6 +88,7 @@ import { describeErrorCauses, describeStackFrames } from './failures/subagent';
 import { ActivityRecorder, activityTreeFromProjection } from './digest';
 import { runWithDetachedSubagentUsage } from './subagentTaskContext';
 import { SUBAGENT_COMPLETION_DELIVERY } from './subagentDelivery';
+import { observeLiveFileWrite } from '~/snotra/liveFileWrite';
 import { withDetachedTelemetry } from '~/protection/detached';
 import { captureTrigger } from '~/agents/authority/trigger';
 import { createConcurrencyLimiter } from '~/utils/promise';
@@ -1921,6 +1922,8 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
               const activityRuntime: SubagentTaskRuntime = {
                 ...runtime,
                 reportProgress: (event) => {
+                  // Fork (snotra) live-file-write: a background child's file fills as it streams.
+                  observeLiveFileWrite(event.runId ?? request.parentRunId, event);
                   const {
                     phase: _phase,
                     data: _data,

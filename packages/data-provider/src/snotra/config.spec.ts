@@ -93,3 +93,19 @@ describe('snotra.toolApprovalUserMessages', () => {
     ).toBe(false);
   });
 });
+
+/** Feature live-file-write: agents whose `create_file` fills the attached file as it streams. */
+describe('snotra.liveFileWrite', () => {
+  it('keeps the agents it is given', () => {
+    const parsed = snotraConfigSchema.parse({ liveFileWrite: { agentIds: ['agent_coder_leger'] } });
+    expect(parsed.liveFileWrite).toEqual({ agentIds: ['agent_coder_leger'] });
+  });
+
+  it('refuses an empty list or an empty id, which would stream for nobody by mistake', () => {
+    expect(snotraConfigSchema.safeParse({ liveFileWrite: { agentIds: [] } }).success).toBe(false);
+    expect(snotraConfigSchema.safeParse({ liveFileWrite: { agentIds: [''] } }).success).toBe(false);
+    expect(
+      snotraConfigSchema.safeParse({ liveFileWrite: { agentIds: ['a'], extra: 1 } }).success,
+    ).toBe(false);
+  });
+});

@@ -25,6 +25,7 @@ const {
   hasEntityEmbeddings,
   prepareChatRun,
   runUnderGrant,
+  registerRunLiveFileWrite,
 } = require('@librechat/api');
 const { CacheKeys, EModelEndpoint, isEphemeralAgentId } = require('librechat-data-provider');
 const {
@@ -367,6 +368,16 @@ const initializeClientWithProvider = async ({
       getTokenConfigStore: () => getLogStores(CacheKeys.TOKEN_CONFIG),
     },
   );
+
+  /** Fork (snotra) live-file-write: the agents of `snotra.liveFileWrite` fill files as they stream. */
+  registerRunLiveFileWrite({
+    runId: foregroundRunId,
+    config: appConfig?.config?.snotra?.liveFileWrite,
+    codeExecutionContext: primaryConfig?.codeExecutionContext,
+    primaryAgentId: primaryConfig?.id,
+    writeWorkspaceFile: toolExecuteOptions?.writeWorkspaceFile,
+    req,
+  });
 
   const summarizationOptions =
     appConfig?.summarization?.enabled === false ? { enabled: false } : { enabled: true };

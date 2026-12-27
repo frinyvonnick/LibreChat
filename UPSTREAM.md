@@ -2737,3 +2737,62 @@ Test : [`packages/api/src/snotra/agentBudget.snotra.spec.ts`](packages/api/src/s
   mal écrite, est refusée
 
 Test : [`packages/data-provider/src/snotra/agentBudget.spec.ts`](packages/data-provider/src/snotra/agentBudget.spec.ts)
+
+### Fonctionnalité : le fichier se remplit sur le PC pendant que le modèle l'écrit
+
+Slug : live-file-write
+
+LibreChat n'exécute un outil qu'une fois ses arguments complets : un `create_file` vers le dossier
+attaché d'un PC arrivait donc en un seul bloc. Pour les agents nommés par
+`snotra.liveFileWrite.agentIds` du yaml (le Coder léger de Snotra), le fork lit les morceaux
+d'arguments que le SDK fait déjà suivre pour un enfant (au premier plan par `ON_SUBAGENT_UPDATE`,
+en fond par le `reportProgress` du magasin des fils), en tire `path` et le contenu reçu jusque-là
+dans le JSON inachevé, et réécrit le fichier du PC par la même opération `write_file`, avec les
+paramètres du vrai appel. Une seule écriture à la fois par appel ; la plus récente remplace celle
+qui attendait. Le vrai appel reste l'autorité : avant d'écrire, il arrête les aperçus de son
+appel et attend celui en vol, donc son contenu complet arrive en dernier. Un enfant arrêté laisse
+le contenu déjà écrit. Le contexte du dossier vient de l'agent qui écrit, déposé à son
+initialisation, car un parent sans outil de code (Snotra) n'en a pas.
+
+Le `create_file` du dossier attaché nomme son contenu `text` et rend `overwrite` obligatoire : le
+gabarit de chat de Qwen4 range les clés du schéma par ordre alphabétique, et le modèle écrit les
+arguments dans cet ordre ; avec `content`, le chemin et `overwrite` arrivaient après tout le
+contenu, et aucun aperçu ne pouvait partir. Le traitement relit `text` comme `content`.
+
+Limites voulues : `edit_file` n'est pas montré en flux (il lui faut `old_text` complet) ; un
+filtre de contenu de fichiers actif coupe la fonctionnalité pour le tour, car il lit le fichier
+avant l'écriture ; un fichier qui existait n'est jamais touché avant que l'appel dise
+`overwrite: true`. Le rythme des aperçus suit `admission.pollIntervalMs` de l'environnement
+attaché (100 ms au banc, 500 ms par défaut).
+
+#### Scénario : le fichier grandit pendant le flux, puis prend le contenu de l'appel
+
+- Étant donné un agent de `snotra.liveFileWrite`, enfant d'un agent sans outil de code, dans une conversation rattachée à un dossier du PC
+- Quand il écrit un `create_file` dont l'argument arrive par morceaux
+- Alors le dossier de cet enfant reçoit des écritures de plus en plus longues, chacune début du contenu final, et la dernière écriture est le contenu complet ; une écriture préparée pendant celle qui crée le fichier la remplace au lieu d'être refusée
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« writes the file as the content streams, then the whole content » ; « keeps only the newest content while a write is in flight » ; « replaces the file its first preview created, with the content that came meanwhile » ; « previews the text field the same way ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« writes the previews of a child to the workspace its own context selected »). Non vérifié dans ce fork : le parcours réel, mesuré sur le banc local du 27/12 (Qwen4, relais et code-machine de Snotra, Zed ouvert sur le fichier) et à rejouer en préproduction.
+
+#### Scénario : un fichier existant n'est jamais écrasé par un aperçu sans accord de l'appel
+
+- Étant donné un fichier qui existe déjà dans le dossier
+- Quand un `create_file` le vise et que `overwrite: true` n'est pas encore arrivé
+- Alors aucun aperçu ne le remplace ; après `overwrite: true`, les aperçus partent ; après la fin de l'appel, plus aucun
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« never replaces a file that existed before, unless overwrite is already true » ; « writes nothing after settle: a late delta never overwrites the real write » ; « a failed write is logged and stops the preview of that call, never thrown »)
+
+#### Scénario : le schéma attaché met le chemin et l'accord avant le contenu
+
+- Étant donné le `create_file` du dossier attaché
+- Quand un modèle lit son schéma trié par nom
+- Alors il lit `overwrite`, `path`, puis `text`, tous obligatoires ; un appel qui envoie `text` écrit ce contenu, et le rapport d'un sous-agent coupé par sa limite le relit
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« names the content text, so a schema sorted by name puts overwrite and path before it » ; « gives the real call its content from text, and keeps a content already given ») ; [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« reads the content of an attached create_file, which names it text »)
+
+#### Scénario : sans réglage, rien ne change
+
+- Étant donné un yaml sans `snotra.liveFileWrite`, un tour sans `write_file`, ou un filtre de contenu de fichiers actif
+- Quand un agent écrit un fichier
+- Alors aucun aperçu n'est écrit ; une liste d'agents vide ou mal écrite est refusée au chargement
+
+Test : [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« registers nothing without the setting or without write_file » ; « registers nothing when a content filter must read files first » ; « writes nothing for an agent without an attached machine allowed to write_file ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list or an empty id, which would stream for nobody by mistake »)

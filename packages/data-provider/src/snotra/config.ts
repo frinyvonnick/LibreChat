@@ -110,12 +110,25 @@ export const toolApprovalUserMessagesSchema = z
 
 export type TToolApprovalUserMessages = z.infer<typeof toolApprovalUserMessagesSchema>;
 
+/**
+ * `snotra.liveFileWrite`: the agents whose `create_file` fills the file of the attached machine
+ * while the model streams it, so the person sees the code arrive in their editor
+ * (`packages/api/src/snotra/liveFileWrite.ts`).
+ */
+export const liveFileWriteConfigSchema = z
+  .object({ agentIds: z.array(z.string().min(1)).min(1) })
+  .strict();
+
+export type TLiveFileWriteConfig = z.infer<typeof liveFileWriteConfigSchema>;
+
 export const snotraConfigSchema = z
   .object({
     /** An agent at the end of its budget answers: `agentBudgetConfigSchema`. */
     agentBudget: agentBudgetConfigSchema.optional(),
     /** `/goal`: `goal-config.ts`. */
     goal: goalConfigSchema.optional(),
+    /** Agents whose files fill as they stream: `liveFileWriteConfigSchema`. */
+    liveFileWrite: liveFileWriteConfigSchema.optional(),
     runFiles: snotraRunFilesSchema.optional(),
     shutdown: snotraShutdownSchema.optional(),
     /** Resume a reply cut by an update: `shutdownResume.ts`. */

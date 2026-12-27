@@ -272,6 +272,19 @@ describe('readSubagentWork', () => {
     }
   });
 
+  it('reads the content of an attached create_file, which names it text', () => {
+    const work = readSubagentWork(
+      [
+        fileCall(
+          JSON.stringify({ path: ANSWER_PATH, text: 'The answer.' }),
+          `Created ${ANSWER_PATH}.`,
+        ),
+      ],
+      9,
+    );
+    expect(work.answerFile).toEqual({ path: ANSWER_PATH, content: 'The answer.', confirmed: true });
+  });
+
   it('does not list a file it also wrote among the files it only tried to write', () => {
     const work = readSubagentWork([fileCall(args, 'Created.'), fileCall(args)], 9);
 

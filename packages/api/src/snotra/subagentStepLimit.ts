@@ -209,8 +209,10 @@ export function readSubagentWork(parts: readonly unknown[], steps: number): Step
       }
       const confirmed = succeeded(call.output);
       addOnce(confirmed ? work.files : work.attemptedFiles, path);
-      if (call.name === CREATE_FILE_TOOL_NAME && typeof args?.content === 'string') {
-        work.answerFile = { path, content: args.content, confirmed };
+      // Fork (snotra) live-file-write: an attached create_file names its content text.
+      const content = args?.content ?? args?.text;
+      if (call.name === CREATE_FILE_TOOL_NAME && typeof content === 'string') {
+        work.answerFile = { path, content, confirmed };
       }
     } else if (call?.name === PUBLISH_ARTIFACT_TOOL) {
       const file = publishedFilename(call.output);

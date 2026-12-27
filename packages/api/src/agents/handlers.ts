@@ -190,6 +190,7 @@ import { editConflictExcerptText, formatEditConflict, parseEditConflict } from '
 import { skillEditTitle, withSkillRevision, storeSkillSuggestion } from '~/skills/revisions';
 import { runWithDetachedTelemetry, withDetachedTelemetry } from '~/protection/detached';
 import { buildSkillPrimeMessage, isSkillFilePath, SKILL_FILE_PREFIX } from './skills';
+import { settleLiveFileWrite, withStreamedFileContent } from '~/snotra/liveFileWrite';
 import { CODE_FILE_CONTEXT_ROOTS, getCodeFileLocation } from '~/files/code/priming';
 import { resolveCallerCapabilityProjectionSnapshot } from './callerCapabilities';
 import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
@@ -896,7 +897,7 @@ function getCodeExecutionContext(
   return candidate as CodeExecutionContext;
 }
 
-function selectedWorkspaceId(
+export function selectedWorkspaceId(
   context: CodeExecutionContext,
   operation: CodeWorkspaceOperation,
 ): string | undefined {
@@ -4261,7 +4262,7 @@ function attachedWorkspaceRequestLimits(codeExecutionContext: CodeExecutionConte
   };
 }
 
-function attachedWorkspaceMutationParams(
+export function attachedWorkspaceMutationParams(
   codeExecutionContext: CodeExecutionContext,
   workspaceId: string,
   req: ServerRequest | undefined,
@@ -4332,10 +4333,13 @@ async function handleAttachedWorkspaceCreateFileCall({
   if (!workspaceId) return unavailableWorkspaceOperation(tc, 'write_file');
 
   try {
+    // Fork (snotra) live-file-write: the previews of this call end first, and a file they
+    // created is this call's own to replace.
+    const live = await settleLiveFileWrite(tc.id);
     const result = await options.writeWorkspaceFile({
       file_path: path.filePath,
       content,
-      overwrite,
+      overwrite: overwrite || live.createdByPreview,
       ...attachedWorkspaceMutationParams(codeExecutionContext, workspaceId, req, signal),
     });
     const action = result.created ? 'Created' : 'Updated';
@@ -4761,7 +4765,10 @@ async function handleCreateFileCall(
   sandboxContext?: SandboxSessionContext,
   signal?: AbortSignal,
 ): AuthoringResult {
-  const args = tc.args as { path?: unknown; content?: unknown; overwrite?: unknown };
+  // Fork (snotra) live-file-write: an attached create_file names its content text.
+  const args = withStreamedFileContent(
+    tc.args as { path?: unknown; content?: unknown; text?: unknown; overwrite?: unknown },
+  );
   if (typeof args.path !== 'string' || args.path.length === 0) {
     return errorResult(tc, 'path is required');
   }
