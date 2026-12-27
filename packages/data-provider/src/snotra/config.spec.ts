@@ -119,9 +119,17 @@ describe('snotra.liveGestures', () => {
 
   it('refuses no agent, no server, a timeout that is not a positive integer, or an unknown key', () => {
     const valid = { agentIds: ['a'], mcpServer: 'computer', requestTimeoutMs: 5000 };
-    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, agentIds: [] } }).success).toBe(false);
-    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, mcpServer: '' } }).success).toBe(false);
-    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, requestTimeoutMs: 0 } }).success).toBe(false);
-    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, extra: 1 } }).success).toBe(false);
+    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, agentIds: [] } }).success).toBe(
+      false,
+    );
+    expect(
+      snotraConfigSchema.safeParse({ liveGestures: { ...valid, mcpServer: '' } }).success,
+    ).toBe(false);
+    expect(
+      snotraConfigSchema.safeParse({ liveGestures: { ...valid, requestTimeoutMs: 0 } }).success,
+    ).toBe(false);
+    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, extra: 1 } }).success).toBe(
+      false,
+    );
   });
 });
