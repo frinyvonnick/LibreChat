@@ -20,6 +20,7 @@ import { createAgentTriggerEnvelope } from './triggers/envelope';
 import { completionSettleDeadline } from './triggers/settle';
 import { AgentTriggerExecutionError } from './triggers/host';
 import { getQueuedTurnDeferral } from './precedence';
+import { isUserCancelledSubagentTask } from '~/snotra/userCancelledSubagentTask'; // Fork (snotra) user-cancel-wakeup
 import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 
 const WAKEUP_ADMISSION_DELAY_MS = 250;
@@ -780,7 +781,10 @@ export function createSubagentCompletionWakeupResolver({
     if (claim.status !== 'acquired') {
       return { status: 'settled' };
     }
-    if (claim.message.subagentTask?.status === 'cancelled') {
+    if (
+      claim.message.subagentTask?.status === 'cancelled' &&
+      !isUserCancelledSubagentTask(userId, resultTaskId) // Fork (snotra) user-cancel-wakeup
+    ) {
       const released = await methods.releaseSubagentTaskResultClaim({
         userId,
         conversationId: registration.threadId,

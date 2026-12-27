@@ -2871,7 +2871,7 @@ Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src
 - Quand son pas est fermé par le SDK, ou que son enfant s'arrête ou échoue (bouton « Arrêter la tâche », `check_background_task` cancel, Stop)
 - Alors le fichier garde ce qui était écrit au moment de l'arrêt ou de l'échec, sans remise de l'original ; le parent reçoit une note (`files_note`) qui le dit, quel que soit le chemin : réveil d'une tâche de fond annulée ou en erreur, `check_background_task` qui interroge une tâche annulée ou en erreur, `check_background_task` cancel qui arrête une tâche en cours, résultat d'un lancement au premier plan qui échoue ; un cancel sur une tâche déjà finie n'en porte pas
 
-Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« a stopped edit or create_file leaves the file as it is at the stop (decision of 27/12) » ; « leaves the file as it is when its step is closed or its child stops without the real call ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« puts nothing back when a child is stopped: the file stays as it is (decision of 27/12) ») ; [`packages/api/src/snotra/stoppedTaskFiles.snotra.spec.ts`](packages/api/src/snotra/stoppedTaskFiles.snotra.spec.ts) (« adds the note to a stopped or failed task, and to nothing else » ; « tells the parent in the result of a check_background_task cancel » ; « adds no note to the cancel of a task that had already finished » ; « tells the parent when it polls a task that failed ») ; [`packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts) (« tells the parent the files stay as the failure left them » ; « says nothing for a success, nor for an agent the setting does not list »). Joué au banc local par l'interface le 27/12 (arrêt par le bouton : fichier gardé, note reçue, Snotra le dit)
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« a stopped edit or create_file leaves the file as it is at the stop (decision of 27/12) » ; « leaves the file as it is when its step is closed or its child stops without the real call ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« puts nothing back when a child is stopped: the file stays as it is (decision of 27/12) ») ; [`packages/api/src/snotra/stoppedTaskFiles.snotra.spec.ts`](packages/api/src/snotra/stoppedTaskFiles.snotra.spec.ts) (« adds the note to a stopped or failed task, and to nothing else » ; « tells the parent in the result of a check_background_task cancel » ; « adds no note to the cancel of a task that had already finished » ; « tells the parent when it polls a task that failed ») ; [`packages/api/src/snotra/userCancelledSubagentTask.snotra.spec.ts`](packages/api/src/snotra/userCancelledSubagentTask.snotra.spec.ts) (« tells the parent of a failed task that its files stay as the failure left them ») ; [`packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts) (« tells the parent the files stay as the failure left them » ; « says nothing for a success, nor for an agent the setting does not list »). Joué au banc local par l'interface le 27/12 (arrêt par le bouton : fichier gardé, note reçue, Snotra le dit)
 
 #### Scénario : le fork ne garde rien des appels qui ne le concernent pas
 
@@ -2931,3 +2931,27 @@ Test : [`packages/api/src/snotra/liveFileWriteForeground.run.snotra.spec.ts`](pa
 - Alors aucun aperçu n'est écrit et son `create_file` garde `content` ; une liste d'agents vide ou mal écrite est refusée au chargement
 
 Test : [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« registers nothing without the setting or without write_file » ; « registers nothing when a content filter must read files first » ; « writes nothing for an agent without an attached machine allowed to write_file ») ; [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« renames content to text for a listed agent only, without touching the shared definition ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list or an empty id, which would stream for nobody by mistake »)
+
+### Fonctionnalité : une tâche arrêtée par le bouton prévient son parent
+
+Slug : user-cancel-wakeup
+
+L'amont ne réveille pas le parent d'une tâche de fond annulée : un parent qui l'a annulée par son
+propre outil a déjà la réponse. Mais une tâche arrêtée par le bouton « Arrêter la tâche » l'est
+dans le dos du parent, qui continuait d'annoncer « C'est en cours… je te confirme » (recette du
+27/12). La route du bouton marque la tâche avant que le magasin l'annule, et retire la marque
+quand rien n'a été annulé (tâche déjà finie, ou annulée par le parent) ; le réveil d'une tâche
+annulée et marquée part, avec le résultat annulé, comme celui d'une tâche finie. Le réveil lit la
+marque sans l'effacer : une exécution rejouée avec la même réclamation (`claimSubagentTaskResult`
+se ré-acquiert avec le même `claimId`) la retrouve et réveille encore le parent. Rien ici
+n'apprend que le réveil a été livré : la marque s'efface à la fin de son délai, une heure. Elle
+vit dans le processus : un redémarrage entre l'arrêt et le réveil la perd, et le parent se tait
+alors, comme chez l'amont.
+
+#### Scénario : le parent apprend l'arrêt fait par la personne
+
+- Étant donné une tâche de fond d'un parent
+- Quand la personne l'arrête avec le bouton
+- Alors le parent est réveillé avec le résultat de la tâche, au statut annulé, et encore si l'exécution du réveil est rejouée ; une tâche que le parent a annulée lui-même ne le réveille pas, comme chez l'amont ; un message envoyé à la tâche, ou un arrêt d'une tâche déjà finie, ne marque rien
+
+Test : [`packages/api/src/snotra/userCancelledSubagentTask.snotra.spec.ts`](packages/api/src/snotra/userCancelledSubagentTask.snotra.spec.ts) (« wakes the parent with the cancelled result once the person stopped the task » ; « keeps upstream silence for a task the parent cancelled itself » ; « wakes the parent again when the wake-up is replayed with the same claim » ; « forgets a stop older than its bound, and keeps stops apart by person » ; « marks a cancel, so the wake-up that the cancel starts finds the mark » ; « marks nothing for a message to the task » ; « marks nothing when the task had already finished, or its parent had cancelled it »). Joué au banc local par l'interface le 27/12 ; non vérifié en prod.

@@ -14,6 +14,7 @@ import type { Response } from 'express';
 import type { ServerRequest } from '~/types';
 import { controlFingerprint, SubagentTaskOwnerUnavailableError } from './subagentTaskRouting';
 import { createSubagentThreadScopeId } from './subagentThreads';
+import { controlMarkingUserCancel } from '~/snotra/userCancelledSubagentTask'; // Fork (snotra) user-cancel-wakeup
 
 const MAX_THREAD_ID_BYTES = 256;
 const MAX_TASK_ID_BYTES = 256;
@@ -238,7 +239,10 @@ export function createSubagentControlHandler(deps: Dependencies) {
       /** Retry identity and durable settlement belong to the task store. Route
        * through that ledger even when the visible lease is stale instead of
        * synthesizing a rejection that can race the owner's delayed receipt. */
-      const result = await deps.store.controlTask(scopeId, body.taskId, command, body.invocationId);
+      const result = await controlMarkingUserCancel(userId, body.taskId, command, () =>
+        // Fork (snotra) user-cancel-wakeup
+        deps.store.controlTask(scopeId, body.taskId, command, body.invocationId),
+      );
       if (result.status === 'not_found') {
         throw new SubagentTaskOwnerUnavailableError();
       }
