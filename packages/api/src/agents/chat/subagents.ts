@@ -693,7 +693,12 @@ export async function prepareSubagents<TToolContext extends WorkspaceAttachmentT
     }
     const toolContext = buildAgentToolContext({ agent: routedAgent, config });
     // Fork (snotra) live-file-write: the child's previews go to the folder it works in.
-    noteLiveFileWriteAgentContext(context.parentRunId, agentId, config.codeExecutionContext);
+    noteLiveFileWriteAgentContext(
+      context.parentRunId,
+      agentId,
+      config.codeExecutionContext,
+      context.executionId,
+    );
     subagentCodeRouting.attach(agentToolContexts, {
       agentId,
       context,

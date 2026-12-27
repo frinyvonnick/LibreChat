@@ -17,17 +17,23 @@
  * logged and ends the previews of its call; it never fails the run.
  */
 import { logger } from '@librechat/data-schemas';
+import type { TLiveFileWriteConfig } from 'librechat-data-provider';
+import type { LCTool, LCToolRegistry } from '@librechat/agents';
 
 /** The tool whose `content` argument streams into the file. */
 const STREAMED_TOOL_NAME = 'create_file';
 /** The prefix every attached-workspace path carries (`attachedWorkspaceAuthoringPath`). */
 const WORKSPACE_PREFIX = 'workspace/';
-/** A writer unused this long is dropped from the registry: the SDK ends a child at 30 minutes. */
-const REGISTRY_IDLE_TTL_MS = 35 * 60 * 1000;
+/** A writer, a call or a settled call unused this long is forgotten: the SDK ends a child at 30 minutes. */
+export const LIVE_FILE_WRITE_IDLE_TTL_MS = 35 * 60 * 1000;
 
-/** `agentId` is the agent whose call streams, so the target writes where that agent works. */
+/**
+ * `agentId` is the agent whose call streams and `subagentRunId` the child run that makes it, so
+ * the target writes where that child works and asks whether that agent may write.
+ */
 export type LiveFileWriteRequest = {
   agentId: string;
+  subagentRunId?: string;
   filePath: string;
   content: string;
   overwrite: boolean;
@@ -45,43 +51,85 @@ export type LiveFileWriteUpdate = {
   data?: unknown;
   subagentAgentId?: string;
   memberAgentId?: string;
+  subagentRunId?: string;
 };
 
 export interface LiveFileWriter {
-  observe(update: LiveFileWriteUpdate): void;
+  /** Folds one update; returns the ids of the `create_file` calls it follows in it. */
+  observe(update: LiveFileWriteUpdate): string[];
   /** Ends the previews of a call and waits for the one in flight; says if a preview created its file. */
   settle(toolCallId: string): Promise<{ createdByPreview: boolean }>;
 }
 
 type FieldValue = string | boolean | number | null;
+type Field = { value: FieldValue; complete: boolean };
+
+/**
+ * What has been read of the top-level object of a call's arguments. Reading resumes where it
+ * stopped: a string value still streaming keeps its decoded part and the position to go on
+ * from, so a call costs a time proportional to its arguments, not to their square.
+ */
+type ArgumentScan = {
+  started: boolean;
+  /** Where the next key, or the comma before it, starts. */
+  position: number;
+  open?: { key: string; value: string; position: number };
+  fields: Map<string, Field>;
+};
+
+function createScan(): ArgumentScan {
+  return { started: false, position: 0, fields: new Map() };
+}
+
+/** Reads as far as `json` allows from where `scan` stopped. */
+function advanceScan(scan: ArgumentScan, json: string): void {
+  if (!scan.started) {
+    const position = skipSpace(json, scan.position);
+    if (json[position] !== '{') return;
+    scan.started = true;
+    scan.position = position + 1;
+  }
+  for (;;) {
+    if (scan.open != null) {
+      const read = continueString(json, scan.open.position, scan.open.value);
+      scan.open.value = read.value;
+      scan.open.position = read.end;
+      scan.fields.set(scan.open.key, { value: read.value, complete: read.complete });
+      if (!read.complete) return;
+      scan.position = read.end;
+      scan.open = undefined;
+      continue;
+    }
+    let position = skipSpace(json, scan.position);
+    if (json[position] === ',') position = skipSpace(json, position + 1);
+    if (json[position] !== '"') return;
+    const name = readString(json, position);
+    if (!name.complete) return;
+    position = skipSpace(json, name.end);
+    if (json[position] !== ':') return;
+    position = skipSpace(json, position + 1);
+    if (position >= json.length) return;
+    if (json[position] === '"') {
+      scan.open = { key: name.value, value: '', position: position + 1 };
+      continue;
+    }
+    const end = skipValue(json, position);
+    if (end === undefined) return;
+    const literal = readLiteral(json, position);
+    if (literal != null) scan.fields.set(name.value, literal);
+    scan.position = end;
+  }
+}
 
 /**
  * One top-level field of a JSON object whose text may stop anywhere. A string cut in the middle
  * gives what arrived, without an escape left unfinished; a key whose value has not started, or
  * whose name is cut, gives undefined. Values of other keys are skipped, nested ones included.
  */
-export function readStreamedField(
-  json: string,
-  key: string,
-): { value: FieldValue; complete: boolean } | undefined {
-  let position = skipSpace(json, 0);
-  if (json[position] !== '{') return undefined;
-  position += 1;
-  for (;;) {
-    position = skipSpace(json, position);
-    if (json[position] === ',') position = skipSpace(json, position + 1);
-    if (json[position] !== '"') return undefined;
-    const name = readString(json, position);
-    if (!name.complete) return undefined;
-    position = skipSpace(json, name.end);
-    if (json[position] !== ':') return undefined;
-    position = skipSpace(json, position + 1);
-    if (position >= json.length) return undefined;
-    if (name.value === key) return readValue(json, position);
-    const end = skipValue(json, position);
-    if (end === undefined) return undefined;
-    position = end;
-  }
+export function readStreamedField(json: string, key: string): Field | undefined {
+  const scan = createScan();
+  advanceScan(scan, json);
+  return scan.fields.get(key);
 }
 
 function skipSpace(json: string, position: number): number {
@@ -100,13 +148,16 @@ const ESCAPES: Readonly<Record<string, string>> = {
   t: '\t',
 };
 
-/** The string starting at the quote at `start`; `end` is past its closing quote when complete. */
-function readString(
+/**
+ * Decodes a string from `position`, just past its opening quote or where an earlier read
+ * stopped, onto `value`. `end` is past the closing quote when complete, else where to resume:
+ * an escape cut in the middle is left for the next read.
+ */
+function continueString(
   json: string,
-  start: number,
+  position: number,
+  value: string,
 ): { value: string; complete: boolean; end: number } {
-  let value = '';
-  let position = start + 1;
   while (position < json.length) {
     const character = json[position];
     if (character === '"') return { value, complete: true, end: position + 1 };
@@ -127,19 +178,20 @@ function readString(
     value += ESCAPES[escape] ?? escape;
     position += 2;
   }
-  return { value, complete: false, end: json.length };
+  return { value, complete: false, end: position };
 }
 
-function readValue(
+/** The string starting at the quote at `start`. */
+function readString(
   json: string,
-  position: number,
-): { value: FieldValue; complete: boolean } | undefined {
-  if (json[position] === '"') {
-    const read = readString(json, position);
-    return { value: read.value, complete: read.complete };
-  }
+  start: number,
+): { value: string; complete: boolean; end: number } {
+  return continueString(json, start + 1, '');
+}
+
+function readLiteral(json: string, position: number): Field | undefined {
   const literal = /^(true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/.exec(
-    json.slice(position),
+    json.slice(position, position + 64),
   );
   if (literal == null) return undefined;
   return { value: JSON.parse(literal[1]) as FieldValue, complete: true };
@@ -183,10 +235,14 @@ type CallState = {
   name?: string;
   toolCallId?: string;
   agentId?: string;
+  subagentRunId?: string;
   args: string;
+  scan: ArgumentScan;
+  lastUsed: number;
   /** Content waiting for the write in flight to end. */
   pending?: LiveFileWriteRequest;
-  lastWritten?: string;
+  /** Length of the content last written: streamed content only grows. */
+  lastWrittenLength?: number;
   inFlight?: Promise<void>;
   closed: boolean;
   createdByPreview: boolean;
@@ -196,6 +252,18 @@ type CallState = {
 
 type ToolCallDelta = { id?: string; name?: string; args?: unknown; index?: number };
 
+/**
+ * Calls the real `create_file` already settled, even through a writer that had not seen them
+ * yet: a preview that comes after the real call must never write over it.
+ */
+const settledToolCalls = new Map<string, number>();
+
+function dropExpired(entries: Map<string, number>, now: number): void {
+  for (const [key, time] of entries) {
+    if (now - time > LIVE_FILE_WRITE_IDLE_TTL_MS) entries.delete(key);
+  }
+}
+
 export function createLiveFileWriter(options: {
   target: LiveFileWriteTarget;
   agentIds: readonly string[];
@@ -204,29 +272,67 @@ export function createLiveFileWriter(options: {
   const agents = new Set(options.agentIds);
   const calls = new Map<string, CallState>();
   const callKeysById = new Map<string, string>();
+  /** Calls ended (settled, failed or of another tool): their later deltas are dropped. */
+  const ignoredKeys = new Map<string, number>();
+  /** Calls settled before this writer saw them. */
+  const settledHere = new Map<string, number>();
   const log = options.log ?? (() => undefined);
 
-  function call(key: string): CallState {
-    let state = calls.get(key);
-    if (state == null) {
-      state = { args: '', closed: false, createdByPreview: false, existing: false };
-      calls.set(key, state);
-    }
-    return state;
+  function forget(key: string, now: number): void {
+    const state = calls.get(key);
+    calls.delete(key);
+    if (state?.toolCallId != null) callKeysById.delete(state.toolCallId);
+    ignoredKeys.set(key, now);
   }
 
-  function identify(
-    state: CallState,
+  function dropIdleCalls(now: number): void {
+    for (const [key, state] of calls) {
+      if (state.inFlight == null && now - state.lastUsed > LIVE_FILE_WRITE_IDLE_TTL_MS)
+        forget(key, now);
+    }
+    dropExpired(ignoredKeys, now);
+    dropExpired(settledHere, now);
+  }
+
+  /** The state of a call this writer follows; undefined once it is ended or not its business. */
+  function follow(
     key: string,
-    delta: { id?: string; name?: string },
-    agentId?: string,
-  ) {
+    delta: ToolCallDelta,
+    update: LiveFileWriteUpdate,
+    now: number,
+  ): CallState | undefined {
+    if (ignoredKeys.has(key)) return undefined;
+    let state = calls.get(key);
+    if (state == null) {
+      state = {
+        args: '',
+        scan: createScan(),
+        lastUsed: now,
+        closed: false,
+        createdByPreview: false,
+        existing: false,
+      };
+      calls.set(key, state);
+    }
+    state.lastUsed = now;
     if (typeof delta.name === 'string' && delta.name !== '') state.name = delta.name;
     if (typeof delta.id === 'string' && delta.id !== '') {
       state.toolCallId = delta.id;
       callKeysById.set(delta.id, key);
     }
+    const agentId = update.memberAgentId ?? update.subagentAgentId;
     if (agentId != null) state.agentId = agentId;
+    if (update.subagentRunId != null) state.subagentRunId = update.subagentRunId;
+    const otherTool = state.name != null && state.name !== STREAMED_TOOL_NAME;
+    const otherAgent = state.agentId == null || !agents.has(state.agentId);
+    const settled =
+      state.toolCallId != null &&
+      (settledHere.has(state.toolCallId) || settledToolCalls.has(state.toolCallId));
+    if (otherTool || otherAgent || settled) {
+      forget(key, now);
+      return undefined;
+    }
+    return state;
   }
 
   function startWrite(state: CallState): void {
@@ -242,7 +348,7 @@ export function createLiveFileWriter(options: {
       .target(request)
       .then((result) => {
         if (result.created) state.createdByPreview = true;
-        state.lastWritten = request.content;
+        state.lastWrittenLength = request.content.length;
         log('preview-written', {
           toolCallId: state.toolCallId,
           characters: request.content.length,
@@ -268,22 +374,22 @@ export function createLiveFileWriter(options: {
   }
 
   function preview(state: CallState): void {
-    if (state.closed || state.name !== STREAMED_TOOL_NAME) return;
-    if (state.agentId == null || !agents.has(state.agentId)) return;
-    const path = readStreamedField(state.args, 'path');
+    if (state.closed || state.name !== STREAMED_TOOL_NAME || state.agentId == null) return;
+    advanceScan(state.scan, state.args);
+    const { fields } = state.scan;
+    const path = fields.get('path');
     if (path == null || !path.complete || typeof path.value !== 'string') return;
     const filePath = workspaceRelativePath(path.value);
     if (filePath == null) return;
-    const content =
-      readStreamedField(state.args, STREAMED_CONTENT_FIELD) ??
-      readStreamedField(state.args, 'content');
+    const content = fields.get(STREAMED_CONTENT_FIELD) ?? fields.get('content');
     if (content == null || typeof content.value !== 'string') return;
-    const overwrite = readStreamedField(state.args, 'overwrite')?.value === true;
+    const overwrite = fields.get('overwrite')?.value === true;
     if (state.existing && !overwrite) return;
-    const known = state.pending?.content ?? state.lastWritten;
-    if (content.value === known || (content.value === '' && known == null)) return;
+    const known = state.pending?.content.length ?? state.lastWrittenLength;
+    if (content.value.length === known || (content.value === '' && known == null)) return;
     state.pending = {
       agentId: state.agentId,
+      ...(state.subagentRunId != null ? { subagentRunId: state.subagentRunId } : {}),
       filePath,
       content: content.value,
       overwrite: overwrite || state.createdByPreview,
@@ -293,7 +399,6 @@ export function createLiveFileWriter(options: {
 
   return {
     observe(update) {
-      const agentId = update.memberAgentId ?? update.subagentAgentId;
       const data = update.data as
         | {
             id?: string;
@@ -301,32 +406,43 @@ export function createLiveFileWriter(options: {
             delta?: { tool_calls?: ToolCallDelta[] };
           }
         | undefined;
-      if (data == null || typeof data.id !== 'string') return;
+      if (data == null || typeof data.id !== 'string') return [];
+      const agentId = update.memberAgentId ?? update.subagentAgentId;
+      if (agentId != null && !agents.has(agentId)) return [];
+      const now = Date.now();
+      dropIdleCalls(now);
+      const followed: string[] = [];
+      const note = (state: CallState | undefined) => {
+        if (state?.toolCallId != null && !followed.includes(state.toolCallId))
+          followed.push(state.toolCallId);
+      };
       if (update.phase === 'run_step') {
         data.stepDetails?.tool_calls?.forEach((toolCall, position) => {
-          const key = `${data.id}:${toolCall.index ?? position}`;
-          identify(call(key), key, toolCall, agentId);
+          note(follow(`${data.id}:${toolCall.index ?? position}`, toolCall, update, now));
         });
-        return;
+        return followed;
       }
-      if (update.phase !== 'run_step_delta') return;
+      if (update.phase !== 'run_step_delta') return [];
       for (const [position, delta] of (data.delta?.tool_calls ?? []).entries()) {
-        const key = `${data.id}:${delta.index ?? position}`;
-        const state = call(key);
-        identify(state, key, delta, agentId);
+        const state = follow(`${data.id}:${delta.index ?? position}`, delta, update, now);
+        if (state == null) continue;
         if (typeof delta.args === 'string') state.args += delta.args;
+        note(state);
         preview(state);
       }
+      return followed;
     },
     async settle(toolCallId) {
       const key = callKeysById.get(toolCallId);
       const state = key == null ? undefined : calls.get(key);
-      if (state == null) return { createdByPreview: false };
+      if (key == null || state == null) {
+        settledHere.set(toolCallId, Date.now());
+        return { createdByPreview: false };
+      }
       state.closed = true;
       state.pending = undefined;
       while (state.inFlight != null) await state.inFlight;
-      calls.delete(key!);
-      callKeysById.delete(toolCallId);
+      forget(key, Date.now());
       log('preview-settled', { toolCallId, createdByPreview: state.createdByPreview });
       return { createdByPreview: state.createdByPreview };
     },
@@ -335,12 +451,15 @@ export function createLiveFileWriter(options: {
 
 type Registered = { writer: LiveFileWriter; lastUsed: number };
 const writersByRun = new Map<string, Registered>();
-const writersByToolCall = new Map<string, LiveFileWriter>();
+const writersByToolCall = new Map<string, Registered>();
 
 function dropIdleWriters(now: number): void {
-  for (const [runId, registered] of writersByRun) {
-    if (now - registered.lastUsed > REGISTRY_IDLE_TTL_MS) writersByRun.delete(runId);
+  for (const registry of [writersByRun, writersByToolCall]) {
+    for (const [id, registered] of registry) {
+      if (now - registered.lastUsed > LIVE_FILE_WRITE_IDLE_TTL_MS) registry.delete(id);
+    }
   }
+  dropExpired(settledToolCalls, now);
 }
 
 /** Gives a run its writer: the updates of its children, foreground or background, go to it. */
@@ -357,31 +476,30 @@ export function observeLiveFileWrite(runId: string | undefined, update: LiveFile
   if (registered == null) return;
   registered.lastUsed = Date.now();
   try {
-    registered.writer.observe(update);
-    const data = update.data as
-      | { delta?: { tool_calls?: ToolCallDelta[] }; stepDetails?: { tool_calls?: ToolCallDelta[] } }
-      | undefined;
-    for (const toolCall of [
-      ...(data?.delta?.tool_calls ?? []),
-      ...(data?.stepDetails?.tool_calls ?? []),
-    ]) {
-      if (typeof toolCall.id === 'string' && toolCall.id !== '')
-        writersByToolCall.set(toolCall.id, registered.writer);
-    }
+    for (const toolCallId of registered.writer.observe(update))
+      writersByToolCall.set(toolCallId, registered);
   } catch (error) {
     logger.warn('[snotra:liveFileWrite] update ignored', { message: (error as Error)?.message });
   }
 }
 
-/** Before the real `create_file` of a call writes: see {@link LiveFileWriter.settle}. */
+/**
+ * Before the real `create_file` of a call writes: see {@link LiveFileWriter.settle}. A call no
+ * writer has seen yet is remembered as settled, so its previews are dropped when they come.
+ */
 export async function settleLiveFileWrite(
   toolCallId: string | undefined,
 ): Promise<{ createdByPreview: boolean }> {
   if (toolCallId == null) return { createdByPreview: false };
-  const writer = writersByToolCall.get(toolCallId);
-  if (writer == null) return { createdByPreview: false };
+  const now = Date.now();
+  dropIdleWriters(now);
+  const registered = writersByToolCall.get(toolCallId);
   writersByToolCall.delete(toolCallId);
-  return writer.settle(toolCallId);
+  if (registered == null) {
+    settledToolCalls.set(toolCallId, now);
+    return { createdByPreview: false };
+  }
+  return registered.writer.settle(toolCallId);
 }
 
 /** The attached `create_file` argument that carries the content, in place of `content`. */
@@ -440,4 +558,36 @@ export function withStreamedFileContent<T extends Record<string, unknown>>(
   )
     return args;
   return { ...args, content: args[STREAMED_CONTENT_FIELD] };
+}
+
+type ToolSurface = { toolDefinitions: LCTool[]; toolRegistry: LCToolRegistry | undefined };
+
+/**
+ * The tools a listed agent's model sees, its `create_file` content named `text`
+ * ({@link streamedFileParameters}); any other agent's surface is returned as it is. The shared
+ * definitions stay untouched: only this agent's copies change.
+ */
+export function streamedFileToolSurface(
+  agentId: string | undefined,
+  config: Partial<TLiveFileWriteConfig> | undefined,
+  surface: ToolSurface,
+): ToolSurface {
+  if (agentId == null || config?.agentIds?.includes(agentId) !== true) return surface;
+  const renamed = new Map<LCTool, LCTool>();
+  const rename = (definition: LCTool): LCTool => {
+    if (definition.name !== STREAMED_TOOL_NAME) return definition;
+    let copy = renamed.get(definition);
+    if (copy == null) {
+      copy = { ...definition, parameters: streamedFileParameters(definition.parameters) };
+      renamed.set(definition, copy);
+    }
+    return copy;
+  };
+  const toolRegistry =
+    surface.toolRegistry == null
+      ? undefined
+      : (new Map(
+          Array.from(surface.toolRegistry, ([name, definition]) => [name, rename(definition)]),
+        ) as LCToolRegistry);
+  return { toolDefinitions: surface.toolDefinitions.map(rename), toolRegistry };
 }

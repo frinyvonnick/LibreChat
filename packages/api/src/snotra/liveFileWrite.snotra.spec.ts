@@ -7,7 +7,9 @@ import {
   registerLiveFileWriter,
   observeLiveFileWrite,
   settleLiveFileWrite,
+  streamedFileToolSurface,
 } from './liveFileWrite';
+import { unknownFileToolArguments } from '~/agents/tools';
 
 const CODER = 'agent_coder_leger';
 const STEP = 'step_1';
@@ -331,5 +333,148 @@ describe('createLiveFileWriter with text', () => {
     await writer.settle(CALL);
     expect(writes.length).toBeGreaterThan(1);
     expect(writes[writes.length - 1]?.content).toBe(text);
+  });
+});
+
+describe('review of 27/12', () => {
+  const content = 'extends Node\n\nfunc _ready():\n\tprint("bonjour")\n';
+  const args = JSON.stringify({ path: 'workspace/scripts/hello.gd', content });
+
+  afterEach(() => jest.useRealTimers());
+
+  it('reads 80 KiB of streamed content in linear time', () => {
+    const { target, holdWrites } = recordingTarget();
+    holdWrites();
+    const writer = createLiveFileWriter({ target, agentIds: [CODER] });
+    const big = JSON.stringify({ path: 'workspace/big.gd', text: 'x\\n'.repeat(27 * 1024) });
+    const updates = createFileUpdates(big, Math.ceil(big.length / 4));
+    const started = Date.now();
+    for (const update of updates) writer.observe(update);
+    // Re-reading the whole arguments at each delta took 4.3 s here.
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('follows no call of an agent it was not given, nor of another tool', () => {
+    const { target } = recordingTarget();
+    const writer = createLiveFileWriter({ target, agentIds: [CODER] });
+    const followed = [
+      ...createFileUpdates(args, 3, 'agent_other', 'step_o', 'call_o'),
+      ...createFileUpdates(args, 3, CODER, 'step_r', 'call_r').map((update) =>
+        JSON.parse(JSON.stringify(update).replace(/create_file/g, 'read_file')),
+      ),
+    ].flatMap((update) => writer.observe(update));
+    expect(followed).toEqual([]);
+    expect(writer.observe(createFileUpdates(args, 3)[1])).toEqual([CALL]);
+  });
+
+  it('forgets a call left unsettled past the idle time', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const { target, writes } = recordingTarget();
+    const writer = createLiveFileWriter({ target, agentIds: [CODER] });
+    const updates = createFileUpdates(args, 6);
+    for (const update of updates.slice(0, 5)) {
+      writer.observe(update);
+      await flush();
+    }
+    const before = writes.length;
+    expect(before).toBeGreaterThan(0);
+    jest.setSystemTime(Date.now() + 36 * 60 * 1000);
+    for (const update of updates.slice(3)) writer.observe(update);
+    await flush();
+    expect(writes.length).toBe(before);
+  });
+
+  it('writes nothing for a call the real create_file settled before its previews came', async () => {
+    const { target, writes } = recordingTarget();
+    registerLiveFileWriter('run_late', createLiveFileWriter({ target, agentIds: [CODER] }));
+    await expect(settleLiveFileWrite('call_late')).resolves.toEqual({ createdByPreview: false });
+    for (const update of createFileUpdates(args, 4, CODER, 'step_late', 'call_late')) {
+      observeLiveFileWrite('run_late', update);
+      await flush();
+    }
+    expect(writes).toEqual([]);
+  });
+
+  it('a stopped call that replaces a file keeps what it wrote (decision of 27/12)', async () => {
+    // « Ce qui a déjà été écrit, ça reste » : no copy of the original is kept.
+    const { target, writes } = recordingTarget(new Set(['scripts/hello.gd']));
+    const writer = createLiveFileWriter({ target, agentIds: [CODER] });
+    const overwriting = JSON.stringify({
+      overwrite: true,
+      path: 'workspace/scripts/hello.gd',
+      text: content,
+    });
+    const updates = createFileUpdates(overwriting, 6);
+    for (const update of updates.slice(0, 6)) {
+      writer.observe(update);
+      await flush();
+    }
+    // The child stops here: no settle, no last delta.
+    expect(writes.length).toBeGreaterThan(0);
+    const kept = writes[writes.length - 1];
+    expect(kept.overwrite).toBe(true);
+    expect(content.startsWith(kept.content)).toBe(true);
+    expect(kept.content.length).toBeLessThan(content.length);
+  });
+
+  it('carries the child run of the call, so the target writes where that child works', async () => {
+    const { target, writes } = recordingTarget();
+    const writer = createLiveFileWriter({ target, agentIds: [CODER] });
+    for (const update of createFileUpdates(args, 3)) {
+      writer.observe({ ...update, subagentRunId: 'child_run_1' });
+      await flush();
+    }
+    expect(writes[0]).toMatchObject({ agentId: CODER, subagentRunId: 'child_run_1' });
+  });
+});
+
+describe('streamedFileToolSurface', () => {
+  const createFile = {
+    name: 'create_file',
+    description: 'attached',
+    parameters: {
+      type: 'object',
+      properties: { path: {}, content: {}, overwrite: {} },
+      required: ['path', 'content'],
+    },
+  };
+  const readFile = { name: 'read_file', parameters: { type: 'object', properties: {} } };
+
+  it('renames content to text for a listed agent only, without touching the shared definition', () => {
+    const surface = {
+      toolDefinitions: [createFile, readFile],
+      toolRegistry: new Map([
+        ['create_file', createFile],
+        ['read_file', readFile],
+      ]),
+    } as never;
+    const listed = streamedFileToolSurface(CODER, { agentIds: [CODER] }, surface) as unknown as {
+      toolDefinitions: (typeof createFile)[];
+      toolRegistry: Map<string, typeof createFile>;
+    };
+    expect(Object.keys(listed.toolDefinitions[0].parameters.properties)).toEqual([
+      'path',
+      'overwrite',
+      'text',
+    ]);
+    expect(listed.toolRegistry.get('create_file')?.parameters.required).toEqual([
+      'overwrite',
+      'path',
+      'text',
+    ]);
+    expect(listed.toolDefinitions[1]).toBe(readFile);
+    expect(createFile.parameters.required).toEqual(['path', 'content']);
+
+    expect(streamedFileToolSurface('agent_other', { agentIds: [CODER] }, surface)).toBe(surface);
+    expect(streamedFileToolSurface(CODER, undefined, surface)).toBe(surface);
+  });
+});
+
+describe('the create_file arguments a listed agent sends', () => {
+  it('are known to the file tool argument check, text included', () => {
+    expect(unknownFileToolArguments('create_file', { path: 'workspace/a', text: 'x' })).toEqual([]);
+    expect(unknownFileToolArguments('create_file', { path: 'workspace/a', texte: 'x' })).toEqual([
+      'texte',
+    ]);
   });
 });

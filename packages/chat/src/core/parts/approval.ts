@@ -180,7 +180,8 @@ function changeDiff(
     if (args.overwrite === true) {
       return undefined;
     }
-    const content = stringField(args, 'content');
+    // Fork (snotra) live-file-write: a listed agent's attached create_file names its content text.
+    const content = stringField(args, 'content', 'text');
     return content ? { body: hunk('', content), title } : undefined;
   }
   const list = 'edits' in args ? jsonValue(args.edits) : [args];
@@ -239,7 +240,7 @@ export function buildApprovalPreview(
     target = stringField(parsed, 'path', 'file_path') || undefined;
     /** Contents alone would read as a new file, so an overwrite shows its arguments and flag. */
     rawBody =
-      (parsed.overwrite !== true && stringField(parsed, 'content')) ||
+      (parsed.overwrite !== true && stringField(parsed, 'content', 'text')) ||
       stringifyArguments(request.arguments);
   } else if (request.source === 'librechat_code' && request.name === 'edit_file' && parsed) {
     kind = 'edit';

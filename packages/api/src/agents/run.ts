@@ -8,6 +8,7 @@ import {
   Constants,
   GraphEvents,
   HookRegistry,
+  createToolPolicyHook,
   getDeferredToolsListing,
   ProviderTextProtectionError,
   ToolResultProtectionError,
@@ -181,6 +182,10 @@ import {
   createAskUserQuestionTool,
 } from '~/agents/hitl/askUserQuestionTool';
 import {
+  createLiveFileWriteApproval,
+  noteLiveFileWriteApproval,
+} from '~/snotra/liveFileWriteApproval';
+import {
   createRunFileTools,
   eventOnlyRunFileTools,
   isRunFileSharingSupported,
@@ -212,8 +217,10 @@ import { supportsQueuedCompaction } from '~/agents/queuedCompaction';
 import { giveSelfCopyRunFileTools } from './files/sister-copy-run';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { sendDynamicSystemTailApart } from '~/snotra/systemTail';
+import { streamedFileToolSurface } from '~/snotra/liveFileWrite';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
+import { mapToolApprovalPolicy } from '~/agents/hitl/policy';
 import { shareDeferredDefinitions } from '~/agents/deferral';
 import { buildToolApprovalHooks } from '~/agents/hitl/hooks';
 import { getAgentCheckpointer } from '~/agents/checkpointer';
@@ -3620,7 +3627,11 @@ export async function createRun({
     /** Every schema this agent's model sees leaves LibreChat here; see `limitToolSurfaceForModel`. */
     const modelToolSurface = limitToolSurfaceForModel(
       { provider, model: selfModel },
-      { toolDefinitions, toolRegistry },
+      // Fork (snotra) live-file-write: a listed agent's create_file names its content text.
+      streamedFileToolSurface(agent.id, appConfig?.config?.snotra?.liveFileWrite, {
+        toolDefinitions,
+        toolRegistry,
+      }),
     );
     sendDynamicSystemTailApart(llmConfig, {
       provider,
@@ -3925,6 +3936,15 @@ export async function createRun({
     grantPolicy?.registerAgent(agent);
     addMCPToolAliases(added.mcpToolAliases);
   });
+  const programmaticApprovalHooks =
+    resolvedToolApprovalHooks ??
+    buildToolApprovalHooks({
+      userId: user?.id,
+      conversationId: requestBody?.conversationId,
+      tenantId: tenantId ?? user?.tenantId,
+      appConfig,
+      userMessages, // fork (snotra): hook-user-messages
+    });
   const approvalWiring = buildHITLRunWiring(
     // The ask tool is exempt from the approval prompt (unless explicitly
     // listed by the admin) — approving the right to ask a question is a
@@ -3944,14 +3964,7 @@ export async function createRun({
     mcpToolAliases,
     [
       { hook: agentApprovalSession.hook },
-      ...(resolvedToolApprovalHooks ??
-        buildToolApprovalHooks({
-          userId: user?.id,
-          conversationId: requestBody?.conversationId,
-          tenantId: tenantId ?? user?.tenantId,
-          appConfig,
-          userMessages, // fork (snotra): hook-user-messages
-        })),
+      ...programmaticApprovalHooks,
       ...(attachedHook ? [{ hook: attachedHook }] : []),
       /** Last, so its `allowedDecisions` (no `edit`) is the one the fold keeps. */
       ...(skillLearning ? [{ hook: skillLearning.hook(hitlCapable === true) }] : []),
@@ -3966,6 +3979,21 @@ export async function createRun({
         }
       : undefined,
     (input) => signInTools.covers(input),
+  );
+  // Fork (snotra) live-file-write: a preview writes only where the real create_file would not ask.
+  noteLiveFileWriteApproval(
+    resolvedRunId,
+    createLiveFileWriteApproval({
+      machineHook: attachedHook,
+      policyHook:
+        approvalWiring == null
+          ? undefined
+          : (input, hookSignal) =>
+              createToolPolicyHook(
+                mapToolApprovalPolicy(effectiveToolApprovalPolicy(), input.toolName) ?? {},
+              )(input, hookSignal),
+      approvalHooks: programmaticApprovalHooks,
+    }),
   );
   approvalWiring?.hooks.register('PostToolUse', { hooks: [agentApprovalSession.rememberHook] });
   if (skillLearning) {

@@ -136,7 +136,11 @@ export default function FileAuthoringCall({
     [args],
   );
   const intent = useToolCallIntent(args);
-  const authoredContent = useMemo(() => parseJsonField(args, 'content'), [args]);
+  // Fork (snotra) live-file-write: a listed agent's attached create_file names its content text.
+  const authoredContent = useMemo(
+    () => parseJsonField(args, 'content') || parseJsonField(args, 'text'),
+    [args],
+  );
   const editArgs = useMemo(() => buildEditArgsPreview(args), [args]);
   const fileName = filePath.split('/').pop() || filePath || localize('com_ui_file').toLowerCase();
   const fileLang = useMemo(() => langFromPath(filePath), [filePath]);
