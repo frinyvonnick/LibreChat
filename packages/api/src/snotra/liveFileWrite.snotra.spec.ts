@@ -638,7 +638,7 @@ describe('edit_file previews (27/12)', () => {
     expect(machine.files.get('scripts/long.gd')).toBe(original);
   });
 
-  it('a stopped edit puts the original back (decision of 27/12), a stopped create_file keeps its text', async () => {
+  it('a stopped edit or create_file leaves the file as it is at the stop (decision of 27/12)', async () => {
     const machine = fakeMachine({ 'scripts/long.gd': original });
     const writer = writerOn(machine);
     const updates = editFileUpdates(batch, 30).map((update) => ({
@@ -646,12 +646,14 @@ describe('edit_file previews (27/12)', () => {
       subagentRunId: 'child_1',
     }));
     await play(writer, updates.slice(0, 25));
-    expect(machine.files.get('scripts/long.gd')).not.toBe(original);
+    const atStop = machine.files.get('scripts/long.gd');
+    expect(atStop).not.toBe(original);
     // The SDK closes the child's steps, then reports its error, when the child is stopped.
+    writer.observe({ phase: 'run_step_closed', data: { id: 'step_edit', status: 'cancelled' } });
     writer.observe({ phase: 'error', subagentAgentId: CODER, subagentRunId: 'child_1' });
     await flush();
     await flush();
-    expect(machine.files.get('scripts/long.gd')).toBe(original);
+    expect(machine.files.get('scripts/long.gd')).toBe(atStop);
 
     const create = fakeMachine({});
     const creator = writerOn(create);
@@ -668,23 +670,36 @@ describe('edit_file previews (27/12)', () => {
     expect(create.files.get('new.gd')).toBeTruthy();
   });
 
-  it('puts the original back when the real call is refused, closed, or the child ends without it', async () => {
+  it('puts the original back when the real call is refused', async () => {
+    const machine = machineWithFile();
+    const writer = writerOn(machine);
+    await play(writer, editFileUpdates(batch, 30).slice(0, 25));
+    expect(machine.files.get('scripts/long.gd')).not.toBe(original);
+    writer.observe({
+      subagentAgentId: CODER,
+      phase: 'run_step_completed',
+      data: { result: { id: 'step_edit', tool_call: { id: 'call_edit' } } },
+    } as never);
+    await flush();
+    await flush();
+    expect(machine.files.get('scripts/long.gd')).toBe(original);
+  });
+
+  it('leaves the file as it is when its step is closed or its child stops without the real call', async () => {
     for (const ending of [
-      {
-        phase: 'run_step_completed',
-        data: { result: { id: 'step_edit', tool_call: { id: 'call_edit' } } },
-      },
       { phase: 'run_step_closed', data: { id: 'step_edit', status: 'cancelled' } },
       { phase: 'stop' },
+      { phase: 'error' },
     ]) {
       const machine = machineWithFile();
       const writer = writerOn(machine);
       await play(writer, editFileUpdates(batch, 30).slice(0, 25));
-      expect(machine.files.get('scripts/long.gd')).not.toBe(original);
+      const atStop = machine.files.get('scripts/long.gd');
+      expect(atStop).not.toBe(original);
       writer.observe({ subagentAgentId: CODER, ...ending } as never);
       await flush();
       await flush();
-      expect(machine.files.get('scripts/long.gd')).toBe(original);
+      expect(machine.files.get('scripts/long.gd')).toBe(atStop);
     }
   });
 
@@ -793,7 +808,13 @@ describe('edit_file previews (27/12)', () => {
     );
     await play(writer, child(a.slice(0, 17), 'child_A'));
     expect(machine.files.get('q.ts')).not.toBe('one ALPHA two BETA');
-    writer.observe({ phase: 'error', subagentAgentId: CODER, subagentRunId: 'child_A' });
+    // Refused: its original comes back, slowly.
+    writer.observe({
+      phase: 'run_step_completed',
+      subagentAgentId: CODER,
+      subagentRunId: 'child_A',
+      data: { result: { id: 'sA', tool_call: { id: 'cA' } } },
+    } as never);
     const c = editFileUpdates(
       '{"path":"workspace/q.ts","old_text":"BETA","new_text":"beta-new"}',
       10,

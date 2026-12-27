@@ -107,6 +107,7 @@ import { SubagentTaskOwnerUnavailableError } from './subagentTaskRouting';
 import { SET_MEMORY_TOOL_NAME, DELETE_MEMORY_TOOL_NAME } from './memory';
 import { ASK_USER_QUESTION_TOOL_NAME } from './hitl/askUserQuestionTool';
 import { ARTIFACT_TOOL_NAMES } from '~/exhibit/tools/names';
+import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 import { normalizeActionToolName } from '~/actions/tools';
 import { truncateMiddle } from '~/utils';
 
@@ -2497,10 +2498,11 @@ function serializeSubagentClaim(
     return serializeSubagentSnapshot(claim.task, { includeResult: claim.result, poll });
   }
   if (claim.status === 'error' || claim.status === 'cancelled') {
-    return {
+    return withStoppedTaskFilesNote({
+      // Fork (snotra) live-file-write
       ...serializeSubagentSnapshot(claim.task, { status: claim.status, poll }),
       error: claim.error,
-    };
+    });
   }
   return serializeSubagentSnapshot(claim.task, { status: claim.status, completionWakeups, poll });
 }
@@ -3157,7 +3159,7 @@ export async function runCheckBackgroundTask(params: {
               : await routedStore.controlTask(subagentTasks.scopeId, taskId, command, invocationId);
           const controlled = serializeSubagentControl(result);
           if (controlled != null) {
-            return JSON.stringify(controlled);
+            return JSON.stringify(withStoppedTaskFilesNote(controlled)); // Fork (snotra) live-file-write
           }
         }
       } catch (error) {

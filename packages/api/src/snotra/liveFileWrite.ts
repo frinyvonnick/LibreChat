@@ -25,8 +25,10 @@
  * exactly once, or a file with a BOM: no preview, or no more of it, and the real call decides.
  * Before the real call edits, `settle` puts the original back, so the call finds the text it
  * replaces and its own matching has the last word. An edit that does not apply, whatever the
- * reason, leaves the file as it was (decision of 27/12): the original comes back when its call
- * is refused, closed, cut, stopped with its child, forgotten, or when its previews must end. The
+ * reason, leaves the file as it was: the original comes back when its call is refused,
+ * forgotten, or when its previews must end. A stop leaves the file as it is at the stop, half
+ * edited if need be, and never puts the original back (decision of 27/12, « le fichier reste en
+ * l'état »): its step closed by the SDK, its child stopped or failed. The
  * original is put back only over the file a preview of the call left, checked by the machine
  * against its hash, so a change made meanwhile is never undone; when it cannot be, `settle`
  * says so and the real call does not edit. The path of a call is the first one it gives, and
@@ -495,12 +497,16 @@ export function createLiveFileWriter(options: {
    * Ends the previews of a call and frees its file; an edit that wrote puts the original back.
    * Resolves to whether the file is as before the call's previews.
    */
-  function close(state: CallState): Promise<boolean> {
+  function close(state: CallState, keepFile = false): Promise<boolean> {
     state.closed = true;
     state.pending = undefined;
     state.pendingEdits = undefined;
     state.restoring ??= (async () => {
       while (state.inFlight != null) await state.inFlight;
+      if (keepFile) {
+        release(state);
+        return false;
+      }
       const restored = await restore(state);
       if (!restored && state.filePath != null) unrestoredPaths.add(state.filePath);
       release(state);
@@ -512,6 +518,11 @@ export function createLiveFileWriter(options: {
   /** Closes a call no real call will settle: refused, cut, its step or child ended, or idle. */
   function end(state: CallState): void {
     void close(state).then(() => forget(state, Date.now()));
+  }
+
+  /** Closes a stopped call: its file stays as the stop left it. */
+  function endKeepingFile(state: CallState): void {
+    void close(state, true).then(() => forget(state, Date.now()));
   }
 
   function dropIdleCalls(now: number): void {
@@ -735,8 +746,8 @@ export function createLiveFileWriter(options: {
 
   /**
    * Ends the calls an update says will not be settled: a tool call answered without its real
-   * call settling it (refused by a card or a hook, cut), the open steps the SDK closes, and every
-   * call of a child that stopped or failed.
+   * call settling it (refused by a card or a hook, cut) puts its original back; the open steps
+   * the SDK closes, and every call of a child that stopped or failed, keep their file.
    */
   function observeEnding(update: LiveFileWriteUpdate): void {
     const data = update.data as
@@ -744,7 +755,7 @@ export function createLiveFileWriter(options: {
       | undefined;
     if (update.phase === 'stop' || update.phase === 'error') {
       for (const state of calls.values())
-        if (state.subagentRunId === update.subagentRunId) end(state);
+        if (state.subagentRunId === update.subagentRunId) endKeepingFile(state);
       return;
     }
     if (update.phase === 'run_step_completed') {
@@ -755,7 +766,8 @@ export function createLiveFileWriter(options: {
       return;
     }
     if (update.phase === 'run_step_closed' && typeof data?.id === 'string') {
-      for (const state of calls.values()) if (state.key.startsWith(`${data.id}:`)) end(state);
+      for (const state of calls.values())
+        if (state.key.startsWith(`${data.id}:`)) endKeepingFile(state);
     }
   }
 

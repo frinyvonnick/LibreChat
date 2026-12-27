@@ -16,8 +16,8 @@
  * machine without `preview_edit` and `edit_file`, a match that is not exact, or a file with a
  * BOM, gets no edit preview. The original comes back through an `edit_file` of the whole last
  * preview, guarded by its hash, so the machine refuses it over a file changed since; it is not
- * asked about, since it only undoes the call's own previews. A stopped child loses its dispatch
- * lease at once (`providerLease`), before the SDK says it stopped: the restore goes out under a
+ * asked about, since it only undoes the call's own previews. A stop never puts the original
+ * back: the file stays as the stop left it (decision of 27/12). The restore goes out under a
  * lease of its own, but only while the lease the previews were written under is not lost to a
  * successor. A successor replaying the same edit to its end leaves exactly the last preview, and
  * the hash guard could not tell its real edit from the preview.

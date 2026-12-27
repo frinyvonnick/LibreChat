@@ -185,6 +185,7 @@ import {
   createLiveFileWriteApproval,
   noteLiveFileWriteApproval,
 } from '~/snotra/liveFileWriteApproval';
+import { registerLiveFileWriteForeground } from '~/snotra/liveFileWriteForeground'; // Fork (snotra) live-file-write
 import {
   createRunFileTools,
   eventOnlyRunFileTools,
@@ -4015,6 +4016,11 @@ export async function createRun({
     hooks: [agentApprovalSession.settleBatchHook],
   });
   const hitl = hitlCapable ? approvalWiring : undefined;
+  registerLiveFileWriteForeground(
+    hitl?.hooks,
+    appConfig?.config?.snotra?.liveFileWrite,
+    resolvedRunId,
+  ); // Fork (snotra) live-file-write
   const grantPolicy = grantExecution
     ? createRunPolicy(grantExecution, agents, agents[0].edges ?? [], recordGrantDenial)
     : undefined;

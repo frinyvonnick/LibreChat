@@ -612,10 +612,9 @@ describe('edit_file previews, gate and target (27/12)', () => {
     return pc;
   }
 
-  it('puts the original back when a stopped child has lost its dispatch lease', async () => {
+  it('puts nothing back when a child is stopped: the file stays as it is (decision of 27/12)', async () => {
     const pc = await stopUnderLease('run_edit_stop', 'stopped');
-    expect(pc.restores).toHaveLength(1);
-    expect(pc.restores[0]).toMatchObject({ edits: [{ newText: original }] });
+    expect(pc.restores).toEqual([]);
   });
 
   it('never puts the original back once a successor took the lease: its edit may equal the preview', async () => {

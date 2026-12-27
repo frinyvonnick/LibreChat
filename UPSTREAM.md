@@ -2772,19 +2772,21 @@ aucun aperçu, ou plus aucun, et le vrai appel tranche. Avant toute vérificatio
 arrête les aperçus de son appel et remet l'original : il retrouve ainsi le texte qu'il remplace
 et son propre appariement, tolérant compris, a le dernier mot.
 
-Une modification qui ne s'applique pas laisse le fichier comme avant, quelle qu'en soit la raison
-(décision du 27/12 : le fichier existait, et une demi-modification casse le code). L'original
-revient donc aussi quand l'appel est refusé par une vérification, une carte ou un crochet, quand
-ses arguments sont coupés, quand son pas ou son enfant s'arrête ou échoue (Stop compris), quand
-la porte se ferme en cours de route, quand un élément suivant du lot ne trouve pas son texte, et
-quand l'appel reste sans fin au-delà du délai d'inactivité. L'original revient par un
+Une modification qui ne s'applique pas laisse le fichier comme avant. L'original revient quand
+l'appel est refusé par une vérification, une carte ou un crochet, quand ses arguments sont coupés,
+quand la porte se ferme en cours de route, quand un élément suivant du lot ne trouve pas son
+texte, et quand l'appel reste sans fin au-delà du délai d'inactivité. Un arrêt, lui, ne remet
+jamais l'original : quand son pas est fermé par le SDK ou que son enfant s'arrête ou échoue (Stop
+compris), le fichier reste tel que l'arrêt l'a laissé, à moitié modifié s'il le faut (décision
+d'Yvonnick du 27/12 : « le fichier reste en l'état »). Le parent l'apprend par une note, que la
+tâche ait été arrêtée ou qu'elle ait échoué. L'original revient par un
 `edit_file` du fichier entier, gardé par le condensat du dernier aperçu : la machine refuse de le
 remettre sur un fichier changé entre-temps, par une frappe de la personne ou un autre appel. Dans
 ce cas, le vrai appel ne modifie rien et dit au modèle de relire le fichier. Le chemin d'un appel
 est le premier `path` complet qu'il donne ; une seconde clé `path` arrête l'appel et remet
-l'original. Un enfant arrêté perd tout de suite le droit d'écrire dans le dossier (bail de génération de l'amont) : la remise part sous un bail à elle, mais seulement tant que le bail sous lequel les aperçus ont été écrits n'est pas perdu au profit d'un successeur (`lost`, exposé par le fork à part de l'arrêt dans `providerLease.ts` et `subagentThreads.ts`). Un successeur qui rejoue la même modification jusqu'au bout laisse exactement le dernier aperçu, et le condensat ne saurait pas distinguer sa vraie modification de l'aperçu. Un seul appel à la fois montre un fichier donné, et un appel fermé garde son fichier jusqu'à la fin de sa remise ; un fichier dont la remise a échoué n'a plus d'aperçu jusqu'à la fin du run : un second appel, `edit_file` ou
+l'original. La remise part sous un bail à elle, mais seulement tant que le bail sous lequel les aperçus ont été écrits n'est pas perdu au profit d'un successeur (`lost`, exposé par le fork à part de l'arrêt dans `providerLease.ts` et `subagentThreads.ts`). Un successeur qui rejoue la même modification jusqu'au bout laisse exactement le dernier aperçu, et le condensat ne saurait pas distinguer sa vraie modification de l'aperçu. Un seul appel à la fois montre un fichier donné, et un appel fermé garde son fichier jusqu'à la fin de sa remise ; un fichier dont la remise a échoué n'a plus d'aperçu jusqu'à la fin du run : un second appel, `edit_file` ou
 `create_file`, sur ce chemin n'a pas d'aperçu, et son vrai appel fait d'abord remettre
-l'original sous le premier. Un `create_file` arrêté garde, lui, ce qu'il a écrit.
+l'original sous le premier.
 
 Un aperçu écrit avant l'accord du vrai appel. Il n'écrit donc que là où cet appel ne serait pas
 soumis à approbation : la politique de la machine, relue avec le mode du moment à chaque aperçu,
@@ -2858,10 +2860,18 @@ Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src
 #### Scénario : une modification qui ne s'applique pas laisse le fichier comme avant
 
 - Étant donné un `edit_file` dont des aperçus ont déjà réécrit le fichier
-- Quand un élément suivant du lot ne trouve pas son texte, que la porte se ferme en cours de route, que l'appel est refusé avant ou pendant son traitement, que son pas est fermé ou que son enfant s'arrête ou échoue, qu'il reste sans fin au-delà du délai d'inactivité, qu'une écriture arrive sur le disque puis répond en erreur, ou qu'une seconde clé `path` arrive
-- Alors l'original revient, et seulement sur le fichier que le dernier aperçu a laissé ; un fichier changé entre-temps n'est pas touché, et le vrai appel répond au modèle de relire le fichier sans rien modifier ; deux appels sur un même fichier gardent tous deux leur vraie modification ; un `create_file` arrêté garde ce qu'il a écrit
+- Quand un élément suivant du lot ne trouve pas son texte, que la porte se ferme en cours de route, que l'appel est refusé avant ou pendant son traitement, qu'il reste sans fin au-delà du délai d'inactivité, qu'une écriture arrive sur le disque puis répond en erreur, ou qu'une seconde clé `path` arrive
+- Alors l'original revient, et seulement sur le fichier que le dernier aperçu a laissé ; un fichier changé entre-temps n'est pas touché, et le vrai appel répond au modèle de relire le fichier sans rien modifier ; deux appels sur un même fichier gardent tous deux leur vraie modification
 
-Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« puts the original back when a later edit of a batch does not find its old text » ; « a stopped edit puts the original back (decision of 27/12), a stopped create_file keeps its text » ; « puts the original back when the real call is refused, closed, or the child ends without it » ; « puts the original back when the gate closes during the call » ; « puts the original back, rather than forget, a call left past the idle time » ; « freezes the path at its first whole value: a second path key closes the call and puts the original back » ; « keeps both real edits of one file when two calls stream on it (first streamed first) » ; « keeps both real edits of one file when two calls stream on it (second streamed first) » ; « says the restore failed, so the real call does not edit a half-edited file » ; « never puts the original back over a file changed since its last preview » ; « counts a preview as written before its write answers: a write that lands then fails is undone » ; « keeps the file taken until its restore ends: a call meanwhile gets no preview (review of 27/12, P8) » ; « keeps a file whose restore failed closed to previews for the rest of the run ») ; [`packages/api/src/snotra/liveFileWriteHandler.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteHandler.snotra.spec.ts) (« settles before its own checks, so a refused edit leaves the file as it was » ; « tells the model to read the file again, and edits nothing, when the original could not be put back ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« puts the original back when a stopped child has lost its dispatch lease » ; « never puts the original back once a successor took the lease: its edit may equal the preview » ; « tells a lease lost to a successor from a stopped one »)
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« puts the original back when a later edit of a batch does not find its old text » ; « puts the original back when the real call is refused » ; « puts the original back when the gate closes during the call » ; « puts the original back, rather than forget, a call left past the idle time » ; « freezes the path at its first whole value: a second path key closes the call and puts the original back » ; « keeps both real edits of one file when two calls stream on it (first streamed first) » ; « keeps both real edits of one file when two calls stream on it (second streamed first) » ; « says the restore failed, so the real call does not edit a half-edited file » ; « never puts the original back over a file changed since its last preview » ; « counts a preview as written before its write answers: a write that lands then fails is undone » ; « keeps the file taken until its restore ends: a call meanwhile gets no preview (review of 27/12, P8) » ; « keeps a file whose restore failed closed to previews for the rest of the run ») ; [`packages/api/src/snotra/liveFileWriteHandler.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteHandler.snotra.spec.ts) (« settles before its own checks, so a refused edit leaves the file as it was » ; « tells the model to read the file again, and edits nothing, when the original could not be put back ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« never puts the original back once a successor took the lease: its edit may equal the preview » ; « tells a lease lost to a successor from a stopped one »)
+
+#### Scénario : un arrêt laisse le fichier en l'état, et le parent le sait
+
+- Étant donné un `edit_file` ou un `create_file` dont des aperçus ont déjà écrit le fichier
+- Quand son pas est fermé par le SDK, ou que son enfant s'arrête ou échoue (bouton « Arrêter la tâche », `check_background_task` cancel, Stop)
+- Alors le fichier garde ce qui était écrit au moment de l'arrêt ou de l'échec, sans remise de l'original ; le parent reçoit une note (`files_note`) qui le dit, quel que soit le chemin : réveil d'une tâche de fond annulée ou en erreur, `check_background_task` qui interroge une tâche annulée ou en erreur, `check_background_task` cancel qui arrête une tâche en cours, résultat d'un lancement au premier plan qui échoue ; un cancel sur une tâche déjà finie n'en porte pas
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« a stopped edit or create_file leaves the file as it is at the stop (decision of 27/12) » ; « leaves the file as it is when its step is closed or its child stops without the real call ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« puts nothing back when a child is stopped: the file stays as it is (decision of 27/12) ») ; [`packages/api/src/snotra/stoppedTaskFiles.snotra.spec.ts`](packages/api/src/snotra/stoppedTaskFiles.snotra.spec.ts) (« adds the note to a stopped or failed task, and to nothing else » ; « tells the parent in the result of a check_background_task cancel » ; « adds no note to the cancel of a task that had already finished » ; « tells the parent when it polls a task that failed ») ; [`packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts) (« tells the parent the files stay as the failure left them » ; « says nothing for a success, nor for an agent the setting does not list »). Joué au banc local par l'interface le 27/12 (arrêt par le bouton : fichier gardé, note reçue, Snotra le dit)
 
 #### Scénario : le fork ne garde rien des appels qui ne le concernent pas
 
@@ -2878,6 +2888,41 @@ Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src
 - Alors il lit `overwrite`, `path`, puis `text`, tous obligatoires ; un autre agent garde `content` ; un appel qui envoie `text` passe la vérification des arguments et écrit ce contenu ; le rapport d'un sous-agent coupé par sa limite, la carte d'approbation et l'aperçu de l'appel le relisent
 
 Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« renames content to text for a listed agent only, without touching the shared definition » ; « names the content text, so a schema sorted by name puts overwrite and path before it » ; « gives the real call its content from text, and keeps a content already given » ; « are known to the file tool argument check, text included ») ; [`packages/api/src/snotra/subagentStepLimit.snotra.spec.ts`](packages/api/src/snotra/subagentStepLimit.snotra.spec.ts) (« reads the content of an attached create_file, which names it text ») ; [`packages/chat/src/core/parts/__tests__/approval.snotra.spec.ts`](packages/chat/src/core/parts/__tests__/approval.snotra.spec.ts) (« shows the content as a new file ») ; [`packages/chat/src/components/parts/__tests__/FileAuthoringCall.snotra.spec.tsx`](packages/chat/src/components/parts/__tests__/FileAuthoringCall.snotra.spec.tsx) (« streams the text field like content »)
+
+#### Scénario : lancé en fond par son parent, l'agent montre sa carte d'accord quand ses écritures demandent
+
+Un enfant en fond ne peut pas s'arrêter pour une personne : le SDK refuse alors tout outil qui
+demande un accord (« Background approval denied »). Snotra lance Coder léger en fond, comme ses
+consignes le disent ; en mode « Demander avant toute modification », rien ne s'écrivait et la
+carte ne venait jamais (recette du 27/12). Le fork fait donc partir au premier plan le lancement
+en fond (`run_in_background`, `subagent_thread_id`) d'un agent de `snotra.liveFileWrite` dès que
+la question des aperçus (machine, politique, crochets, délégation, mode de l'agent), posée pour
+`create_file` et pour `edit_file`, dit que l'écriture demanderait ; sinon, il le fait partir en
+fond, même si le parent l'a oublié : la règle ne vit qu'ici. Les crochets tournent en parallèle
+et le dernier `updatedInput` enregistré gagne ; ce crochet, enregistré après ceux de
+`librechat.yaml`, rend donc l'entrée finale de chaque lancement d'un agent de la liste, même
+inchangée, si bien qu'un crochet du yaml qui force le fond ne peut pas le défaire (vu au banc du
+27/12). Le parent reçoit le compte
+rendu de l'enfant à la place d'un `background_task_id`, avec une note qui le dit. Limites :
+
+- un mode resserré après le lancement ne ramène pas au premier plan l'enfant déjà parti en fond ;
+- au premier plan, la session ne se reprend pas : le crochet retire `subagent_thread_id`, que seul
+  un lancement en fond peut porter, et l'enfant repart d'une session vierge. La note le dit au
+  parent, et ses consignes lui font redonner le chemin du fichier et son état ;
+- la question est posée sur un chemin sonde (`snotra-foreground-probe`), pas sur le vrai fichier,
+  que l'appel ne connaît pas encore. Une politique de la machine qui juge par chemin peut donc
+  répondre autrement pour le vrai fichier. Le refus reste sûr : si la sonde passe et que le vrai
+  fichier demande, l'enfant en fond est refusé par le SDK et rien ne s'écrit sans accord, mais la
+  carte ne vient pas. ;
+- un run sans rédacteur d'aperçus (filtre de contenu de fichiers actif, ou aucune machine
+  autorisée à `write_file`) ne laisse pas d'accord à lire : le crochet envoie alors l'agent au
+  premier plan, même en « Accès complet ». C'est le côté sûr, et ces runs n'ont pas d'aperçus.
+
+- Étant donné un parent qui lance en fond un agent de `snotra.liveFileWrite` dont un outil demande un accord, dans un run qui peut montrer des cartes
+- Quand l'enfant appelle cet outil
+- Alors la carte d'accord de l'enfant s'ouvre pour la personne, et rien ne s'exécute avant sa réponse ; un agent hors de la liste reste en fond, sans carte, comme l'amont ; un lancement dont les écritures passent sans demander part en fond, même si le parent ne l'a pas demandé ; un crochet du yaml qui force le fond ne fait pas partir en fond un lancement dont les écritures demandent
+
+Test : [`packages/api/src/snotra/liveFileWriteForeground.run.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteForeground.run.snotra.spec.ts) (« shows the child’s approval card to the person, and runs nothing before the answer » ; « keeps upstream behaviour for an agent the setting does not list: no card in the background ») ; [`packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteForeground.snotra.spec.ts) (« runs a background launch of a listed agent in the foreground when its writes would ask » ; « drops the thread continuation, which only a background launch may carry » ; « leaves the launch in the background when the agent may write without asking » ; « runs a foreground launch of a listed agent in the background when its writes do not ask » ; « goes to the foreground when the run left no approval, or when reading it fails » ; « states the final input of a foreground launch that would ask, so no other hook can send it to the background » ; « wins over a hook registered before it that forces the background (librechat.yaml hooks are) » ; « tells the parent the session starts fresh when it drops the thread continuation ») ; et dans un vrai run : « wins in a real run over a registered approval hook that forces the background ». Joué au banc local par l'interface le 27/12 (carte, approbation, fichier écrit) ; non vérifié en prod.
 
 #### Scénario : sans réglage, rien ne change
 

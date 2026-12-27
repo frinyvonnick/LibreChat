@@ -20,6 +20,7 @@ import { createAgentTriggerEnvelope } from './triggers/envelope';
 import { completionSettleDeadline } from './triggers/settle';
 import { AgentTriggerExecutionError } from './triggers/host';
 import { getQueuedTurnDeferral } from './precedence';
+import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 
 const WAKEUP_ADMISSION_DELAY_MS = 250;
 /** SDK tasks time out after 30 minutes; this grace covers terminal persistence. */
@@ -546,13 +547,16 @@ function renderWakeupInput(
   const status = terminal.subagentTask?.status ?? 'error';
   return [
     `A detached subagent task has ${status}. Continue the parent task using its durable result below.`,
-    JSON.stringify({
-      background_task_id: resultTaskId,
-      subagent_thread_id: registration.threadId,
-      subagent_type: registration.subagentType,
-      status,
-      result: boundedSubagentTaskResult(terminal.text ?? ''),
-    }),
+    // Fork (snotra) live-file-write: a stopped or failed task's files stay as they are.
+    JSON.stringify(
+      withStoppedTaskFilesNote({
+        background_task_id: resultTaskId,
+        subagent_thread_id: registration.threadId,
+        subagent_type: registration.subagentType,
+        status,
+        result: boundedSubagentTaskResult(terminal.text ?? ''),
+      }),
+    ),
     'Host-authored bounded orchestration snapshot:',
     orchestrationSnapshot,
   ].join('\n');
