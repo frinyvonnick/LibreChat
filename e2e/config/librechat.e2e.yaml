@@ -152,7 +152,8 @@ mcpServers:
       client_id: e2e-oauth-client
   e2e-oauth-deferred:
     type: streamable-http
-    url: http://127.0.0.1:8767/mcp
+    # Fork (snotra): the fixture name lets the fake server count this server's requests.
+    url: http://127.0.0.1:8767/mcp?fixture=deferred
     startup: false
     title: E2E OAuth Deferred
     description: Protected MCP fixture whose sign-in waits for the first tool call.

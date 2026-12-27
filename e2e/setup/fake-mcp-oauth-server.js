@@ -19,9 +19,18 @@ const accessToken = 'e2e-approved-access-token';
 
 const PORT = Number(process.env.E2E_MCP_OAUTH_PORT || 8767);
 const HOST = '127.0.0.1';
+/** Fork (snotra): `/mcp` requests per `?fixture=`, read at `GET /__requests`, so a spec can tell
+ *  whether LibreChat tried to connect to one fixture. */
+const mcpRequestsByFixture = {};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+
+  if (url.pathname === '/__requests' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(mcpRequestsByFixture));
+    return;
+  }
 
   if (url.pathname === '/' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -76,6 +85,8 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (url.pathname === '/mcp') {
+    const fixture = url.searchParams.get('fixture') ?? 'default'; // fork (snotra)
+    mcpRequestsByFixture[fixture] = (mcpRequestsByFixture[fixture] ?? 0) + 1; // fork (snotra)
     if (req.headers.authorization === `Bearer ${accessToken}`) {
       const sid = req.headers['mcp-session-id'];
       let transport = typeof sid === 'string' ? sessions.get(sid) : undefined;

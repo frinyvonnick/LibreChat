@@ -1,7 +1,11 @@
 import { logger } from '@librechat/data-schemas';
-import type { IToken, TokenMethods } from '@librechat/data-schemas';
+import type { IToken, IUser, TokenMethods } from '@librechat/data-schemas';
 import type { LCAvailableTools, ParsedServerConfig } from '~/mcp/types';
-import { deferSignInWithoutStoredTokens, hasStoredMCPOAuthTokens } from './stored';
+import {
+  deferSignInWithoutStoredTokens,
+  hasStoredMCPOAuthTokens,
+  skipOAuthDiscoveryWithoutStoredTokens,
+} from './stored';
 
 const findTokenReturning = (stored: Record<string, Partial<IToken>>) =>
   jest.fn<ReturnType<TokenMethods['findToken']>, Parameters<TokenMethods['findToken']>>(
@@ -148,5 +152,82 @@ describe('deferSignInWithoutStoredTokens', () => {
       }),
     ).resolves.toEqual({ settled: false, tools: null });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(serverName), expect.any(Error));
+  });
+});
+
+describe('skipOAuthDiscoveryWithoutStoredTokens', () => {
+  const user = { id: 'user-1' } as IUser;
+  const serverName = 'canvas-drop';
+  const onUseConfig = {
+    type: 'streamable-http',
+    url: 'https://mcp.example.com/mcp',
+    requiresOAuth: true,
+    oauthPrompt: 'on_use',
+    oauthToolCatalog: [{ name: 'list_canvases', description: 'List canvases' }],
+  } as unknown as ParsedServerConfig;
+  const noTokens = () =>
+    jest.fn<ReturnType<TokenMethods['findToken']>, Parameters<TokenMethods['findToken']>>(
+      async () => null,
+    );
+  const skip = (serverConfig: ParsedServerConfig, findToken: TokenMethods['findToken']) =>
+    skipOAuthDiscoveryWithoutStoredTokens({
+      user,
+      serverName,
+      configServers: { [serverName]: serverConfig },
+      findToken,
+    });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('answers sign-in required, without connecting, for an on_use server and no stored token', async () => {
+    await expect(skip(onUseConfig, noTokens())).resolves.toEqual({
+      tools: null,
+      oauthRequired: true,
+      oauthUrl: null,
+      authenticationKind: 'oauth',
+    });
+  });
+
+  it('leaves discovery to the caller when a token is stored, even an expired one', async () => {
+    await expect(
+      skip(onUseConfig, findTokenReturning({ mcp_oauth: { expiresAt: new Date(0) } })),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    ['keeps the default prompt', { oauthPrompt: undefined }],
+    ['signs in on behalf of the user', { obo: { scopes: ['openid'] } }],
+    ['needs no OAuth', { requiresOAuth: false }],
+  ])('leaves discovery to the caller for a server that %s', async (_label, override) => {
+    const findToken = noTokens();
+
+    await expect(
+      skip({ ...onUseConfig, ...override } as ParsedServerConfig, findToken),
+    ).resolves.toBeNull();
+    expect(findToken).not.toHaveBeenCalled();
+  });
+
+  it('leaves discovery to the caller, with a warning, when the token lookup fails', async () => {
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    const findToken = jest.fn<
+      ReturnType<TokenMethods['findToken']>,
+      Parameters<TokenMethods['findToken']>
+    >(async () => {
+      throw new Error('database down');
+    });
+
+    await expect(skip(onUseConfig, findToken)).resolves.toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(serverName), expect.any(Error));
+  });
+
+  it('leaves discovery to the caller without a user or a configuration', async () => {
+    const findToken = noTokens();
+
+    await expect(
+      skipOAuthDiscoveryWithoutStoredTokens({ serverName, configServers: {}, findToken }),
+    ).resolves.toBeNull();
+    expect(findToken).not.toHaveBeenCalled();
   });
 });

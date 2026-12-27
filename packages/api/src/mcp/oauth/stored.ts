@@ -1,7 +1,7 @@
 import { logger } from '@librechat/data-schemas';
-import type { TokenMethods } from '@librechat/data-schemas';
-import type { LCAvailableTools, ParsedServerConfig } from '~/mcp/types';
-import { isOAuthServer } from '~/mcp/utils';
+import type { IUser, TokenMethods } from '@librechat/data-schemas';
+import type { LCAvailableTools, ParsedServerConfig, ToolDiscoveryResult } from '~/mcp/types';
+import { canDeferOAuthSignIn, isOAuthServer } from '~/mcp/utils';
 
 /** The part of `MCPOAuthDeferral` (`~/mcp/defer`) this module uses, declared here: importing it
  *  would close an import cycle back to this folder's index (defer -> tools -> apps -> oauth). */
@@ -75,4 +75,47 @@ export async function deferSignInWithoutStoredTokens({
     return { settled: true, tools };
   }
   return unsettled;
+}
+
+/**
+ * Snotra: answers the tool listing of an `on_use` server « sign-in required » without connecting,
+ * for a user who holds no stored token. Discovery could only fail there, and logged « OAuth
+ * handling failed » on every page load (recette du 27/12); the catalog reads the same result,
+ * `reauth_required` without tools. A stored token, another server or a failed lookup leave
+ * discovery to the caller, as before.
+ * @returns the discovery result to use instead, or `null` to discover as before
+ */
+export async function skipOAuthDiscoveryWithoutStoredTokens({
+  user,
+  serverName,
+  configServers,
+  findToken,
+}: {
+  user?: IUser;
+  serverName: string;
+  configServers?: Record<string, ParsedServerConfig>;
+  findToken: TokenMethods['findToken'];
+}): Promise<ToolDiscoveryResult | null> {
+  const serverConfig = configServers?.[serverName];
+  const userId = user?.id;
+  if (
+    !userId ||
+    !serverConfig ||
+    !isOAuthServer(serverConfig) ||
+    !canDeferOAuthSignIn(serverConfig)
+  ) {
+    return null;
+  }
+  try {
+    if (await hasStoredMCPOAuthTokens({ userId, serverName, findToken })) {
+      return null;
+    }
+  } catch (error) {
+    logger.warn(
+      `[MCP][${serverName}] Stored OAuth token lookup failed; discovering tools as before`,
+      error,
+    );
+    return null;
+  }
+  return { tools: null, oauthRequired: true, oauthUrl: null, authenticationKind: 'oauth' };
 }

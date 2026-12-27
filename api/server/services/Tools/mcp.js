@@ -5,6 +5,7 @@ const {
   getMissingCustomUserVars,
   loadMCPServerCatalogs: loadCatalogs,
   getMCPConnectFailureReason,
+  skipOAuthDiscoveryWithoutStoredTokens, // fork (snotra)
   resolveMCPReinitializeConfig,
   resolveMCPReinitializeResult,
   requiresEphemeralUserConnection,
@@ -96,7 +97,8 @@ async function loadMCPServerCatalogs({
           servers: serverNames,
           findPluginAuthsByKeys,
         }),
-      discoverServerTools: (options) =>
+      discoverServerTools: async (options) =>
+        (await skipOAuthDiscoveryWithoutStoredTokens({ ...options, findToken })) ?? // fork (snotra)
         mcpManager.discoverServerTools({
           ...options,
           flowManager,

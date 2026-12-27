@@ -20,6 +20,15 @@ import {
 const SERVER_NAME = 'e2e-oauth-deferred';
 const CONVERSATION_PATH = /\/c\/([^/?#]+)/;
 
+type ListedServer = { authenticated?: boolean; authorizationState?: string };
+
+/** Requests the fake OAuth server received on this server's `/mcp` (`?fixture=deferred`). */
+async function deferredFixtureRequests(page: Page): Promise<number> {
+  const response = await page.request.get('http://127.0.0.1:8767/__requests');
+  const counts = (await response.json()) as Record<string, number>;
+  return counts.deferred ?? 0;
+}
+
 type ConnectionStatus = { connectionStatus?: string; authorizationState?: string };
 type SavedMessage = {
   isCreatedByUser?: boolean;
@@ -116,6 +125,23 @@ test.describe('an on_use server, for a user without a stored token', () => {
     await expectNoSignInFlowOpened(page, token);
     await replyTurn(page, 'second');
     await expectNoSignInFlowOpened(page, token);
+  });
+
+  /** The tool list of the interface tried to connect, and logged « OAuth handling failed », for a
+   *  server it could only list as needing sign-in. A credential change clears the catalog's
+   *  30-minute retry delay, so the listing right after one discovers the server afresh. */
+  test('lists the server as needing sign-in without trying to connect @scenario:mcp-oauth-on-use-tools-list-without-token', async ({
+    page,
+  }) => {
+    await clearCredential(page);
+    const before = await deferredFixtureRequests(page);
+    const listed = await requestJson<{ servers: Record<string, ListedServer> }>(page, {
+      path: '/api/mcp/tools',
+      token,
+    });
+    expect(listed.servers[SERVER_NAME]?.authenticated).toBe(false);
+    expect(listed.servers[SERVER_NAME]?.authorizationState).toBe('reauth_required');
+    expect(await deferredFixtureRequests(page)).toBe(before);
   });
 
   test('opens no sign-in flow at the start of a turn after an earlier invitation ended @scenario:mcp-oauth-on-use-after-invitation-ended', async ({
