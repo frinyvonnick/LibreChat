@@ -13,6 +13,7 @@ import type { Span, Attributes } from '@opentelemetry/api';
 import type { RequestOptions } from 'node:http';
 import type { TelemetryConfig, TelemetryStatus } from './config';
 import { isChatTelemetryCandidate, isSearchTelemetryCandidate } from '../protection/telemetry';
+import { withTurnCorrelation } from '~/snotra/turnCorrelation'; // fork (snotra)
 import { deferRequestSpan, setTelemetryRequestSpan } from './requests';
 import { startMemoryTelemetry, stopMemoryTelemetry } from './memory';
 import { emitTelemetryWarning, getErrorMessage } from './warnings';
@@ -363,7 +364,7 @@ function createSdk(config: TelemetryConfig): NodeSDK {
     sdkConfig.logRecordProcessors = [];
   }
 
-  return new NodeSDK(sdkConfig);
+  return new NodeSDK(withTurnCorrelation(sdkConfig)); // fork (snotra)
 }
 
 /**

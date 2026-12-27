@@ -78,6 +78,9 @@ jest.mock('../app/shutdown', () => ({
   registerShutdownTask: jest.fn(),
 }));
 
+// fork (snotra): the turn correlation is tested in `snotra/turnCorrelation.snotra.spec.ts`.
+jest.mock('~/snotra/turnCorrelation', () => ({ withTurnCorrelation: (config: object) => config }));
+
 jest.mock('./logs', () => ({
   attachLogsTransport: jest.fn(),
   detachLogsTransport: jest.fn(),

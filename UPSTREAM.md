@@ -3205,3 +3205,41 @@ Cloudflare injecte sa détection JavaScript (`main.js` du dossier `jsd` de sa pl
 - Alors la réponse porte `no-transform` en plus de `no-store`, et le proxy n'y ajoute rien
 
 Test : [`packages/api/src/mcp/__tests__/sandbox.snotra.spec.ts`](packages/api/src/mcp/__tests__/sandbox.snotra.spec.ts) (« forbids any transformation, so no script is injected under its strict policy ») ; prod : non vérifié, après la mise en service télécharger le bac dédié de canvas-drop et compter les occurrences de « cdn-cgi » dans le HTML reçu (attendu : zéro), puis rouvrir un panneau canvas-drop sans violation de CSP
+
+### Fonctionnalité : un tour se retrouve dans les traces par son `correlationId` et son `conversationId`
+
+Slug : turn-correlation
+
+Traçage OpenTelemetry de bout en bout, tranche T1.1 (pilote PC → LibreChat → boîtier). Le SDK de l'amont reste tel quel et s'allume par les variables `OTEL_*`. Le fork ajoute deux identifiants à chaque span et à chaque ligne de journal winston d'un tour : le `correlationId` que le client envoie dans l'en-tête `baggage`, et le `conversationId` que LibreChat fabrique, même au premier message. Le baggage de la génération détachée, que l'instrumentation undici transmet au modèle, ne garde que ces deux clés. Toute autre entrée envoyée par le client s'arrête là, et une valeur qui n'a pas la forme d'un identifiant n'est recopiée nulle part. Code : [`packages/api/src/snotra/turnCorrelation.ts`](packages/api/src/snotra/turnCorrelation.ts), branché par une ligne dans `packages/api/src/telemetry/sdk.ts` et une ligne autour du lancement de la génération dans `api/server/controllers/agents/request.js`.
+
+#### Scénario : le puits ramène un tour par l'un ou l'autre identifiant
+
+- Étant donné le traçage allumé, et un client qui envoie `traceparent`, `baggage: correlationId=<uuid>` et `x-request-id` avec son message
+- Quand LibreChat répond au POST, puis appelle le modèle et écrit son journal dans la génération détachée
+- Alors chaque span de la trace porte le `correlationId`, la requête et l'appel au modèle portent aussi le `conversationId` fait par LibreChat, et la ligne de journal de la génération porte les deux identifiants, le `request_id` du client et le `trace_id` de la trace
+
+Test : [`packages/api/src/snotra/turnCorrelation.snotra.spec.ts`](packages/api/src/snotra/turnCorrelation.snotra.spec.ts) (« finds the whole turn by its correlation id and by its conversation id » ; « keeps the request id on the log lines of the detached generation ») ; prod : non vérifié, après la mise en service et la pose des variables `OTEL_*` sur `librechat-server`, faire un tour du pilote et chercher son `correlationId` puis son `conversationId` dans les flux des traces et des journaux du puits
+
+#### Scénario : le modèle reçoit la trace et les deux identifiants, rien d'autre
+
+- Étant donné un client qui envoie dans son `baggage` une entrée en plus du `correlationId`
+- Quand la génération détachée appelle le modèle
+- Alors l'appel porte un `traceparent` de la même trace, et un `baggage` réduit à `correlationId` et `conversationId`
+
+Test : [`packages/api/src/snotra/turnCorrelation.snotra.spec.ts`](packages/api/src/snotra/turnCorrelation.snotra.spec.ts) (« carries the client trace to the model call of the detached generation » ; « sends the model only the correlation id and the conversation id LibreChat made ») ; prod : non vérifié, le relais llama du boîtier ne lit pas encore ces en-têtes (tranche T1.2)
+
+#### Scénario : une valeur forgée ne devient pas un attribut
+
+- Étant donné un client qui met dans `correlationId` une valeur qui n'a pas la forme d'un identifiant (une espace, un jeton)
+- Quand le tour s'exécute
+- Alors aucun span ni aucune ligne n'en porte un `correlationId`, le modèle ne la reçoit pas, et le `conversationId` part quand même
+
+Test : [`packages/api/src/snotra/turnCorrelation.snotra.spec.ts`](packages/api/src/snotra/turnCorrelation.snotra.spec.ts) (« copies no baggage value that is not an identifier »)
+
+#### Scénario : la génération détachée part avec le `conversationId` du tour
+
+- Étant donné un premier message, dont la conversation n'a pas encore d'identifiant (`new`)
+- Quand le contrôleur de chat lance la génération détachée
+- Alors la génération s'exécute avec, dans son baggage, l'identifiant que LibreChat vient de créer
+
+Test : [`api/server/controllers/agents/__tests__/request.goal.spec.js`](api/server/controllers/agents/__tests__/request.goal.spec.js) (« runs the generation with the conversation id it made in its trace baggage »)

@@ -127,6 +127,7 @@ const {
   isConcurrencyExempt,
   bindViolationReporter,
 } = require('@librechat/api');
+const { runWithConversation } = require('@librechat/api/telemetry'); // fork (snotra)
 const { disposeClient } = require('~/server/cleanup');
 const {
   getMCPRequestContext,
@@ -3653,7 +3654,7 @@ async function continueRequest({
 
     // Start generation and handle any unhandled errors
     void dispatch.launch(
-      () => occurrence.save(startGeneration),
+      () => runWithConversation(req, conversationId, () => occurrence.save(startGeneration)), // fork (snotra)
       async (err) => {
         logger.error(
           '[ResumableAgentController] Unhandled error in background generation',

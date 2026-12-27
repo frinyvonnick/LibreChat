@@ -1,5 +1,6 @@
 export { getTelemetryConfig } from './config';
 export { initializeTelemetry, shutdownTelemetry } from './sdk';
+export { runWithConversation } from '~/snotra/turnCorrelation'; // fork (snotra)
 export { telemetryErrorMiddleware, telemetryMiddleware } from './middleware';
 export { createSseStreamTelemetry } from './stream';
 export type { SseStreamTelemetry } from './stream';

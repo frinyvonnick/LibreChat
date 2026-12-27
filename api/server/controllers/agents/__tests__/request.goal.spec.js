@@ -3,7 +3,9 @@
  *
  * Same harness as the upstream `request.resumeMetadata.spec.js` (copied, so
  * that file stays upstream's), with the two goal notifications replaced by
- * spies: the turn start, and the turn end with its outcome.
+ * spies: the turn start, and the turn end with its outcome. The turn start, which
+ * runs inside the detached generation, also shows the trace baggage of that
+ * generation (turn correlation).
  */
 
 const { EventEmitter } = require('events');
@@ -816,5 +818,24 @@ describe('ResumableAgentController, /goal turn calls (fork snotra)', () => {
     expect(mockNotifyGoalTurnEnd).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: 'aborted' }),
     );
+  });
+
+  it('runs the generation with the conversation id it made in its trace baggage', async () => {
+    const { context, propagation } = require('@opentelemetry/api');
+    const { AsyncLocalStorageContextManager } = require('@opentelemetry/context-async-hooks');
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    let carried;
+    mockNotifyGoalTurnStart.mockImplementationOnce(() => {
+      carried = propagation.getBaggage(context.active())?.getEntry('conversationId')?.value;
+    });
+    try {
+      await runTurn(answer);
+    } finally {
+      context.disable();
+    }
+
+    const [{ conversationId }] = mockNotifyGoalTurnStart.mock.calls[0];
+    expect(conversationId).not.toBe('new');
+    expect(carried).toBe(conversationId);
   });
 });
