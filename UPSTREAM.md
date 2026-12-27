@@ -3265,3 +3265,25 @@ Test : [`packages/data-provider/src/snotra/commandTimeout.snotra.spec.ts`](packa
 - Alors le PC est prêt, et non refusé comme avant ; une commande, fond compris, reçoit jusqu'à 30 minutes, et une commande au premier plan sans `timeoutMs` reçoit 2 minutes
 
 Test : [`packages/api/src/snotra/commandTimeout.snotra.spec.ts`](packages/api/src/snotra/commandTimeout.snotra.spec.ts) (« reads the status of a PC that announces 30 minutes per command » ; « gives a command, background included, up to 30 minutes » ; « gives a foreground command without timeoutMs 2 minutes » ; « still caps a PC that announces more than 30 minutes ») ; prod : non vérifié, après la mise en service faire lancer `npm run gate:integration` à Coder en fond et lire son résultat
+
+### Fonctionnalité : la vérification des types a 8 Go de mémoire
+
+Slug : typecheck-heap-8-gb
+
+Sans Bun, `scripts/typecheck.mts` lance `tsc` avec la mémoire par défaut de Node. Le 27/12, le pre-push a cassé : `tsc` de `packages/api` a manqué de mémoire vers 4 Go. Avec 8 Go, il passe, avec un pic mesuré à 6,4 Go. `resolveTypecheck`, que lancent aussi les contrôles statiques, donne maintenant `--max-old-space-size=8192` au processus `tsc`, sauf si `NODE_OPTIONS` fixe déjà une taille. `bun check` ne change pas.
+
+#### Scénario : tsc reçoit 8 Go
+
+- Étant donné une machine sans Bun, et `NODE_OPTIONS` sans taille de mémoire
+- Quand la vérification des types lance `tsc`
+- Alors `tsc` tourne avec 8 Go de tas
+
+Test : [`scripts/typecheck.test.mts`](scripts/typecheck.test.mts) (« tsc gets an 8 GB heap by default (fork snotra) »)
+
+#### Scénario : une taille posée par NODE_OPTIONS gagne
+
+- Étant donné `NODE_OPTIONS` qui fixe `--max-old-space-size`
+- Quand la vérification des types lance `tsc`
+- Alors `tsc` garde cette taille, et rien n'est ajouté
+
+Test : [`scripts/typecheck.test.mts`](scripts/typecheck.test.mts) (« a heap size set in NODE_OPTIONS wins over the 8 GB default (fork snotra) »)

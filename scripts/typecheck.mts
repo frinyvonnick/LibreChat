@@ -27,6 +27,13 @@ const EXCEPTION = /^(?:[A-Z]\w*)?Error(?: \[\w+\])?: .+$/m;
 const FRAME = /^ {4}at \S/m;
 const DIAGNOSTIC = /\berror TS\d+:/;
 
+/**
+ * Fork (snotra) typecheck-heap-8-gb: tsc of packages/api ran out of heap near 4 GB in a
+ * pre-push and peaks near 6.4 GB, so tsc gets 8 GB unless NODE_OPTIONS already sets a heap size.
+ */
+const TSC_HEAP_MEBIBYTES = 8192;
+const HEAP_SIZE_OPTION = /--max-old-space-size=/;
+
 let bunCheck: boolean | undefined;
 
 /** Probes the subcommand rather than the binary: older Bun releases have no `check`. */
@@ -44,14 +51,28 @@ function pinnedBun(): string | null {
   }
 }
 
+/** Node options for tsc: an 8 GB heap, unless NODE_OPTIONS already sets one. */
+export function tscNodeOptions(nodeOptions: string | undefined): string[] {
+  return HEAP_SIZE_OPTION.test(nodeOptions ?? '')
+    ? []
+    : [`--max-old-space-size=${TSC_HEAP_MEBIBYTES}`];
+}
+
 /** Resolves the checker to run, or null when neither Bun nor `typescript` is available. */
-export function resolveTypecheck(root: string): TypecheckCommand | null {
+export function resolveTypecheck(
+  root: string,
+  nodeOptions: string | undefined = process.env.NODE_OPTIONS,
+): TypecheckCommand | null {
   if (hasBunCheck()) {
     return { checker: 'bun', command: 'bun', args: ['check'] };
   }
   try {
     const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc', { paths: [root] });
-    return { checker: 'tsc', command: process.execPath, args: [tsc, '--noEmit'] };
+    return {
+      checker: 'tsc',
+      command: process.execPath,
+      args: [...tscNodeOptions(nodeOptions), tsc, '--noEmit'],
+    };
   } catch {
     return null;
   }

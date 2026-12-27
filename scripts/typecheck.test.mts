@@ -33,6 +33,10 @@ if (mode === 'oom') {
   // V8 aborts with SIGABRT; SIGKILL ends the process by signal the same way without a core dump.
   process.kill(process.pid, 'SIGKILL');
 }
+if (mode === 'heap') {
+  console.log(JSON.stringify(require('node:v8').getHeapStatistics().heap_size_limit));
+  process.exit(0);
+}
 if (mode === 'errors') {
   console.log(${JSON.stringify(DIAGNOSTIC)});
   console.log('\\nFound 1 error in src/a.ts:1\\n');
@@ -47,7 +51,10 @@ interface Run {
   stderr: string;
 }
 
-function fixture(t: test.TestContext): (mode: string) => Run {
+function fixture(
+  t: test.TestContext,
+  environment: NodeJS.ProcessEnv = process.env,
+): (mode: string) => Run {
   const dir = mkdtempSync(join(tmpdir(), 'typecheck-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tsc = join(dir, 'node_modules/typescript/bin');
@@ -61,7 +68,7 @@ function fixture(t: test.TestContext): (mode: string) => Run {
     const result = spawnSync(process.execPath, [SCRIPT, '-p', 'tsconfig.json'], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...process.env, PATH: path, FAKE_TSC: mode },
+      env: { ...environment, PATH: path, FAKE_TSC: mode },
     });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   };
@@ -101,6 +108,28 @@ test('a clean check passes the project through to tsc and exits 0', (t) => {
     new RegExp(`falling back to tsc; install Bun ${PINNED.replace(/\./g, '\\.')}`),
   );
   assert.doesNotMatch(run.stderr, /crashed/);
+});
+
+/** Fork (snotra) typecheck-heap-8-gb: tsc of packages/api peaks near 6.4 GB. */
+const MEBIBYTE = 1024 * 1024;
+
+function withoutNodeOptions(): NodeJS.ProcessEnv {
+  const { NODE_OPTIONS: _ignored, ...environment } = process.env;
+  return environment;
+}
+
+test('tsc gets an 8 GB heap by default (fork snotra)', (t) => {
+  const run = fixture(t, withoutNodeOptions())('heap');
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(JSON.parse(run.stdout) >= 8192 * MEBIBYTE, run.stdout);
+});
+
+test('a heap size set in NODE_OPTIONS wins over the 8 GB default (fork snotra)', (t) => {
+  const run = fixture(t, { ...withoutNodeOptions(), NODE_OPTIONS: '--max-old-space-size=3072' })(
+    'heap',
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(JSON.parse(run.stdout) < 4096 * MEBIBYTE, run.stdout);
 });
 
 test('findCrash ignores output that reports diagnostics', () => {
