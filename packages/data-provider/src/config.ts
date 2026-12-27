@@ -2031,7 +2031,7 @@ export function resolveCommandAdmissionMs(budgetMs: number, configuredMs?: numbe
 }
 /** Five seconds each for command settlement and transport delivery. */
 const CODE_ENVIRONMENT_COMMAND_BUDGET_GRACE_MS = 10_000;
-/** Maximum opt-in HTTP budget: five minutes of admission and execution plus settlement and delivery. */
+/** Maximum opt-in HTTP budget: five minutes of admission, 30 minutes of execution, plus settlement and delivery. */
 export const CODE_ENVIRONMENT_REQUEST_TIMEOUT_HARD_MAX_MS =
   CODE_ENVIRONMENT_ADMISSION_MAX_MS +
   CODE_ENVIRONMENT_COMMAND_TIMEOUT_HARD_MAX_MS +

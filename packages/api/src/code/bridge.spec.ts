@@ -84,7 +84,7 @@ describe('getCodeBridgeWorkerStatus', () => {
           online: true,
           ready: true,
           leaseExpiresInMs: 45_000,
-          maxCommandTimeoutMs: 120_000,
+          maxCommandTimeoutMs: 1_800_000,
           capabilities: {
             statefulWorkspace: true,
             sandboxProfile: 'native-srt',
@@ -120,7 +120,7 @@ describe('getCodeBridgeWorkerStatus', () => {
       status: 'ready',
       statefulWorkspace: true,
       leaseExpiresInMs: 45_000,
-      maxCommandTimeoutMs: 120_000,
+      maxCommandTimeoutMs: 1_800_000,
       sandboxProfile: 'native-srt',
       runtimes: ['bash'],
       operations: ['read_file', 'execute_command'],

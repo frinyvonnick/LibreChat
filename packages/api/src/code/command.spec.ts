@@ -1490,8 +1490,8 @@ describe('createAttachedWorkspaceBashTool', () => {
     jest.spyOn(Date, 'now').mockReturnValue(1_000);
     expect(resolveAttachedWorkspaceRequestTimeoutMs()).toBeUndefined();
     expect(
-      resolveAttachedWorkspaceRequestTimeoutMs({ limits: { maxRequestTimeoutMs: 125_000 } }),
-    ).toBe(125_000);
+      resolveAttachedWorkspaceRequestTimeoutMs({ limits: { maxRequestTimeoutMs: 2_110_000 } }),
+    ).toBe(2_110_000);
     expect(
       resolveAttachedWorkspaceRequestTimeoutMs({ limits: { maxRequestTimeoutMs: 2_110_001 } }),
     ).toBeUndefined();
