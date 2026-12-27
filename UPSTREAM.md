@@ -3159,3 +3159,35 @@ Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src
 - Alors seule l'option `enabled: false` de `bash_tool` s'ajoute, les autres options de l'outil restent ; une case recochée ne laisse aucune trace ; la case décochée survit à l'enregistrement
 
 Test : [`client/src/snotra/ComputerTools.spec.tsx`](client/src/snotra/ComputerTools.spec.tsx) (« checks every tool of an agent that only has execute_code » ; « unchecking the command tool withdraws it and only it » ; « checking a withdrawn tool again gives it back and leaves no trace ») ; [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« survives the validation of the saved tool options ») ; non joué en navigateur
+
+### Fonctionnalité : un refus du serveur MCP d'une App reste une erreur client
+
+Slug : mcp-app-server-refusal-client-error
+
+Les routes de proxy des MCP Apps (lecture de ressource, liste, appel d'outil) ne rangeaient en erreur client que le refus de LibreChat lui-même (`InvalidRequest`, -32600). Un refus du serveur MCP tombait en 500 « Failed to read resource » et en ligne `error` au journal. Recette de prod du 27/12 : le panneau d'une page canvas-drop dépubliée relit son lien d'entrée, canvas-drop répond `InvalidParams` (-32602) `NOT_PUBLISHED`, LibreChat rendait 500. Un refus `InvalidParams` (la réponse du SDK TypeScript à une ressource inconnue) rend maintenant 400, et le code de la spec MCP pour une ressource introuvable (-32002) rend 404, avec le message du serveur et sans ligne `error`. Une panne du serveur (`InternalError`, toute autre erreur) reste un 500 au message générique, journalisé. Défaut à l'amont ; correctif gardé chez nous (aucune PR à l'amont, décision du 23/12). Le code vit dans [`packages/api/src/snotra/mcpUpstreamRefusal.ts`](packages/api/src/snotra/mcpUpstreamRefusal.ts), appelé par `packages/api/src/mcp/apps.ts`.
+
+Ne change pas : le client remplace toujours une réponse en échec par « MCP App request failed (400) » sans en transmettre le message ; l'App canvas-drop affiche donc ce texte, et non « page non publiée ».
+
+#### Scénario : une page dépubliée se lit en erreur client
+
+- Étant donné une App dont le serveur MCP refuse la lecture d'une ressource par `InvalidParams`
+- Quand l'App lit la ressource par LibreChat
+- Alors elle reçoit un 400 qui porte le message du serveur, et le journal n'a pas de ligne `error`
+
+Test : [`packages/api/src/mcp/apps/controller.snotra.spec.ts`](packages/api/src/mcp/apps/controller.snotra.spec.ts) (« answers a page that is no longer published with a client error that says why ») ; prod : non vérifié, rejouer le parcours R10 du carnet de recette (publier, ouvrir le panneau, dépublier, rouvrir) et lire le statut de la lecture de ressource
+
+#### Scénario : une ressource introuvable se lit en 404
+
+- Étant donné un serveur MCP qui répond à une lecture par le code -32002 de la spec
+- Quand l'App lit la ressource par LibreChat
+- Alors elle reçoit un 404 qui porte le message du serveur, sans ligne `error`
+
+Test : [`packages/api/src/mcp/apps/controller.snotra.spec.ts`](packages/api/src/mcp/apps/controller.snotra.spec.ts) (« answers a resource the server does not have with a 404 »)
+
+#### Scénario : une panne du serveur reste cachée
+
+- Étant donné un serveur MCP qui répond par `InternalError`
+- Quand l'App lit la ressource par LibreChat
+- Alors elle reçoit un 500 au message générique, et la panne est journalisée
+
+Test : [`packages/api/src/mcp/apps/controller.snotra.spec.ts`](packages/api/src/mcp/apps/controller.snotra.spec.ts) (« still hides a server fault behind the fallback message, and logs it »)

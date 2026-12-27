@@ -15,6 +15,7 @@ import type { MCPOAuthTokens } from './oauth';
 import type * as t from './types';
 import { MCPAuthenticationRefreshError, MCPAuthenticationRejectedError } from './errors';
 import { getServerCustomUserVars, getUserMCPAuthMap } from './auth';
+import { upstreamRefusalStatus } from '~/snotra/mcpUpstreamRefusal';
 import { OpenIDReauthRequiredError } from '~/utils/oidc';
 import { MCPAppBudgetError } from './apps/budget';
 
@@ -271,7 +272,8 @@ export function isDeniedAppRequest(error: unknown): boolean {
     error instanceof MCPAuthenticationRefreshError ||
     (error != null &&
       typeof error === 'object' &&
-      (error as { code?: unknown }).code === ErrorCode.InvalidRequest)
+      (error as { code?: unknown }).code === ErrorCode.InvalidRequest) ||
+    upstreamRefusalStatus(error) !== undefined
   );
 }
 
@@ -288,6 +290,10 @@ export function buildAppProxyErrorResponse(
     (error as { code?: unknown }).code === ErrorCode.InvalidRequest
   ) {
     return { status: 400, body: { error: (error as Error).message } };
+  }
+  const refusalStatus = upstreamRefusalStatus(error);
+  if (refusalStatus !== undefined) {
+    return { status: refusalStatus, body: { error: (error as Error).message } };
   }
   if (error instanceof OpenIDReauthRequiredError) {
     return {
