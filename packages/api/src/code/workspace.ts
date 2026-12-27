@@ -42,7 +42,8 @@ const MAX_COMMAND_BYTES = 32 * 1024;
 /** Keep aligned with data-provider's deployment schema defaults and hard cap. */
 export const WORKSPACE_COMMAND_DEFAULT_TIMEOUT_MS: number =
   CODE_ENVIRONMENT_COMMAND_TIMEOUT_DEFAULT_MS;
-export const WORKSPACE_COMMAND_MAX_TIMEOUT_MS: number = 5 * 60_000;
+/** Fork (snotra) command-timeout-30-minutes: same ceiling as data-provider. */
+export const WORKSPACE_COMMAND_MAX_TIMEOUT_MS: number = 30 * 60_000;
 const DEFAULT_COMMAND_OUTPUT_BYTES = 256 * 1024;
 const MAX_COMMAND_OUTPUT_BYTES = 1024 * 1024;
 const MAX_COMMAND_SIGNAL_LENGTH = 32;

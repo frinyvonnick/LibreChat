@@ -1358,7 +1358,7 @@ describe('attached code environment user config schema', () => {
     },
   );
 
-  it.each([0, -1, 0.5, 300_001, NaN, Infinity])(
+  it.each([0, -1, 0.5, 1_800_001, NaN, Infinity])(
     'rejects an invalid foreground default of %s',
     (defaultCommandTimeoutMs) => {
       expect(
@@ -1421,7 +1421,7 @@ describe('attached code environment user config schema', () => {
     },
   );
 
-  it.each([0, -1, 0.5, 610_001, NaN, Infinity])(
+  it.each([0, -1, 0.5, 2_110_001, NaN, Infinity])(
     'rejects an invalid workspace HTTP limit of %s',
     (maxRequestTimeoutMs) => {
       expect(
@@ -1679,7 +1679,7 @@ describe('attached code environment user config schema', () => {
                 name: 'Personal VM',
                 type: 'attached',
                 baseURL: 'https://code.example.com/v1',
-                configSchema: { limits: { maxCommandTimeoutMs: 300001 } },
+                configSchema: { limits: { maxCommandTimeoutMs: 1800001 } },
               },
             ],
           },
@@ -4184,7 +4184,7 @@ describe('workspace admission configuration', () => {
     ).toMatchObject({ resubmissionWindowMs });
   });
 
-  it.each([0, 1, -1, 1.5, 20_000, 610_001, Infinity])(
+  it.each([0, 1, -1, 1.5, 20_000, 2_110_001, Infinity])(
     'rejects an invalid run deadline %s',
     (maxRunTimeoutMs) => {
       expect(

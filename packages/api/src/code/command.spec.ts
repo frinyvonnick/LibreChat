@@ -1493,7 +1493,7 @@ describe('createAttachedWorkspaceBashTool', () => {
       resolveAttachedWorkspaceRequestTimeoutMs({ limits: { maxRequestTimeoutMs: 125_000 } }),
     ).toBe(125_000);
     expect(
-      resolveAttachedWorkspaceRequestTimeoutMs({ limits: { maxRequestTimeoutMs: 610_001 } }),
+      resolveAttachedWorkspaceRequestTimeoutMs({ limits: { maxRequestTimeoutMs: 2_110_001 } }),
     ).toBeUndefined();
     const fetchImpl: CodeBridgeFetch = jest.fn(async () => commandResponse());
     const bashTool = createAttachedWorkspaceBashTool({

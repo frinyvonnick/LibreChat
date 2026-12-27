@@ -1989,8 +1989,11 @@ const codeEnvironmentPermissionFieldSchema = z
 
 /** Existing attached commands used a fixed 30-second execution budget. */
 export const CODE_ENVIRONMENT_COMMAND_TIMEOUT_DEFAULT_MS = 30_000;
-/** Protocol-level ceiling; deployments may only lower this value. */
-export const CODE_ENVIRONMENT_COMMAND_TIMEOUT_HARD_MAX_MS = 5 * 60_000;
+/**
+ * Protocol-level ceiling; deployments may only lower this value. Fork (snotra)
+ * command-timeout-30-minutes: 30 minutes, for a full gate of about 600 s.
+ */
+export const CODE_ENVIRONMENT_COMMAND_TIMEOUT_HARD_MAX_MS = 30 * 60_000;
 /** Historical line window for attached workspace reads. */
 export const CODE_ENVIRONMENT_READ_FILE_DEFAULT_LINES = 200;
 /** Protocol-v1 read ceiling supported by existing workers. */

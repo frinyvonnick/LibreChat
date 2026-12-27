@@ -262,7 +262,7 @@ describe('getCodeBridgeWorkerStatus', () => {
     { online: false, ready: false, leaseExpiresInMs: 5_000 },
     { online: true, ready: true, leaseExpiresInMs: 60_001 },
     { online: true, ready: true, maxCommandTimeoutMs: 0 },
-    { online: true, ready: true, maxCommandTimeoutMs: 300_001 },
+    { online: true, ready: true, maxCommandTimeoutMs: 1_800_001 },
     {
       online: true,
       ready: true,

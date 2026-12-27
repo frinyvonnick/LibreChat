@@ -3243,3 +3243,25 @@ Test : [`packages/api/src/snotra/turnCorrelation.snotra.spec.ts`](packages/api/s
 - Alors la génération s'exécute avec, dans son baggage, l'identifiant que LibreChat vient de créer
 
 Test : [`api/server/controllers/agents/__tests__/request.goal.spec.js`](api/server/controllers/agents/__tests__/request.goal.spec.js) (« runs the generation with the conversation id it made in its trace baggage »)
+
+### Fonctionnalité : une commande du PC peut durer 30 minutes
+
+Slug : command-timeout-30-minutes
+
+Le protocole des environnements attachés plafonnait une commande à 5 minutes (`CODE_ENVIRONMENT_COMMAND_TIMEOUT_HARD_MAX_MS` de `packages/data-provider/src/config.ts`, et `WORKSPACE_COMMAND_MAX_TIMEOUT_MS` de `packages/api/src/code/workspace.ts`). Une gate complète du dépôt Snotra dure environ 600 s : Coder devait la découper. Les deux plafonds passent à 30 minutes. Le plafond de la requête HTTP synchrone, qui en dérive, passe de 610 000 à 2 110 000 ms. Avec les demandes durables, aucun échange n'attend la fin d'une commande. Le yaml de Snotra pose 30 minutes par commande et 2 minutes au premier plan. Le relais et la machine de Snotra n'annoncent 30 minutes qu'après la mise en service de ce patch : avant, le fork refusait le yaml et le statut du PC.
+
+#### Scénario : la configuration de Snotra est acceptée
+
+- Étant donné un PC attaché dont `configSchema.limits` pose `defaultCommandTimeoutMs: 120000` et `maxCommandTimeoutMs: 1800000`
+- Quand LibreChat lit le yaml
+- Alors il l'accepte ; une limite au-delà de 30 minutes reste refusée
+
+Test : [`packages/data-provider/src/snotra/commandTimeout.snotra.spec.ts`](packages/data-provider/src/snotra/commandTimeout.snotra.spec.ts) (« accepts Snotra's limits: 2 minutes in the foreground, 30 minutes per command » ; « still refuses a command limit above 30 minutes »)
+
+#### Scénario : un PC qui annonce 30 minutes est prêt
+
+- Étant donné un PC dont le statut annonce `maxCommandTimeoutMs: 1800000`
+- Quand LibreChat lit son statut
+- Alors le PC est prêt, et non refusé comme avant ; une commande, fond compris, reçoit jusqu'à 30 minutes, et une commande au premier plan sans `timeoutMs` reçoit 2 minutes
+
+Test : [`packages/api/src/snotra/commandTimeout.snotra.spec.ts`](packages/api/src/snotra/commandTimeout.snotra.spec.ts) (« reads the status of a PC that announces 30 minutes per command » ; « gives a command, background included, up to 30 minutes » ; « gives a foreground command without timeoutMs 2 minutes » ; « still caps a PC that announces more than 30 minutes ») ; prod : non vérifié, après la mise en service faire lancer `npm run gate:integration` à Coder en fond et lire son résultat
