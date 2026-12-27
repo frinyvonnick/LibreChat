@@ -2758,15 +2758,44 @@ aucune copie de l'original n'est gardée). Le contexte du dossier vient de l'enf
 déposé sous son propre run quand le SDK le démarre, car un parent sans outil de code (Snotra)
 n'en a pas, et deux enfants d'un même agent peuvent travailler dans deux dossiers.
 
+Un `edit_file` coule aussi (27/12), sous ses deux formes : `old_text` et `new_text`, ou un lot
+`edits` lu élément par élément. Au banc, Qwen4 a écrit `path`, puis `edits`, et dans chaque
+élément `old_text` avant `new_text` : l'ordre du schéma, sans tri, donc aucun renommage n'est
+utile. Dès que le premier `old_text` est arrivé en entier et que `new_text` a commencé, le fork
+lit le fichier une seule fois, par un `preview_edit` exact de ce texte en lui-même (même
+opération, même relais que le vrai appel, sans écriture). Si le texte s'y trouve une seule
+fois, chaque aperçu réécrit le fichier par `write_file`, le nouveau texte reçu jusque-là à la
+place de l'ancien, les éléments précédents du lot appliqués en entier, dans l'ordre, comme la
+machine. Un texte à remplacer introuvable ou présent deux fois, un fichier avec BOM, une machine
+sans `preview_edit` ou sans `edit_file`, une correspondance que la machine dit autre qu'exacte :
+aucun aperçu, ou plus aucun, et le vrai appel tranche. Avant toute vérification, le vrai appel
+arrête les aperçus de son appel et remet l'original : il retrouve ainsi le texte qu'il remplace
+et son propre appariement, tolérant compris, a le dernier mot.
+
+Une modification qui ne s'applique pas laisse le fichier comme avant, quelle qu'en soit la raison
+(décision du 27/12 : le fichier existait, et une demi-modification casse le code). L'original
+revient donc aussi quand l'appel est refusé par une vérification, une carte ou un crochet, quand
+ses arguments sont coupés, quand son pas ou son enfant s'arrête ou échoue (Stop compris), quand
+la porte se ferme en cours de route, quand un élément suivant du lot ne trouve pas son texte, et
+quand l'appel reste sans fin au-delà du délai d'inactivité. L'original revient par un
+`edit_file` du fichier entier, gardé par le condensat du dernier aperçu : la machine refuse de le
+remettre sur un fichier changé entre-temps, par une frappe de la personne ou un autre appel. Dans
+ce cas, le vrai appel ne modifie rien et dit au modèle de relire le fichier. Le chemin d'un appel
+est le premier `path` complet qu'il donne ; une seconde clé `path` arrête l'appel et remet
+l'original. Un enfant arrêté perd tout de suite le droit d'écrire dans le dossier (bail de génération de l'amont) : la remise part sous un bail à elle, mais seulement tant que le bail sous lequel les aperçus ont été écrits n'est pas perdu au profit d'un successeur (`lost`, exposé par le fork à part de l'arrêt dans `providerLease.ts` et `subagentThreads.ts`). Un successeur qui rejoue la même modification jusqu'au bout laisse exactement le dernier aperçu, et le condensat ne saurait pas distinguer sa vraie modification de l'aperçu. Un seul appel à la fois montre un fichier donné, et un appel fermé garde son fichier jusqu'à la fin de sa remise ; un fichier dont la remise a échoué n'a plus d'aperçu jusqu'à la fin du run : un second appel, `edit_file` ou
+`create_file`, sur ce chemin n'a pas d'aperçu, et son vrai appel fait d'abord remettre
+l'original sous le premier. Un `create_file` arrêté garde, lui, ce qu'il a écrit.
+
 Un aperçu écrit avant l'accord du vrai appel. Il n'écrit donc que là où cet appel ne serait pas
 soumis à approbation : la politique de la machine, relue avec le mode du moment à chaque aperçu,
 doit autoriser l'écriture sans demander ; la politique statique d'approbation ne doit ni demander
-ni refuser `create_file` ; aucun crochet d'approbation ne doit pouvoir viser `create_file` pour
-cet agent, ni porter un filtre de nom d'outil invalide. Un run sous délégation (tâche planifiée,
+ni refuser l'outil de l'appel (`create_file` ou `edit_file`) ; aucun crochet d'approbation ne
+doit pouvoir viser cet outil pour cet agent, ni porter un filtre de nom d'outil invalide. Un run sous délégation (tâche planifiée,
 clé d'API) n'en a aucun, car la politique de sa délégation peut demander ou refuser tout outil ;
 un run pendant que des crochets de plugin sont installés non plus, ni un agent dont le mode
-d'approbation de `create_file` (éditeur d'agents) est autre que « autoriser », modes « se
-souvenir » compris. En mode `ask`, ou sur une machine qui demande, aucun aperçu ne part.
+d'approbation de cet outil (éditeur d'agents) est autre que « autoriser », modes « se
+souvenir » compris. La lecture qui précède les aperçus d'une édition passe la même porte ; la
+remise de l'original ne la passe pas, car elle défait seulement les aperçus de l'appel. En mode `ask`, ou sur une machine qui demande, aucun aperçu ne part.
 
 Pour ces agents seulement, le `create_file` nomme son contenu `text` et rend `overwrite`
 obligatoire, dans la copie de leurs outils que voit leur modèle ; les définitions partagées et
@@ -2777,8 +2806,11 @@ et `overwrite` arrivaient après tout le contenu, et aucun aperçu ne pouvait pa
 traitement relit `text` comme `content`, la vérification des arguments le connaît, et
 l'interface (carte d'approbation, aperçu de l'appel) lit `text` quand `content` manque.
 
-Limites voulues : `edit_file` n'est pas montré en flux (il lui faut `old_text` complet) ; un
-filtre de contenu de fichiers actif coupe la fonctionnalité pour le tour, car il lit le fichier
+Limites voulues : une édition ne se montre qu'une fois son premier `old_text` reçu en entier
+(au banc, 1,96 s après le début de l'appel, dont 1,84 s à recevoir le chemin et ce texte) ; quand
+le vrai appel commence, l'original revient le temps d'un aller-retour avant l'édition finale (vu
+une fois au banc, un relevé de 50 ms) ; un filtre de contenu de fichiers actif coupe la
+fonctionnalité pour le tour, car il lit le fichier
 avant l'écriture ; un fichier qui existait n'est jamais touché avant que l'appel dise
 `overwrite: true`. Le rythme des aperçus suit `admission.pollIntervalMs` de l'environnement
 attaché (100 ms au banc, 500 ms par défaut).
@@ -2806,6 +2838,30 @@ Test : [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/a
 - Alors aucun aperçu ne le remplace ; après `overwrite: true`, les aperçus partent ; après la fin de l'appel, ou s'il a fini avant que ses aperçus arrivent, plus aucun ; un appel arrêté après `overwrite: true` laisse ce qu'il a écrit
 
 Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« never replaces a file that existed before, unless overwrite is already true » ; « writes nothing after settle: a late delta never overwrites the real write » ; « writes nothing for a call the real create_file settled before its previews came » ; « a stopped call that replaces a file keeps what it wrote (decision of 27/12) » ; « a failed write is logged and stops the preview of that call, never thrown »)
+
+#### Scénario : une modification s'écrit en place pendant le flux, puis le vrai appel tranche
+
+- Étant donné un agent de `snotra.liveFileWrite` sur une machine qui autorise l'écriture sans demander, et un fichier où le texte à remplacer se trouve une seule fois
+- Quand il écrit un `edit_file`, en `old_text` et `new_text` ou en lot `edits`, dont l'argument arrive par morceaux
+- Alors le fichier est lu une fois par un `preview_edit` exact, puis reçoit des écritures de plus en plus longues, le début et la fin du fichier intacts, le nouveau texte reçu jusque-là à la place de l'ancien, les éléments d'un lot l'un après l'autre ; à la fin de l'appel, l'original revient juste avant le vrai appel, par un `edit_file` gardé par le condensat du dernier aperçu, et plus aucun aperçu ne part
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« writes the file with the new text growing in place of the old one, from a batch of edits » ; « writes the file with the new text growing in place of the old one, from old_text and new_text » ; « streams the edits of a batch one after the other, on the file the earlier ones made » ; « gives the real call the last word: settle puts the original back, later previews are dropped » ; « writes nothing for an edit_file without edits ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« reads the base through an exact preview_edit, then writes the edit as it streams »). Non vérifié dans ce fork : le parcours réel, mesuré sur le banc local du 27/12 (35 tailles en 3,6 s sur un fichier de 64 lignes, bloc de 21 lignes remplacé par 41) et à rejouer en préproduction.
+
+#### Scénario : une modification sans place unique, ou sans accord, n'est pas montrée
+
+- Étant donné un agent de `snotra.liveFileWrite`
+- Quand le texte à remplacer est introuvable ou présent deux fois, que la machine dit une correspondance autre qu'exacte, que le run n'a pas de `preview_edit`, ou que la porte est fermée pour `edit_file` (machine ou politique qui demande ou refuse, crochet qui peut viser `edit_file`, délégation, crochets de plugin, mode de l'agent pour `edit_file` autre que « autoriser »)
+- Alors aucun aperçu n'est écrit, et la porte fermée empêche aussi la lecture
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« previews nothing when the old text is not found, nor when it is found twice ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« closes on ask, on a hook that can see edit_file, on the agent mode of edit_file, under a grant and with plugin hooks » ; « previews nothing from a base the machine matched otherwise than exactly » ; « neither reads nor writes when the gate is closed, nor without preview_edit »)
+
+#### Scénario : une modification qui ne s'applique pas laisse le fichier comme avant
+
+- Étant donné un `edit_file` dont des aperçus ont déjà réécrit le fichier
+- Quand un élément suivant du lot ne trouve pas son texte, que la porte se ferme en cours de route, que l'appel est refusé avant ou pendant son traitement, que son pas est fermé ou que son enfant s'arrête ou échoue, qu'il reste sans fin au-delà du délai d'inactivité, qu'une écriture arrive sur le disque puis répond en erreur, ou qu'une seconde clé `path` arrive
+- Alors l'original revient, et seulement sur le fichier que le dernier aperçu a laissé ; un fichier changé entre-temps n'est pas touché, et le vrai appel répond au modèle de relire le fichier sans rien modifier ; deux appels sur un même fichier gardent tous deux leur vraie modification ; un `create_file` arrêté garde ce qu'il a écrit
+
+Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src/snotra/liveFileWrite.snotra.spec.ts) (« puts the original back when a later edit of a batch does not find its old text » ; « a stopped edit puts the original back (decision of 27/12), a stopped create_file keeps its text » ; « puts the original back when the real call is refused, closed, or the child ends without it » ; « puts the original back when the gate closes during the call » ; « puts the original back, rather than forget, a call left past the idle time » ; « freezes the path at its first whole value: a second path key closes the call and puts the original back » ; « keeps both real edits of one file when two calls stream on it (first streamed first) » ; « keeps both real edits of one file when two calls stream on it (second streamed first) » ; « says the restore failed, so the real call does not edit a half-edited file » ; « never puts the original back over a file changed since its last preview » ; « counts a preview as written before its write answers: a write that lands then fails is undone » ; « keeps the file taken until its restore ends: a call meanwhile gets no preview (review of 27/12, P8) » ; « keeps a file whose restore failed closed to previews for the rest of the run ») ; [`packages/api/src/snotra/liveFileWriteHandler.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteHandler.snotra.spec.ts) (« settles before its own checks, so a refused edit leaves the file as it was » ; « tells the model to read the file again, and edits nothing, when the original could not be put back ») ; [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« puts the original back when a stopped child has lost its dispatch lease » ; « never puts the original back once a successor took the lease: its edit may equal the preview » ; « tells a lease lost to a successor from a stopped one »)
 
 #### Scénario : le fork ne garde rien des appels qui ne le concernent pas
 

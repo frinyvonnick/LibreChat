@@ -4895,6 +4895,17 @@ async function handleEditFileCall(
     replace_all?: unknown;
     edits?: unknown;
   };
+  // Fork (snotra) live-file-write: before any check, the previews of this call end and put the
+  // original back, so this edit finds the text it replaces, and an edit that does not apply,
+  // refused here or later, leaves the file as it was. A file that changed meanwhile is not
+  // edited: the model reads it again.
+  const live = await settleLiveFileWrite(tc.id);
+  if (!live.restored) {
+    return errorResult(
+      tc,
+      `The file "${String(args.path)}" changed while this edit was being shown, so it was not edited. Read it again before editing it.`,
+    );
+  }
   if (typeof args.path !== 'string' || args.path.length === 0) {
     return errorResult(tc, 'path is required');
   }

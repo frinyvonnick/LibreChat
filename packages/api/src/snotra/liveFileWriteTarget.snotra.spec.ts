@@ -1,5 +1,11 @@
+import { createHash } from 'node:crypto';
 import type { HookCallback } from '@librechat/agents';
 import type { CodeExecutionContext } from '~/agents/execution';
+import {
+  canDispatchWorkspaceRequest,
+  monitorProviderLease,
+  withDetachedWorkspaceDispatch,
+} from '~/stream/internal/providerLease';
 import { createLiveFileWriteApproval, noteLiveFileWriteApproval } from './liveFileWriteApproval';
 import { noteLiveFileWriteAgentContext, registerRunLiveFileWrite } from './liveFileWriteTarget';
 import { createAttachedCodeEnvironmentPolicyHook } from '~/agents/hitl/byom';
@@ -381,5 +387,295 @@ describe('createLiveFileWriteApproval, third review of 27/12', () => {
         })(request),
       ).resolves.toBe(true);
     }
+  });
+});
+
+describe('edit_file previews, gate and target (27/12)', () => {
+  const settings = (fileWrite: 'ask' | 'allow') =>
+    new Map([
+      [
+        CODER,
+        {
+          configSchema: {
+            permissions: { fileWrite: { default: fileWrite, allowed: ['ask', 'allow', 'deny'] } },
+          },
+        } as never,
+      ],
+    ]);
+  const request = { agentId: CODER, filePath: 'scripts/a.gd', toolName: 'edit_file' as const };
+
+  it('closes on ask, on a hook that can see edit_file, on the agent mode of edit_file, under a grant and with plugin hooks', async () => {
+    const allow = createAttachedCodeEnvironmentPolicyHook(new Set([CODER]), settings('allow'));
+    const ask = createAttachedCodeEnvironmentPolicyHook(new Set([CODER]), settings('ask'));
+    const gate = (input: Partial<Parameters<typeof createLiveFileWriteApproval>[0]>) =>
+      createLiveFileWriteApproval({ machineHook: allow, approvalHooks: [], ...input })(request);
+    await expect(gate({ machineHook: ask })).resolves.toBe(false);
+    await expect(gate({})).resolves.toBe(true);
+    await expect(
+      gate({
+        policyHook: async (input) => (input.toolName === 'edit_file' ? { decision: 'ask' } : {}),
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      gate({
+        policyHook: async (input) => (input.toolName === 'edit_file' ? { decision: 'deny' } : {}),
+      }),
+    ).resolves.toBe(false);
+    const hook: HookCallback<'PreToolUse'> = async () => ({});
+    await expect(gate({ approvalHooks: [{ hook, matcher: '^edit_file$' }] })).resolves.toBe(false);
+    const byMode = createLiveFileWriteApproval({
+      machineHook: allow,
+      approvalHooks: [],
+      agentApprovalMode: (_agentId, toolName) => (toolName === 'edit_file' ? 'ask' : 'allow'),
+    });
+    await expect(byMode(request)).resolves.toBe(false);
+    await expect(byMode({ ...request, toolName: 'create_file' })).resolves.toBe(true);
+    await expect(gate({ delegated: true })).resolves.toBe(false);
+    await expect(gate({ pluginHooks: () => true })).resolves.toBe(false);
+  });
+
+  const original = `extends Node\n${Array.from({ length: 20 }, (_, i) => `var v${i} = ${i}`).join('\n')}\n`;
+  const oldText = 'var v5 = 5\nvar v6 = 6';
+  const newText = 'var v5 = 50\nvar v6 = 60\nvar v7b = 70';
+  const editArgs = JSON.stringify({
+    path: 'workspace/hello.gd',
+    edits: [{ old_text: oldText, new_text: newText }],
+  });
+  function editUpdates(runId: string, callId: string) {
+    const step = `${runId}_step`;
+    const cuts = [0, 30, 60, 75, 90, 100, editArgs.length];
+    return [
+      {
+        phase: 'run_step',
+        subagentAgentId: CODER,
+        data: { id: step, stepDetails: { tool_calls: [{ id: callId, name: 'edit_file' }] } },
+      },
+      ...cuts.slice(1).map((end, index) => ({
+        phase: 'run_step_delta',
+        subagentAgentId: CODER,
+        data: {
+          id: step,
+          delta: {
+            tool_calls: [
+              index === 0
+                ? { id: callId, name: 'edit_file', args: editArgs.slice(0, end), index: 0 }
+                : { args: editArgs.slice(cuts[index], end), index: 0 },
+            ],
+          },
+        },
+      })),
+    ];
+  }
+  const editContext = {
+    ...attachedContext,
+    codeWorkspace: {
+      ...attachedContext.codeWorkspace!,
+      operations: ['read_file', 'write_file', 'preview_edit', 'edit_file'],
+    },
+  } as CodeExecutionContext;
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  function machine(strategy = 'exact') {
+    const writes: Record<string, unknown>[] = [];
+    const previews: Record<string, unknown>[] = [];
+    const restores: Record<string, unknown>[] = [];
+    type PreviewParams = Record<string, unknown> & {
+      edits: { oldText: string; newText: string }[];
+    };
+    return {
+      writes,
+      previews,
+      restores,
+      writeWorkspaceFile: recordingWrite(writes),
+      editWorkspaceFile: async (params: Record<string, unknown>) => {
+        restores.push(params);
+        return { replacements: 1, bytesWritten: 0 } as never;
+      },
+      previewWorkspaceEdit: async (params: PreviewParams) => {
+        previews.push(params);
+        const [edit] = params.edits;
+        if (original.split(edit.oldText).length !== 2) throw new Error('EDIT_CONFLICT');
+        return {
+          content: original.replace(edit.oldText, edit.newText),
+          hasUtf8Bom: false,
+          replacements: 1,
+          matches: [{ strategy, occurrences: 1 }],
+        } as never;
+      },
+    };
+  }
+
+  it('reads the base through an exact preview_edit, then writes the edit as it streams', async () => {
+    const pc = machine();
+    registerRunLiveFileWrite({
+      runId: 'run_edit',
+      config: { agentIds: [CODER] },
+      codeExecutionContext: undefined,
+      writeWorkspaceFile: pc.writeWorkspaceFile,
+      previewWorkspaceEdit: pc.previewWorkspaceEdit,
+      editWorkspaceFile: pc.editWorkspaceFile,
+    });
+    noteLiveFileWriteApproval('run_edit', async (asked) => asked.toolName === 'edit_file');
+    noteLiveFileWriteAgentContext('run_edit', CODER, editContext);
+    for (const update of editUpdates('run_edit', 'call_edit')) {
+      observeLiveFileWrite('run_edit', update);
+      await flush();
+    }
+    expect(pc.previews).toHaveLength(1);
+    expect(pc.previews[0]).toMatchObject({
+      file_path: 'hello.gd',
+      edits: [{ oldText, newText: oldText }],
+      workspace_id: 'projet',
+    });
+    expect(pc.previews[0]).not.toHaveProperty('matching');
+    expect(pc.writes.length).toBeGreaterThan(1);
+    expect(pc.writes[pc.writes.length - 1]).toMatchObject({
+      file_path: 'hello.gd',
+      overwrite: true,
+      content: original.replace(oldText, newText),
+    });
+    const lastPreview = String(pc.writes[pc.writes.length - 1].content);
+    const count = pc.writes.length;
+    await expect(settleLiveFileWrite('call_edit')).resolves.toMatchObject({ restored: true });
+    // Put back by an edit the machine applies only to the file of the last preview.
+    expect(pc.writes).toHaveLength(count);
+    expect(pc.restores).toHaveLength(1);
+    expect(pc.restores[0]).toMatchObject({
+      file_path: 'hello.gd',
+      edits: [{ oldText: lastPreview, newText: original }],
+      expected_base_sha256: createHash('sha256').update(lastPreview, 'utf8').digest('hex'),
+      workspace_id: 'projet',
+    });
+    expect(pc.restores[0]).not.toHaveProperty('matching');
+  });
+
+  it('previews nothing from a base the machine matched otherwise than exactly', async () => {
+    const pc = machine('whitespace');
+    registerRunLiveFileWrite({
+      runId: 'run_edit_loose',
+      config: { agentIds: [CODER] },
+      codeExecutionContext: undefined,
+      writeWorkspaceFile: pc.writeWorkspaceFile,
+      previewWorkspaceEdit: pc.previewWorkspaceEdit,
+      editWorkspaceFile: pc.editWorkspaceFile,
+    });
+    noteLiveFileWriteApproval('run_edit_loose', async () => true);
+    noteLiveFileWriteAgentContext('run_edit_loose', CODER, editContext);
+    for (const update of editUpdates('run_edit_loose', 'call_edit_loose')) {
+      observeLiveFileWrite('run_edit_loose', update);
+      await flush();
+    }
+    expect(pc.previews).toHaveLength(1);
+    expect(pc.writes).toEqual([]);
+  });
+
+  /** Streams an edit under a child's lease, ends the lease as `ending` says, then stops the child. */
+  async function stopUnderLease(runId: string, ending: 'stopped' | 'lost to a successor') {
+    const pc = machine();
+    // The client refuses any request while the generation no longer owns its dispatch.
+    const leased =
+      <T extends (params: never) => Promise<unknown>>(call: T) =>
+      async (params: Parameters<T>[0]) => {
+        if (!canDispatchWorkspaceRequest()) throw new Error('generation_lease_unavailable');
+        return call(params);
+      };
+    registerRunLiveFileWrite({
+      runId,
+      config: { agentIds: [CODER] },
+      codeExecutionContext: undefined,
+      writeWorkspaceFile: leased(pc.writeWorkspaceFile) as never,
+      previewWorkspaceEdit: leased(pc.previewWorkspaceEdit) as never,
+      editWorkspaceFile: leased(pc.editWorkspaceFile) as never,
+    });
+    noteLiveFileWriteApproval(runId, async () => true);
+    noteLiveFileWriteAgentContext(runId, CODER, editContext);
+    let owned = true;
+    let lost = false;
+    const lease = {
+      canDispatch: () => owned,
+      canDispatchDetached: () => owned,
+      lost: () => lost,
+    };
+    const streamed = editUpdates(runId, `${runId}_call`);
+    for (const update of streamed.slice(0, -1)) {
+      withDetachedWorkspaceDispatch(lease, () => observeLiveFileWrite(runId, update));
+      await flush();
+    }
+    expect(pc.writes.length).toBeGreaterThan(0);
+    // The child's lease ends at once, then the SDK reports the error.
+    owned = false;
+    lost = ending === 'lost to a successor';
+    withDetachedWorkspaceDispatch(lease, () =>
+      observeLiveFileWrite(runId, { phase: 'error', subagentAgentId: CODER }),
+    );
+    for (let tick = 0; tick < 5; tick += 1) await flush();
+    return pc;
+  }
+
+  it('puts the original back when a stopped child has lost its dispatch lease', async () => {
+    const pc = await stopUnderLease('run_edit_stop', 'stopped');
+    expect(pc.restores).toHaveLength(1);
+    expect(pc.restores[0]).toMatchObject({ edits: [{ newText: original }] });
+  });
+
+  it('never puts the original back once a successor took the lease: its edit may equal the preview', async () => {
+    const pc = await stopUnderLease('run_edit_successor', 'lost to a successor');
+    expect(pc.restores).toEqual([]);
+  });
+
+  it('tells a lease lost to a successor from a stopped one', async () => {
+    jest.useFakeTimers();
+    try {
+      const stopped = new AbortController();
+      const stoppedLease = monitorProviderLease({
+        ttlMs: 90,
+        startedAt: performance.now(),
+        signal: stopped.signal,
+        renew: async () => true,
+        lost: () => undefined,
+      });
+      stopped.abort();
+      expect(stoppedLease.canDispatch()).toBe(false);
+      expect(stoppedLease.lost()).toBe(false);
+      const replacedLease = monitorProviderLease({
+        ttlMs: 90,
+        startedAt: performance.now(),
+        signal: new AbortController().signal,
+        renew: async () => false,
+        lost: () => undefined,
+      });
+      await jest.advanceTimersByTimeAsync(40);
+      expect(replacedLease.lost()).toBe(true);
+      stoppedLease.stop();
+      replacedLease.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('neither reads nor writes when the gate is closed, nor without preview_edit', async () => {
+    const pc = machine();
+    for (const [runId, context, allowed] of [
+      ['run_edit_ask', editContext, false],
+      ['run_edit_no_preview', attachedContext, true],
+    ] as const) {
+      registerRunLiveFileWrite({
+        runId,
+        config: { agentIds: [CODER] },
+        codeExecutionContext: undefined,
+        writeWorkspaceFile: pc.writeWorkspaceFile,
+        previewWorkspaceEdit: pc.previewWorkspaceEdit,
+        editWorkspaceFile: pc.editWorkspaceFile,
+      });
+      noteLiveFileWriteApproval(runId, async () => allowed);
+      noteLiveFileWriteAgentContext(runId, CODER, context);
+      for (const update of editUpdates(runId, `${runId}_call`)) {
+        observeLiveFileWrite(runId, update);
+        await flush();
+      }
+      await settleLiveFileWrite(`${runId}_call`);
+    }
+    expect(pc.previews).toEqual([]);
+    expect(pc.writes).toEqual([]);
   });
 });

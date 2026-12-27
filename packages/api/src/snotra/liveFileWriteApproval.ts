@@ -6,14 +6,18 @@
  * target, which reaches the handlers, so `createRun` can import it without a cycle.
  */
 import type { HookCallback } from '@librechat/agents';
+import type { LiveFileWriteRequest, StreamedToolName } from './liveFileWrite';
 import type { ResolvedToolApprovalHook } from '~/agents/hitl/hooks';
-import type { LiveFileWriteRequest } from './liveFileWrite';
 import { resolvedToolApprovalHooksCanMatch } from '~/agents/hitl/hooks';
 import { LIVE_FILE_WRITE_IDLE_TTL_MS } from './liveFileWrite';
 
-/** Whether the run would let this preview's agent write this file without asking. */
+/**
+ * Whether the run would let this preview's agent write this file with this tool without asking;
+ * the tool is `create_file` when not given.
+ */
 export type LiveFileWriteApproval = (
-  request: Pick<LiveFileWriteRequest, 'agentId' | 'filePath'>,
+  request: Pick<LiveFileWriteRequest, 'agentId' | 'filePath'> &
+    Partial<Pick<LiveFileWriteRequest, 'toolName'>>,
 ) => Promise<boolean>;
 
 type ApprovalEntry = { approval?: LiveFileWriteApproval; lastUsed: number };
@@ -74,7 +78,8 @@ function compiles(matcher: string | undefined): boolean {
  * whose own `create_file` approval mode (agent editor) is set to anything but `allow`, the
  * remembering modes included, since a remembered approval is checked only on the real call. The skill
  * learning hook needs no check of its own: it asks only for a skill file, which the machine's
- * policy already asks about.
+ * policy already asks about. An `edit_file` preview goes through the same checks, each one asked
+ * about `edit_file` (27/12).
  */
 export function createLiveFileWriteApproval(input: {
   /** The run's `createAttachedCodeEnvironmentPolicyHook`, which reads the live mode. */
@@ -86,23 +91,23 @@ export function createLiveFileWriteApproval(input: {
   delegated?: boolean;
   /** Whether plugin hooks are installed now (`getPluginHookSource()?.hasHooks()`). */
   pluginHooks?: () => boolean;
-  /** The agent's `tool_options.create_file.approval_mode`, read by the agent approval session hook. */
-  agentApprovalMode?: (agentId: string) => string | undefined;
+  /** The agent's `tool_options.<tool>.approval_mode`, read by the agent approval session hook. */
+  agentApprovalMode?: (agentId: string, toolName: StreamedToolName) => string | undefined;
 }): LiveFileWriteApproval {
   const { machineHook, policyHook, approvalHooks, delegated, pluginHooks, agentApprovalMode } =
     input;
-  return async ({ agentId, filePath }) => {
+  return async ({ agentId, filePath, toolName = 'create_file' }) => {
     if (machineHook == null || delegated === true || pluginHooks?.() === true) return false;
-    const agentMode = agentApprovalMode?.(agentId);
+    const agentMode = agentApprovalMode?.(agentId, toolName);
     if (agentMode != null && agentMode !== 'allow') return false;
-    if (resolvedToolApprovalHooksCanMatch(approvalHooks, ['create_file'], agentId)) return false;
+    if (resolvedToolApprovalHooksCanMatch(approvalHooks, [toolName], agentId)) return false;
     if (approvalHooks.some((hook) => scopesAgent(hook, agentId) && !compiles(hook.matcher)))
       return false;
     const call = {
       hook_event_name: 'PreToolUse',
       runId: '',
       executingAgentId: agentId,
-      toolName: 'create_file',
+      toolName,
       toolInput: { path: `workspace/${filePath}` },
       toolUseId: '',
     } as PreToolUseInput;

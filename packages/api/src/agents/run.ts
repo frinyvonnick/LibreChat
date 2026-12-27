@@ -3982,7 +3982,8 @@ export async function createRun({
       : undefined,
     (input) => signInTools.covers(input),
   );
-  // Fork (snotra) live-file-write: a preview writes only where the real create_file would not ask.
+  // Fork (snotra) live-file-write: a preview writes only where the real create_file or edit_file
+  // would not ask.
   noteLiveFileWriteApproval(
     resolvedRunId,
     createLiveFileWriteApproval({
@@ -3997,9 +3998,9 @@ export async function createRun({
       approvalHooks: programmaticApprovalHooks,
       delegated: grantExecution != null || granted === true,
       pluginHooks: () => getPluginHookSource()?.hasHooks() === true,
-      agentApprovalMode: (agentId) =>
+      agentApprovalMode: (agentId, toolName) =>
         (resolvedApprovalAgents.get(agentId) ?? codeFileAgents.get(agentId))?.tool_options?.[
-          CREATE_FILE_TOOL_NAME
+          toolName
         ]?.approval_mode,
     }),
   );

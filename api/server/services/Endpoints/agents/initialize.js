@@ -376,6 +376,8 @@ const initializeClientWithProvider = async ({
     codeExecutionContext: primaryConfig?.codeExecutionContext,
     primaryAgentId: primaryConfig?.id,
     writeWorkspaceFile: toolExecuteOptions?.writeWorkspaceFile,
+    previewWorkspaceEdit: toolExecuteOptions?.previewWorkspaceEdit,
+    editWorkspaceFile: toolExecuteOptions?.editWorkspaceFile,
     req,
   });
 

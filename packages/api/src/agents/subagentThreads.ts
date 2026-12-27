@@ -2011,6 +2011,8 @@ export class SubagentThreadTaskStore extends InMemorySubagentTaskStore {
                 {
                   canDispatch: () => !lease.settling && ownsLease() && canDetach(),
                   canDispatchDetached: () => (completed || ownsLease()) && canDetach(),
+                  // Fork (snotra) live-file-write: lost to a successor, not merely stopped.
+                  lost: () => lease.shared?.lost === true || parent?.lost?.() === true,
                 },
                 () =>
                   runWithDetachedSubagentUsage(detachedUsage, () =>

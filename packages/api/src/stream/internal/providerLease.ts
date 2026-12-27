@@ -4,6 +4,11 @@ import { getGenerationWrites } from '@librechat/data-schemas';
 export type WorkspaceDispatchLease = {
   canDispatch: () => boolean;
   canDispatchDetached: () => boolean;
+  /**
+   * Fork (snotra) live-file-write: true once a successor may own the generation, unlike a stop.
+   * The restore of a stopped edit preview goes out only while it is false.
+   */
+  lost?: () => boolean;
 };
 
 const workspaceDispatchLeases = new WeakMap<object, WorkspaceDispatchLease>();
@@ -88,9 +93,15 @@ export function monitorProviderLease({
   unreachable?: (error: unknown) => void;
   signal: AbortSignal;
   completed?: () => boolean;
-}): WorkspaceDispatchLease & { stop: () => void; beginDrain: () => (marked: boolean) => void } {
+}): WorkspaceDispatchLease & {
+  stop: () => void;
+  beginDrain: () => (marked: boolean) => void;
+  lost: () => boolean;
+} {
   const interval = Math.max(1, Math.floor(ttlMs / 3));
   let stopped = false;
+  // Fork (snotra) live-file-write: Redis answered 0, so a successor or a revoked pause took over.
+  let replaced = false;
   let drain: { confirmed: boolean } | undefined;
   let reachable = true;
   // Start the local proof at send time, before Redis can establish its deadline.
@@ -130,6 +141,7 @@ export function monitorProviderLease({
         if (stopped) return;
         if (!ok) {
           stop();
+          replaced = true;
           return lost();
         }
         reachable = true;
@@ -151,6 +163,7 @@ export function monitorProviderLease({
     canDispatch,
     canDispatchDetached: () =>
       drain == null ? !stopped && ownsLease() : drain.confirmed || ownsLease(),
+    lost: () => replaced,
   };
 }
 
