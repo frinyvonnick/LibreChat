@@ -3270,7 +3270,7 @@ Test : [`packages/api/src/snotra/commandTimeout.snotra.spec.ts`](packages/api/sr
 
 Slug : typecheck-heap-8-gb
 
-Sans Bun, `scripts/typecheck.mts` lance `tsc` avec la mémoire par défaut de Node. Le 27/12, le pre-push a cassé : `tsc` de `packages/api` a manqué de mémoire vers 4 Go. Avec 8 Go, il passe, avec un pic mesuré à 6,4 Go. `resolveTypecheck`, que lancent aussi les contrôles statiques, donne maintenant `--max-old-space-size=8192` au processus `tsc`, sauf si `NODE_OPTIONS` fixe déjà une taille. `bun check` ne change pas.
+Sans Bun, `scripts/typecheck.mts` lance `tsc` avec la mémoire par défaut de Node. Le 27/12, le pre-push a cassé : `tsc` de `packages/api` a manqué de mémoire vers 4 Go. Avec 8 Go, il passe, avec un pic mesuré à 6,4 Go. `resolveTypecheck`, que lancent aussi les contrôles statiques, donne maintenant `--max-old-space-size=8192` au processus `tsc`, sauf si `NODE_OPTIONS` fixe déjà une taille, avec des tirets ou des soulignés. `bun check` ne change pas. Code : [`scripts/snotra/typecheckHeap.mts`](scripts/snotra/typecheckHeap.mts), branché par un import et un appel dans `scripts/typecheck.mts`.
 
 #### Scénario : tsc reçoit 8 Go
 
@@ -3278,12 +3278,12 @@ Sans Bun, `scripts/typecheck.mts` lance `tsc` avec la mémoire par défaut de No
 - Quand la vérification des types lance `tsc`
 - Alors `tsc` tourne avec 8 Go de tas
 
-Test : [`scripts/typecheck.test.mts`](scripts/typecheck.test.mts) (« tsc gets an 8 GB heap by default (fork snotra) »)
+Test : [`scripts/snotra/typecheckHeap.test.mts`](scripts/snotra/typecheckHeap.test.mts) (« tsc gets an 8 GB heap when NODE_OPTIONS sets none » ; « the typecheck script starts tsc with the 8 GB heap »)
 
 #### Scénario : une taille posée par NODE_OPTIONS gagne
 
-- Étant donné `NODE_OPTIONS` qui fixe `--max-old-space-size`
+- Étant donné `NODE_OPTIONS` qui fixe `--max-old-space-size` ou `--max_old_space_size`
 - Quand la vérification des types lance `tsc`
 - Alors `tsc` garde cette taille, et rien n'est ajouté
 
-Test : [`scripts/typecheck.test.mts`](scripts/typecheck.test.mts) (« a heap size set in NODE_OPTIONS wins over the 8 GB default (fork snotra) »)
+Test : [`scripts/snotra/typecheckHeap.test.mts`](scripts/snotra/typecheckHeap.test.mts) (« a heap size set in NODE_OPTIONS wins, in either spelling Node accepts » ; « the typecheck script keeps the heap size NODE_OPTIONS sets »)
