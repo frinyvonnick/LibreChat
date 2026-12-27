@@ -1,8 +1,8 @@
-import { getCodeBridgeWorkerStatus } from '../code/bridge';
 import {
   resolveAttachedWorkspaceCommandTimeoutDefault,
   resolveAttachedWorkspaceCommandTimeoutMax,
 } from '../code/command';
+import { getCodeBridgeWorkerStatus } from '../code/bridge';
 
 /**
  * Fork (snotra) command-timeout-30-minutes: a full gate of the Snotra repository runs for about
