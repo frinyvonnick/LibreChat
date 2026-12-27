@@ -15,6 +15,7 @@ import SearchAction from '../../../Search/Action';
 import FileContext from '../../../FileContext';
 import FileSearch from '../../../FileSearch';
 import CodeFiles from '../../../Code/Files';
+import ComputerTools from '~/snotra/ComputerTools';
 import { useLocalize } from '~/hooks';
 
 interface Props {
@@ -180,6 +181,7 @@ export default function BuiltinSection({
     body = (
       <div className="flex flex-col gap-4">
         <CodeSettings />
+        <ComputerTools />
         <CodeBackground />
         <CodeFiles agent_id={agentId} files={codeFiles} />
       </div>

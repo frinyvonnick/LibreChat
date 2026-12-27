@@ -148,6 +148,8 @@ export type ToolOptions = {
    * @default false
    */
   describe_intent?: boolean;
+  /** Fork (snotra): `false` withdraws one tool of the PC from the agent (`snotra/computerTools`). */
+  enabled?: boolean;
 };
 
 /**

@@ -167,6 +167,7 @@ import { getGoogleInputTokenLimit } from '~/endpoints/google/llm';
 import { registerArtifactTools } from '~/exhibit/tools/register';
 import { ContentFilterError } from '../middleware/contentFilter';
 import { streamedFileToolSurface } from '~/snotra/liveFileWrite';
+import { withdrawComputerTools } from '~/snotra/computerTools';
 import { resolveToolRoleGrants } from '~/tools/rolePermissions';
 import { createRequestAgentExecutionContext } from './runtime';
 import { resolveTurnDeliveryRouting } from './files/delivery';
@@ -2784,6 +2785,11 @@ export async function initializeAgent(
       recordCapabilityToolNames(AgentCapabilities.skills, fileAuthoringResult.toolNames);
     }
   }
+  toolDefinitions = withdrawComputerTools({
+    toolDefinitions,
+    toolRegistry,
+    toolOptions: agent.tool_options,
+  });
 
   let intentToolNames: string[] | undefined;
   let semanticIntentToolNames: string[] | undefined;
@@ -3038,6 +3044,11 @@ export async function initializeAgent(
     activeSkillNames = skillResult.activeSkillNames;
     recordCapabilityToolNames(AgentCapabilities.skills, skillResult.toolNames);
   }
+  toolDefinitions = withdrawComputerTools({
+    toolDefinitions,
+    toolRegistry,
+    toolOptions: agent.tool_options,
+  });
 
   /**
    * Intent labels run LAST, after every registration step — the skill

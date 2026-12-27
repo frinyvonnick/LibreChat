@@ -340,6 +340,12 @@ export function createOwnedToolEndHandler(
 
 export interface ToolExecuteOptions {
   turnUsage?: TurnUsage;
+  /** Fork (snotra): refuses a call the executing agent may not make, before anything loads. */
+  refuseToolCall?: (
+    toolCall: ToolCallRequest,
+    agentId?: string,
+    executionContext?: SubagentExecutionContext,
+  ) => ToolExecuteResult | undefined;
   /** Host observer, called only after authoring has bound an authorized identity. */
   onSkillAuthored?: (binding: Pick<AuthoredSkillBinding, 'name' | 'id' | 'primed'>) => void;
   /** Host-captured authority ceiling, never runnable/model metadata. */
@@ -6182,7 +6188,9 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
             const preloadedNameBlocks = new Map<ToolCallRequest, ToolExecuteResult>();
             const allowedToolCalls: ToolCallRequest[] = [];
             for (const tc of toolCalls) {
-              const filteredName = filteredToolArgumentsResult(tc, sourceReq, undefined);
+              const filteredName =
+                filteredToolArgumentsResult(tc, sourceReq, undefined) ??
+                handlerOptions.refuseToolCall?.(tc, agentId, executionContext);
               if (filteredName != null) {
                 preloadedNameBlocks.set(tc, filteredName);
               } else {

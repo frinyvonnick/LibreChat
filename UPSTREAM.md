@@ -3098,3 +3098,62 @@ Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/
 - Alors l'envoi part vers l'adresse de ce serveur, avec ses en-têtes résolus pour la personne (secret de l'appelant, `{{LIBRECHAT_USER_ID}}`) ; sans réglage, sans ce serveur ou sans personne, rien n'est enregistré ni envoyé
 
 Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« sends act_stream to the MCP server of the yaml, with its headers resolved for the person » ; « registers nothing without config, without the named server, or without a person ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the Actor agents, the MCP server and the request timeout » ; « refuses no agent, no server, a timeout that is not a positive integer, or an unknown key »)
+
+### Fonctionnalité : un agent reçoit seulement les outils du PC cochés pour lui
+
+Slug : computer-tool-boxes
+
+Dans l'amont, cocher `execute_code` donne d'un bloc tous les outils du PC : lire, créer et
+modifier un fichier, lister, chercher, lancer une commande (`bash_tool`), appeler des outils depuis
+une commande ou du code, créer et retirer un arbre de travail. Le fork les présente comme le
+constructeur présente les outils d'un serveur MCP : une case par outil, dans le dialogue de
+l'outil d'exécution de code (décision du 27/12, sur le modèle du serveur MCP officiel
+`filesystem`). Toutes les cases partent cochées : un agent qui coche seulement `execute_code`
+reçoit ce qu'il recevait. Une case décochée s'enregistre en `tool_options.<outil>.enabled =
+false`, comme les autres options par outil. L'outil n'est alors ni proposé au modèle, ni exécuté
+par le serveur si le modèle l'appelle quand même : le refus part avant tout chargement, pour
+l'agent qui fait l'appel, sous-agent compris. Les opérations de la machine ne changent pas : le
+mode d'accès (« Accès complet » compris) lit toujours la même machine, et ne rend pas un outil
+retiré. La liste vit dans `packages/data-provider/src/snotra/computerTools.ts`, le retrait et le
+refus dans `packages/api/src/snotra/computerTools.ts`, les cases dans
+`client/src/snotra/ComputerTools.tsx`.
+
+#### Scénario : un agent restreint ne voit pas l'outil de commande
+
+- Étant donné un agent rattaché au PC dont seules les cases lire, créer et modifier restent cochées
+- Quand son tour démarre
+- Alors son modèle reçoit `read_file`, `create_file` et `edit_file`, et rien d'autre du PC : ni `bash_tool`, ni la liste, ni la recherche, y compris quand le catalogue de skills réenregistre ses outils
+
+Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« offers neither the command tool nor the unchecked tools to a restricted agent »)
+
+#### Scénario : un agent qui coche seulement `execute_code` garde tout
+
+- Étant donné un agent rattaché au PC sans case décochée (Ordinateur, l'Acteur, Coder)
+- Quand son tour démarre
+- Alors son modèle reçoit tous les outils du PC, comme avant
+
+Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« keeps every tool of the PC for an agent that only checks execute_code ») ; [`packages/data-provider/src/snotra/computerTools.snotra.spec.ts`](packages/data-provider/src/snotra/computerTools.snotra.spec.ts) (« keeps every tool when nothing is unchecked, as `execute_code` alone did »)
+
+#### Scénario : un appel à un outil retiré est refusé par le serveur
+
+- Étant donné un agent dont la case `bash_tool` est décochée
+- Quand son modèle appelle `bash_tool` quand même
+- Alors le serveur répond une erreur qui nomme l'outil, sans rien charger ni exécuter ; sous un parent qui a tous les outils, le refus vise le sous-agent seul
+
+Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« is refused on the server, even though the model was never offered it » ; « leaves a kept tool to run as before ») ; [`packages/api/src/agents/chat/tools.snotra.spec.ts`](packages/api/src/agents/chat/tools.snotra.spec.ts) (« refuses the command to the restricted subagent and lets the parent run it »)
+
+#### Scénario : l'« Accès complet » marche avec Coder léger en sous-agent
+
+- Étant donné une conversation d'Ordinateur en « Accès complet », avec Coder léger restreint en sous-agent
+- Quand Coder léger écrit un fichier, puis appelle `bash_tool`
+- Alors le mode est accepté et l'écriture passe sans carte ; la commande reste refusée ; la machine garde ses opérations
+
+Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« still accepts full access, and lets the subagent write without asking » ; « does not give the subagent back a command full access would allow » ; « leaves the machine's operations alone, so the access mode reads the same machine ») ; non joué en navigateur ni sur le PC
+
+#### Scénario : le constructeur d'agents montre une case par outil du PC
+
+- Étant donné le dialogue de l'outil d'exécution de code d'un agent
+- Quand la personne décoche « Lancer une commande », puis recoche une case
+- Alors seule l'option `enabled: false` de `bash_tool` s'ajoute, les autres options de l'outil restent ; une case recochée ne laisse aucune trace ; la case décochée survit à l'enregistrement
+
+Test : [`client/src/snotra/ComputerTools.spec.tsx`](client/src/snotra/ComputerTools.spec.tsx) (« checks every tool of an agent that only has execute_code » ; « unchecking the command tool withdraws it and only it » ; « checking a withdrawn tool again gives it back and leaves no trace ») ; [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« survives the validation of the saved tool options ») ; non joué en navigateur

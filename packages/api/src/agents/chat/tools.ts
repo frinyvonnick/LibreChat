@@ -28,6 +28,7 @@ import { isStableContextEnabled } from '~/agents/promptCache';
 import { getMCPRequestContext } from '~/mcp/request';
 import { readEventBinding } from './origin';
 import { readChatTurnState } from './state';
+import { refuseWithdrawnComputerTool } from '~/snotra/computerTools';
 
 /** What a run keeps per agent for its tools: the run-file context plus the MCP lookup fields. */
 export interface ChatToolContext extends RunFileToolContext, WorkspaceAttachmentToolContext {
@@ -280,6 +281,14 @@ export function createChatTools<TToolContext extends ChatToolContext>(
     skillCalls: new Map(),
     ordinaryToolCancellation: run.ordinaryToolCancellation,
     backgroundCompletionResultMaxChars: run.backgroundCompletionResultMaxChars,
+    refuseToolCall: (toolCall, agentId, executionContext) =>
+      refuseWithdrawnComputerTool(
+        toolCall,
+        (
+          getRoutedToolContext(agentId, executionContext) ??
+          requireRunFiles().getContext(agentId ?? '', executionContext)
+        )?.agent,
+      ),
     loadTools: async (
       toolNames,
       agentId,
