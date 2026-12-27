@@ -3191,3 +3191,17 @@ Test : [`packages/api/src/mcp/apps/controller.snotra.spec.ts`](packages/api/src/
 - Alors elle reçoit un 500 au message générique, et la panne est journalisée
 
 Test : [`packages/api/src/mcp/apps/controller.snotra.spec.ts`](packages/api/src/mcp/apps/controller.snotra.spec.ts) (« still hides a server fault behind the fallback message, and logs it »)
+
+### Fonctionnalité : aucun script de CDN ne s'ajoute au bac à sable des MCP Apps
+
+Slug : mcp-app-sandbox-no-transform
+
+Cloudflare injecte sa détection JavaScript (`main.js` du dossier `jsd` de sa plateforme de défis) dans toute page HTML du domaine. Dans le bac à sable, servi avec `connect-src 'none'`, ce script tente une connexion et le navigateur lève une violation de CSP à chaque ouverture d'une App (recette de prod du 27/12, bac dédié de canvas-drop ; mesuré le même jour sur le bac partagé aussi : le HTML reçu porte le script, avec l'identifiant `CF-RAY` de la réponse). Le bac répond maintenant avec `Cache-Control: no-transform`, que la documentation de Cloudflare donne pour « ne pas injecter » ce script. La CSP du bac ne change pas : aucune origine n'est ouverte.
+
+#### Scénario : le bac interdit toute transformation de sa page
+
+- Étant donné le bac à sable d'une MCP App
+- Quand un navigateur le charge à travers un proxy qui réécrit les pages
+- Alors la réponse porte `no-transform` en plus de `no-store`, et le proxy n'y ajoute rien
+
+Test : [`packages/api/src/mcp/__tests__/sandbox.snotra.spec.ts`](packages/api/src/mcp/__tests__/sandbox.snotra.spec.ts) (« forbids any transformation, so no script is injected under its strict policy ») ; prod : non vérifié, après la mise en service télécharger le bac dédié de canvas-drop et compter les occurrences de « cdn-cgi » dans le HTML reçu (attendu : zéro), puis rouvrir un panneau canvas-drop sans violation de CSP

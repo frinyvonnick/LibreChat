@@ -102,7 +102,8 @@ export function buildSandboxResponse({
   const headers: Record<string, string | string[]> = {
     'Content-Type': 'text/html; charset=utf-8',
     // Required, not merely hygienic: the per-resource policy below varies per request.
-    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    // Fork (snotra): `no-transform` keeps a CDN from injecting a script under this policy.
+    'Cache-Control': 'no-store, no-cache, must-revalidate, no-transform',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'Cross-Origin-Resource-Policy': ancestors ? 'cross-origin' : 'same-origin',
