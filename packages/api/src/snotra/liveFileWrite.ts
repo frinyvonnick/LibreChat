@@ -25,7 +25,7 @@ const STREAMED_TOOL_NAME = 'create_file';
 /** The prefix every attached-workspace path carries (`attachedWorkspaceAuthoringPath`). */
 const WORKSPACE_PREFIX = 'workspace/';
 /** A writer, a call or a settled call unused this long is forgotten: the SDK ends a child at 30 minutes. */
-export const LIVE_FILE_WRITE_IDLE_TTL_MS = 35 * 60 * 1000;
+export const LIVE_FILE_WRITE_IDLE_TTL_MS: number = 35 * 60 * 1000;
 
 /**
  * `agentId` is the agent whose call streams and `subagentRunId` the child run that makes it, so
