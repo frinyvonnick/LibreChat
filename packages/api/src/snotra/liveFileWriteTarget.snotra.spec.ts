@@ -347,3 +347,39 @@ describe('createLiveFileWriteApproval, second review of 27/12', () => {
     ).resolves.toBe(false);
   });
 });
+
+describe('createLiveFileWriteApproval, third review of 27/12', () => {
+  const settings = new Map([
+    [
+      CODER,
+      {
+        configSchema: {
+          permissions: { fileWrite: { default: 'allow', allowed: ['ask', 'allow', 'deny'] } },
+        },
+      } as never,
+    ],
+  ]);
+  const machineHook = createAttachedCodeEnvironmentPolicyHook(new Set([CODER]), settings);
+  const request = { agentId: CODER, filePath: 'scripts/a.gd' };
+
+  it('allows none when the agent asks for create_file, or remembers approvals for it', async () => {
+    for (const mode of ['ask', 'chat', 'always'] as const) {
+      await expect(
+        createLiveFileWriteApproval({
+          machineHook,
+          approvalHooks: [],
+          agentApprovalMode: () => mode,
+        })(request),
+      ).resolves.toBe(false);
+    }
+    for (const mode of ['allow', undefined] as const) {
+      await expect(
+        createLiveFileWriteApproval({
+          machineHook,
+          approvalHooks: [],
+          agentApprovalMode: () => mode,
+        })(request),
+      ).resolves.toBe(true);
+    }
+  });
+});

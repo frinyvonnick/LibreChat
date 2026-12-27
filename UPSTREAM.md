@@ -2764,8 +2764,9 @@ doit autoriser l'écriture sans demander ; la politique statique d'approbation n
 ni refuser `create_file` ; aucun crochet d'approbation ne doit pouvoir viser `create_file` pour
 cet agent, ni porter un filtre de nom d'outil invalide. Un run sous délégation (tâche planifiée,
 clé d'API) n'en a aucun, car la politique de sa délégation peut demander ou refuser tout outil ;
-un run pendant que des crochets de plugin sont installés non plus. En mode `ask`, ou sur une
-machine qui demande, aucun aperçu ne part.
+un run pendant que des crochets de plugin sont installés non plus, ni un agent dont le mode
+d'approbation de `create_file` (éditeur d'agents) est autre que « autoriser », modes « se
+souvenir » compris. En mode `ask`, ou sur une machine qui demande, aucun aperçu ne part.
 
 Pour ces agents seulement, le `create_file` nomme son contenu `text` et rend `overwrite`
 obligatoire, dans la copie de leurs outils que voit leur modèle ; les définitions partagées et
@@ -2793,10 +2794,10 @@ Test : [`packages/api/src/snotra/liveFileWrite.snotra.spec.ts`](packages/api/src
 #### Scénario : un aperçu n'écrit que là où le vrai appel ne demanderait rien
 
 - Étant donné un agent de `snotra.liveFileWrite`
-- Quand la machine demande avant d'écrire, que le mode lu au moment de l'aperçu est `ask`, que la politique statique demande pour `create_file`, qu'un crochet d'approbation peut viser `create_file` pour cet agent ou porte un filtre invalide, que le run tourne sous une délégation, que des crochets de plugin sont installés, ou que le run n'a déposé aucune approbation
+- Quand la machine demande avant d'écrire, que le mode lu au moment de l'aperçu est `ask`, que la politique statique demande pour `create_file`, qu'un crochet d'approbation peut viser `create_file` pour cet agent ou porte un filtre invalide, que le run tourne sous une délégation, que des crochets de plugin sont installés, que l'agent règle `create_file` sur un autre mode que « autoriser », ou que le run n'a déposé aucune approbation
 - Alors aucun aperçu n'est écrit ; un mode resserré pendant l'appel arrête les aperçus suivants
 
-Test : [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« writes no preview while nothing said the run allows file writes » ; « asks the run at each preview, so a mode narrowed mid-call stops the previews » ; « allows a preview only where the machine allows the write without asking » ; « allows none without a machine hook, nor when the run reads the mode as ask » ; « allows none while a tool approval hook can see create_file for that agent, or the policy asks » ; « allows none in a run under a grant, whose policy may ask or deny create_file » ; « allows none while plugin hooks are installed, read at each preview » ; « allows none while a hook for that agent has a matcher that does not compile »)
+Test : [`packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts`](packages/api/src/snotra/liveFileWriteTarget.snotra.spec.ts) (« writes no preview while nothing said the run allows file writes » ; « asks the run at each preview, so a mode narrowed mid-call stops the previews » ; « allows a preview only where the machine allows the write without asking » ; « allows none without a machine hook, nor when the run reads the mode as ask » ; « allows none while a tool approval hook can see create_file for that agent, or the policy asks » ; « allows none in a run under a grant, whose policy may ask or deny create_file » ; « allows none while plugin hooks are installed, read at each preview » ; « allows none while a hook for that agent has a matcher that does not compile » ; « allows none when the agent asks for create_file, or remembers approvals for it »)
 
 #### Scénario : un fichier existant n'est jamais écrasé par un aperçu sans accord de l'appel
 

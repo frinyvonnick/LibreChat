@@ -70,7 +70,9 @@ function compiles(matcher: string | undefined): boolean {
  * see `create_file` for that agent, since such a hook decides on the whole call, which a preview
  * does not have yet, nor one whose matcher does not compile (the original check would skip it).
  * A run under a grant (a schedule, an API key) gets none, since its grant policy may ask or deny
- * any tool; nor does a run while plugin hooks are installed, read at each preview. The skill
+ * any tool; nor does a run while plugin hooks are installed, read at each preview; nor an agent
+ * whose own `create_file` approval mode (agent editor) is set to anything but `allow`, the
+ * remembering modes included, since a remembered approval is checked only on the real call. The skill
  * learning hook needs no check of its own: it asks only for a skill file, which the machine's
  * policy already asks about.
  */
@@ -84,10 +86,15 @@ export function createLiveFileWriteApproval(input: {
   delegated?: boolean;
   /** Whether plugin hooks are installed now (`getPluginHookSource()?.hasHooks()`). */
   pluginHooks?: () => boolean;
+  /** The agent's `tool_options.create_file.approval_mode`, read by the agent approval session hook. */
+  agentApprovalMode?: (agentId: string) => string | undefined;
 }): LiveFileWriteApproval {
-  const { machineHook, policyHook, approvalHooks, delegated, pluginHooks } = input;
+  const { machineHook, policyHook, approvalHooks, delegated, pluginHooks, agentApprovalMode } =
+    input;
   return async ({ agentId, filePath }) => {
     if (machineHook == null || delegated === true || pluginHooks?.() === true) return false;
+    const agentMode = agentApprovalMode?.(agentId);
+    if (agentMode != null && agentMode !== 'allow') return false;
     if (resolvedToolApprovalHooksCanMatch(approvalHooks, ['create_file'], agentId)) return false;
     if (approvalHooks.some((hook) => scopesAgent(hook, agentId) && !compiles(hook.matcher)))
       return false;

@@ -3936,6 +3936,8 @@ export async function createRun({
     grantPolicy?.registerAgent(agent);
     addMCPToolAliases(added.mcpToolAliases);
   });
+  /** Fork (snotra) live-file-write: agents resolved while the run goes, with their tool options. */
+  const resolvedApprovalAgents = new Map<string, RunAgent>();
   const programmaticApprovalHooks =
     resolvedToolApprovalHooks ??
     buildToolApprovalHooks({
@@ -3995,6 +3997,10 @@ export async function createRun({
       approvalHooks: programmaticApprovalHooks,
       delegated: grantExecution != null || granted === true,
       pluginHooks: () => getPluginHookSource()?.hasHooks() === true,
+      agentApprovalMode: (agentId) =>
+        (resolvedApprovalAgents.get(agentId) ?? codeFileAgents.get(agentId))?.tool_options?.[
+          CREATE_FILE_TOOL_NAME
+        ]?.approval_mode,
     }),
   );
   approvalWiring?.hooks.register('PostToolUse', { hooks: [agentApprovalSession.rememberHook] });
@@ -4046,6 +4052,7 @@ export async function createRun({
       guarded: attachedHook != null && approvalWiring != null,
     });
     agentApprovalSession.addAgent(resolvedAgent);
+    resolvedApprovalAgents.set(resolvedAgent.id, resolvedAgent); // Fork (snotra) live-file-write
     grantPolicy?.registerAgent(resolvedAgent);
     signInTools.addAgent(resolvedAgent);
     for (const agentId of collectNativeEditFileAgentIds([resolvedAgent])) {
