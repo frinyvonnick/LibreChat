@@ -6,9 +6,9 @@
 import { z } from 'zod';
 import { tool } from '@langchain/core/tools';
 import { logger } from '@librechat/data-schemas';
+import { HumanMessage } from '@langchain/core/messages';
 import { ChatGenerationChunk } from '@langchain/core/outputs';
 import { AIMessageChunk } from '@librechat/agents/langchain/messages';
-import { HumanMessage } from '@langchain/core/messages';
 import {
   Constants,
   FakeChatModel,
@@ -16,11 +16,11 @@ import {
   InMemorySubagentTaskStore,
   Providers,
 } from '@librechat/agents';
-import type { EventHandler } from '@librechat/agents';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
+import type { EventHandler } from '@librechat/agents';
+import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
 import { createToolExecuteHandler } from '~/agents/handlers';
 import { createRun } from '~/agents/run';
-import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
 
 const PROBE_TOOL = 'probe_tool';
 const PARENT_ORDER = 'CONSIGNE-DU-PARENT : écris le fichier.';

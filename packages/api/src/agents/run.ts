@@ -168,6 +168,7 @@ import {
   resolveToolApprovalPolicy,
   exemptAskUserQuestionFromApproval,
 } from '~/agents/hitl/policy';
+import { registerLiveFileWriteForeground } from '~/snotra/liveFileWriteForeground'; // Fork (snotra) live-file-write
 import {
   createSubagentStepBudgetHook,
   createSubagentRecursionLimitResolver,
@@ -185,7 +186,6 @@ import {
   createLiveFileWriteApproval,
   noteLiveFileWriteApproval,
 } from '~/snotra/liveFileWriteApproval';
-import { registerLiveFileWriteForeground } from '~/snotra/liveFileWriteForeground'; // Fork (snotra) live-file-write
 import {
   createRunFileTools,
   eventOnlyRunFileTools,

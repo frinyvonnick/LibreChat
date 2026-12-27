@@ -11,6 +11,8 @@ import type { AgentContinueTriggerEnvelope } from './triggers/envelope';
 import type { AgentTriggerDispatchContext } from './triggers/dispatch';
 import type { AgentTriggerEnqueueOptions } from './triggers/delivery';
 import type { QueuedTurnPrecedenceMethods } from './precedence';
+import { isUserCancelledSubagentTask } from '~/snotra/userCancelledSubagentTask'; // Fork (snotra) user-cancel-wakeup
+import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 import { resolveScheduleMCPCompletion } from '~/schedules/authorization/continuation';
 import { completionParent, COMPLETION_MESSAGE_SELECT } from './completionBranch';
 import { WAITING_RETRY_CAP_MS, waitingRetryAfter } from './triggers/backoff';
@@ -20,8 +22,6 @@ import { createAgentTriggerEnvelope } from './triggers/envelope';
 import { completionSettleDeadline } from './triggers/settle';
 import { AgentTriggerExecutionError } from './triggers/host';
 import { getQueuedTurnDeferral } from './precedence';
-import { isUserCancelledSubagentTask } from '~/snotra/userCancelledSubagentTask'; // Fork (snotra) user-cancel-wakeup
-import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 
 const WAKEUP_ADMISSION_DELAY_MS = 250;
 /** SDK tasks time out after 30 minutes; this grace covers terminal persistence. */

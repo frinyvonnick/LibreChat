@@ -102,12 +102,12 @@ import {
   warnUnmatchedSelectionNames,
   synthesizeSelectionToolOptions,
 } from './selection';
+import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 import { registerShutdownTask, getRemainingShutdownMs } from '~/app/shutdown';
 import { SubagentTaskOwnerUnavailableError } from './subagentTaskRouting';
 import { SET_MEMORY_TOOL_NAME, DELETE_MEMORY_TOOL_NAME } from './memory';
 import { ASK_USER_QUESTION_TOOL_NAME } from './hitl/askUserQuestionTool';
 import { ARTIFACT_TOOL_NAMES } from '~/exhibit/tools/names';
-import { withStoppedTaskFilesNote } from '~/snotra/stoppedTaskFiles'; // Fork (snotra) live-file-write
 import { normalizeActionToolName } from '~/actions/tools';
 import { truncateMiddle } from '~/utils';
 

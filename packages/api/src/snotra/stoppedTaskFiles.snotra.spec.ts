@@ -4,8 +4,8 @@
  * it, so the result of a `check_background_task` cancel says so.
  */
 import { InMemorySubagentTaskStore } from '@librechat/agents';
-import { runCheckBackgroundTask } from '~/agents/background';
 import { STOPPED_TASK_FILES_NOTE, withStoppedTaskFilesNote } from './stoppedTaskFiles';
+import { runCheckBackgroundTask } from '~/agents/background';
 
 describe('the files of a stopped task', () => {
   it('adds the note to a stopped or failed task, and to nothing else', () => {
