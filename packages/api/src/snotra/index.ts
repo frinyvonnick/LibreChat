@@ -4,3 +4,4 @@ export * from './toolApprovalUserMessages';
 export * from './liveFileWrite';
 export * from './liveFileWriteTarget';
 export * from './liveFileWriteApproval';
+export * from './liveGestures';

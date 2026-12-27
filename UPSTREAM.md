@@ -3008,3 +3008,93 @@ Test : [`api/server/services/Tools/mcp.snotra.spec.js`](api/server/services/Tool
 - Alors la connexion est demandée au début du tour, comme dans l'origine
 
 Test : [`api/server/services/__tests__/ToolService.snotra.spec.js`](api/server/services/__tests__/ToolService.snotra.spec.js) (« still asks at turn start, for a user who never signed in, when the server keeps the default prompt »)
+
+### Fonctionnalité : les gestes d'un Acteur partent sur le PC pendant que le modèle les écrit
+
+Slug : live-gestures
+
+Le pilotage du PC passe par le serveur MCP `computer` (relais `computer-relay`, frontal du PC). Le
+frontal offre l'outil `act` : une suite de gestes `{ tool, args }` en un seul appel, chacun rejoué
+comme un appel `desktop_*` seul, avec toutes ses gardes. LibreChat n'exécute un outil qu'une fois
+ses arguments complets : le premier geste attendait donc la fin de l'écriture de toute la suite.
+Pour les agents nommés par `snotra.liveGestures.agentIds` du yaml (l'Acteur de Snotra), le fork lit
+les morceaux d'arguments de leur appel `act` que le SDK fait déjà suivre pour un enfant (au premier
+plan par `ON_SUBAGENT_UPDATE`, en fond par le `reportProgress` du magasin des fils, comme
+`live-file-write`), et chaque fois qu'un morceau contient une accolade fermante, envoie le texte
+reçu jusque-là à l'outil `act_stream` du même serveur, sous une clé par appel. Le fork ne lit pas
+le JSON : le frontal est le seul lecteur d'une suite ; il joue chaque geste refermé, un à la fois,
+dans l'ordre. L'envoi part vers l'adresse et avec les en-têtes que le serveur nommé par
+`snotra.liveGestures.mcpServer` a pour la personne du run (secret de l'appelant, identifiant
+LibreChat), et chaque envoi est borné par `requestTimeoutMs`.
+
+Un seul envoi à la fois par appel ; le texte le plus récent remplace celui qui attendait. Le vrai
+appel `act` reste l'autorité : le frontal reprend le flux dont les gestes vus sont le début de sa
+liste, et ne rejoue jamais un geste. Un appel coupé avant sa réponse (son enfant arrêté ou en échec,
+Stop compris, ou son pas fermé par le SDK) envoie `abort` après ce qui était parti : aucun geste ne
+part ensuite, le geste en cours finit. L'`abort` part même si l'appel a déjà répondu : une fin en
+erreur (celle que donne le Stop) compte aussi comme une réponse, et le frontal ignore un `abort`
+venu après la réponse. Un appel déjà répondu n'envoie plus aucun texte, pas même celui qui attendait
+la fin d'un envoi. Un envoi échoue sur une erreur de transport, un statut hors 2xx,
+une erreur JSON-RPC ou un résultat marqué `isError`, même sous HTTP 200. Un texte en échec est
+journalisé et le vrai appel joue alors la suite lui-même ; un `abort` en échec est renvoyé, au plus
+`LIVE_GESTURES_ABORT_ATTEMPTS_MAX` fois, après une attente qui grandit à chaque essai
+(`LIVE_GESTURES_ABORT_RETRY_DELAY_MS` fois le nombre d'essais), puis journalisé en erreur. Rien ne fait échouer le run.
+
+Pourquoi un patch : aucun point d'extension ne voit les morceaux d'arguments d'un appel d'outil
+avant son exécution (un serveur MCP reçoit l'appel complet, un crochet aussi).
+
+#### Scénario : les gestes partent pendant l'écriture, sous une seule clé
+
+- Étant donné un agent de `snotra.liveGestures`, qui écrit un appel `act_mcp_computer`
+- Quand un morceau de ses arguments contient une accolade fermante
+- Alors le fork envoie à `act_stream` le texte reçu jusque-là, toujours sous la même clé pour cet appel, et le dernier envoi porte les arguments entiers ; un morceau sans accolade fermante n'envoie rien
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« sends the arguments read so far each time a piece closes something, under one key per call » ; « a piece without a closing brace sends nothing ») ; jeu de bout en bout sur la pile locale du pilote du PC : non vérifié par ce fichier, voir la recette de prod
+
+#### Scénario : un envoi à la fois, le plus récent gagne
+
+- Étant donné un envoi encore en vol pour un appel
+- Quand plusieurs morceaux arrivent
+- Alors un seul envoi suit, avec le texte le plus récent ; si l'appel a répondu entre-temps, aucun
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« one send in flight per call, and the newest text replaces any that waited » ; « a text that waited is never sent once its call is answered (review 27/12, B1) »)
+
+#### Scénario : seuls l'outil act et les agents nommés coulent
+
+- Étant donné un autre outil du même serveur, ou l'appel `act` d'un agent absent de la liste
+- Quand ses arguments arrivent
+- Alors rien n'est envoyé
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« ignores another tool and another agent »)
+
+#### Scénario : un Acteur coupé arrête sa suite
+
+- Étant donné un appel `act` dont des gestes sont déjà partis
+- Quand son enfant s'arrête ou échoue, ou que le SDK ferme son pas, avant la réponse de l'appel
+- Alors le fork envoie `abort` sous la clé de l'appel, après ce qui était parti, même si l'appel a déjà fini (en erreur ou non) : le frontal ignore un `abort` venu après la réponse
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« a child that stops or fails before its call is answered aborts the call, after what was sent » ; « a call that ended in error, then its child stopping, still sends abort (review 27/12, I4 gap) » ; « a call already answered still sends abort when its child stops: the PC ignores a late abort » ; « a step the SDK closes before its call is answered aborts the call »)
+
+#### Scénario : l'Acteur en fond arrêté depuis le panneau arrête sa suite sur le PC
+
+- Étant donné un Acteur lancé en fond, dont l'appel `act` a déjà envoyé des gestes
+- Quand le panneau annule son fil (route `control` avec `cancel`, celle du bouton « Arrêter »)
+- Alors l'enfant détaché, dont le signal tombe, rend la phase `error` par le `reportProgress` du magasin des fils, et le fork envoie `abort` sous la clé de l'appel
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« a background Actor cancelled from the panel aborts its call on the PC (review 27/12, I4) ») ; la phase `error` d'un enfant annulé est celle du SDK (`SubagentExecutor`, branche d'erreur : `closeChildRunSteps` puis `emitSubagentUpdate` phase `error`), lue dans le code et non rejouée par ce fichier
+
+#### Scénario : un envoi en échec ne casse pas le run, un abort perdu se renvoie
+
+- Étant donné un relais injoignable, ou qui répond une erreur JSON-RPC ou un résultat `isError` sous HTTP 200
+- Quand le fork envoie
+- Alors l'échec est une erreur, jamais un succès : un texte est journalisé, un `abort` est renvoyé au plus `LIVE_GESTURES_ABORT_ATTEMPTS_MAX` fois, après une attente qui grandit, puis journalisé en erreur ; le run continue
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« a failed send is logged and never throws into the run » ; « a lost abort is tried again a bounded number of times, then reported as an error (review 27/12, I3) » ; « the sends of a lost abort are spaced by a growing delay (review 27/12, m2) » ; « an abort that succeeds on a later attempt stops there » ; « a JSON-RPC error under HTTP 200 is an error, never a success: the abort is tried again (review 27/12, I3) » ; « a tool result marked isError, in a JSON or an event-stream body, is an error too » ; « an answered abort, in an event-stream body, is sent once »)
+
+#### Scénario : l'envoi suit le serveur du yaml, au nom de la personne
+
+- Étant donné `snotra.liveGestures` qui nomme le serveur `computer` du yaml
+- Quand un run de cette personne démarre et que son Acteur écrit
+- Alors l'envoi part vers l'adresse de ce serveur, avec ses en-têtes résolus pour la personne (secret de l'appelant, `{{LIBRECHAT_USER_ID}}`) ; sans réglage, sans ce serveur ou sans personne, rien n'est enregistré ni envoyé
+
+Test : [`packages/api/src/snotra/liveGestures.snotra.spec.ts`](packages/api/src/snotra/liveGestures.snotra.spec.ts) (« sends act_stream to the MCP server of the yaml, with its headers resolved for the person » ; « registers nothing without config, without the named server, or without a person ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the Actor agents, the MCP server and the request timeout » ; « refuses no agent, no server, a timeout that is not a positive integer, or an unknown key »)

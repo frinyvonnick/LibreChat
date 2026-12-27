@@ -121,6 +121,20 @@ export const liveFileWriteConfigSchema = z
 
 export type TLiveFileWriteConfig = z.infer<typeof liveFileWriteConfigSchema>;
 
+/**
+ * `snotra.liveGestures`: the Actor agents whose `act` gestures start on the PC as they stream,
+ * sent to `act_stream` of the MCP server `mcpServer` (`packages/api/src/snotra/liveGestures.ts`).
+ */
+export const liveGesturesConfigSchema = z
+  .object({
+    agentIds: z.array(z.string().min(1)).min(1),
+    mcpServer: z.string().min(1),
+    requestTimeoutMs: z.number().int().positive(),
+  })
+  .strict();
+
+export type TLiveGesturesConfig = z.infer<typeof liveGesturesConfigSchema>;
+
 export const snotraConfigSchema = z
   .object({
     /** An agent at the end of its budget answers: `agentBudgetConfigSchema`. */
@@ -129,6 +143,8 @@ export const snotraConfigSchema = z
     goal: goalConfigSchema.optional(),
     /** Agents whose files fill as they stream: `liveFileWriteConfigSchema`. */
     liveFileWrite: liveFileWriteConfigSchema.optional(),
+    /** Actor gestures that start as they stream: `liveGesturesConfigSchema`. */
+    liveGestures: liveGesturesConfigSchema.optional(),
     runFiles: snotraRunFilesSchema.optional(),
     shutdown: snotraShutdownSchema.optional(),
     /** Resume a reply cut by an update: `shutdownResume.ts`. */

@@ -60,6 +60,8 @@ jest.mock('@librechat/api', () => ({
   stampSkillId: jest.requireActual('@librechat/api').stampSkillId,
   /** Fork (snotra) live-file-write: a run without a writer ignores the update. */
   observeLiveFileWrite: jest.requireActual('@librechat/api').observeLiveFileWrite,
+  /** Fork (snotra) live-gestures: a run without live gestures ignores the update. */
+  observeLiveGestures: jest.requireActual('@librechat/api').observeLiveGestures,
   createToolExecuteHandler: jest.fn(() => ({ handle: jest.fn() })),
 }));
 

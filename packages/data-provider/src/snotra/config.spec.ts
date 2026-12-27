@@ -109,3 +109,19 @@ describe('snotra.liveFileWrite', () => {
     ).toBe(false);
   });
 });
+
+/** Feature live-gestures: an Actor's gestures start on the PC as it writes them. */
+describe('snotra.liveGestures', () => {
+  it('keeps the Actor agents, the MCP server and the request timeout', () => {
+    const value = { agentIds: ['agent_acteur'], mcpServer: 'computer', requestTimeoutMs: 5000 };
+    expect(snotraConfigSchema.parse({ liveGestures: value }).liveGestures).toEqual(value);
+  });
+
+  it('refuses no agent, no server, a timeout that is not a positive integer, or an unknown key', () => {
+    const valid = { agentIds: ['a'], mcpServer: 'computer', requestTimeoutMs: 5000 };
+    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, agentIds: [] } }).success).toBe(false);
+    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, mcpServer: '' } }).success).toBe(false);
+    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, requestTimeoutMs: 0 } }).success).toBe(false);
+    expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, extra: 1 } }).success).toBe(false);
+  });
+});

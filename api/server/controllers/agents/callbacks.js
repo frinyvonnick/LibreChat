@@ -50,6 +50,7 @@ const {
   stampSkillId,
   writeGuarded,
   observeLiveFileWrite,
+  observeLiveGestures,
 } = require('@librechat/api');
 const { processFileCitations } = require('~/server/services/Files/Citations');
 const { processCodeOutput, runPreviewFinalize } = require('~/server/services/Files/Code/process');
@@ -683,6 +684,8 @@ function getDefaultHandlers({
     handle: async (event, data, metadata) => {
       /** Fork (snotra) live-file-write: a foreground child's file fills as it streams. */
       observeLiveFileWrite(data?.runId, data);
+      /** Fork (snotra) live-gestures: a foreground Actor's gestures start as it writes them. */
+      observeLiveGestures(data?.runId, data);
       const isLastAgent = checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node);
       const visible = isLastAgent || !metadata?.hide_sequential_outputs;
       /**

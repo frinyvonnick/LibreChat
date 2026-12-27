@@ -26,6 +26,7 @@ const {
   prepareChatRun,
   runUnderGrant,
   registerRunLiveFileWrite,
+  registerRunLiveGestures,
 } = require('@librechat/api');
 const { CacheKeys, EModelEndpoint, isEphemeralAgentId } = require('librechat-data-provider');
 const {
@@ -379,6 +380,13 @@ const initializeClientWithProvider = async ({
     previewWorkspaceEdit: toolExecuteOptions?.previewWorkspaceEdit,
     editWorkspaceFile: toolExecuteOptions?.editWorkspaceFile,
     req,
+  });
+  /** Fork (snotra) live-gestures: the Actors of `snotra.liveGestures` play gestures as they stream. */
+  registerRunLiveGestures({
+    runId: foregroundRunId,
+    config: appConfig?.config?.snotra?.liveGestures,
+    mcpConfig: appConfig?.mcpConfig,
+    user: req?.user,
   });
 
   const summarizationOptions =
