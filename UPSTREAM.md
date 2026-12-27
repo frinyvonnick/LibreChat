@@ -3110,7 +3110,9 @@ constructeur présente les outils d'un serveur MCP : une case par outil, dans le
 l'outil d'exécution de code (décision du 27/12, sur le modèle du serveur MCP officiel
 `filesystem`). Toutes les cases partent cochées : un agent qui coche seulement `execute_code`
 reçoit ce qu'il recevait. Une case décochée s'enregistre en `tool_options.<outil>.enabled =
-false`, comme les autres options par outil. L'outil n'est alors ni proposé au modèle, ni exécuté
+false`, comme les autres options par outil. Seule une valeur absente ou `true` garde l'outil :
+`tool_options` est stocké sans type (mongoose `Mixed`), et une valeur laissée par une édition à la
+main (`"false"`, `null`) retire l'outil plutôt que de le rendre. L'outil n'est alors ni proposé au modèle, ni exécuté
 par le serveur si le modèle l'appelle quand même : le refus part avant tout chargement, pour
 l'agent qui fait l'appel, sous-agent compris. Les opérations de la machine ne changent pas : le
 mode d'accès (« Accès complet » compris) lit toujours la même machine, et ne rend pas un outil
@@ -3124,7 +3126,7 @@ refus dans `packages/api/src/snotra/computerTools.ts`, les cases dans
 - Quand son tour démarre
 - Alors son modèle reçoit `read_file`, `create_file` et `edit_file`, et rien d'autre du PC : ni `bash_tool`, ni la liste, ni la recherche, y compris quand le catalogue de skills réenregistre ses outils
 
-Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« offers neither the command tool nor the unchecked tools to a restricted agent »)
+Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« offers neither the command tool nor the unchecked tools to a restricted agent » ; « does not get an unchecked tool back from the skill catalog »)
 
 #### Scénario : un agent qui coche seulement `execute_code` garde tout
 
@@ -3138,9 +3140,9 @@ Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src
 
 - Étant donné un agent dont la case `bash_tool` est décochée
 - Quand son modèle appelle `bash_tool` quand même
-- Alors le serveur répond une erreur qui nomme l'outil, sans rien charger ni exécuter ; sous un parent qui a tous les outils, le refus vise le sous-agent seul
+- Alors le serveur répond une erreur qui nomme l'outil, sans rien charger ni exécuter, sur la voie du chat comme sur les voies compatible OpenAI et Responses ; sous un parent qui a tous les outils, le refus vise le sous-agent seul ; une valeur stockée autre que `true` retire l'outil
 
-Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« is refused on the server, even though the model was never offered it » ; « leaves a kept tool to run as before ») ; [`packages/api/src/agents/chat/tools.snotra.spec.ts`](packages/api/src/agents/chat/tools.snotra.spec.ts) (« refuses the command to the restricted subagent and lets the parent run it »)
+Test : [`packages/api/src/snotra/computerTools.snotra.spec.ts`](packages/api/src/snotra/computerTools.snotra.spec.ts) (« is refused on the server, even though the model was never offered it » ; « leaves a kept tool to run as before ») ; [`packages/api/src/agents/chat/tools.snotra.spec.ts`](packages/api/src/agents/chat/tools.snotra.spec.ts) (« refuses the command to the restricted subagent and lets the parent run it ») ; [`packages/api/src/agents/remote/run.snotra.spec.ts`](packages/api/src/agents/remote/run.snotra.spec.ts) (« is refused to the restricted subagent and left to its parent » ; « refuses an invented %s call without loading anything ») ; [`packages/data-provider/src/snotra/computerTools.snotra.spec.ts`](packages/data-provider/src/snotra/computerTools.snotra.spec.ts) (« withdraws a tool whose stored value is %p, which only a hand edit can leave »)
 
 #### Scénario : l'« Accès complet » marche avec Coder léger en sous-agent
 

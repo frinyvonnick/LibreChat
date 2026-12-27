@@ -1,3 +1,4 @@
+import type { AgentToolOptions } from '../types/tools';
 import {
   COMPUTER_TOOL_NAMES,
   isComputerToolWithdrawn,
@@ -43,4 +44,12 @@ describe('the tools of the PC an agent receives', () => {
     expect(isComputerToolWithdrawn(toolOptions, 'read_file')).toBe(false);
     expect(isComputerToolWithdrawn(toolOptions, 'web_search')).toBe(false);
   });
+
+  it.each([['false'], [null], [0], ['true']])(
+    'withdraws a tool whose stored value is %p, which only a hand edit can leave',
+    (enabled) => {
+      const toolOptions = { bash_tool: { enabled } } as unknown as AgentToolOptions;
+      expect(isComputerToolWithdrawn(toolOptions, 'bash_tool')).toBe(true);
+    },
+  );
 });

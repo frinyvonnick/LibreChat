@@ -59,6 +59,7 @@ jest.mock('../agents/resources', () => ({
   primeResources: jest.fn().mockResolvedValue({ attachments: [], tool_resources: undefined }),
 }));
 
+import { Types } from 'mongoose';
 import { Providers } from '@librechat/agents';
 import { EModelEndpoint } from 'librechat-data-provider';
 import type { Agent, AgentToolOptions } from 'librechat-data-provider';
@@ -162,11 +163,13 @@ function attachedAgent(toolOptions?: AgentToolOptions) {
   return { agent, req, loadTools, db, toolRegistry, codeExecutionContext };
 }
 
-async function initialize(toolOptions?: AgentToolOptions) {
+async function initialize(toolOptions?: AgentToolOptions, withSkills = false) {
   const { agent, req, loadTools, db, toolRegistry, codeExecutionContext } =
     attachedAgent(toolOptions);
+  const skillId = new Types.ObjectId();
   const result = await initializeAgent(
     {
+      ...(withSkills ? { accessibleSkillIds: [skillId] } : {}),
       req,
       res: {} as never,
       agent,
@@ -177,7 +180,24 @@ async function initialize(toolOptions?: AgentToolOptions) {
       codeEnvAvailable: true,
       statefulSessionsAvailable: true,
     },
-    db,
+    withSkills
+      ? {
+          ...db,
+          listSkillsByAccess: async () => ({
+            skills: [
+              {
+                _id: skillId,
+                name: 'notes',
+                description: 'Takes notes',
+                deployment: true,
+                author: new Types.ObjectId(),
+              },
+            ],
+            has_more: false,
+            after: null,
+          }),
+        }
+      : db,
   );
   return { result, toolRegistry, codeExecutionContext };
 }
@@ -193,6 +213,20 @@ describe('the tools of the PC an agent receives', () => {
     ]);
     expect(toolRegistry.has('bash_tool')).toBe(false);
     expect(toolRegistry.has('search_workspace')).toBe(false);
+  });
+
+  it('does not get an unchecked tool back from the skill catalog', async () => {
+    const { result, toolRegistry } = await initialize(
+      { ...CODER_LEGER_TOOL_OPTIONS, read_file: { enabled: false } },
+      true,
+    );
+    const names = result.toolDefinitions?.map(({ name }) => name) ?? [];
+
+    expect(names).toContain('skill');
+    expect(names).not.toContain('bash_tool');
+    expect(names).not.toContain('read_file');
+    expect(toolRegistry.has('bash_tool')).toBe(false);
+    expect(toolRegistry.has('read_file')).toBe(false);
   });
 
   it('keeps every tool of the PC for an agent that only checks execute_code', async () => {

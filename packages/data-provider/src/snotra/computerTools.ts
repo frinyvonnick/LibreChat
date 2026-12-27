@@ -23,11 +23,18 @@ export type ComputerToolName = (typeof COMPUTER_TOOL_NAMES)[number];
 
 const computerToolNames: ReadonlySet<string> = new Set(COMPUTER_TOOL_NAMES);
 
+/**
+ * Only an absent value or `true` keeps the tool. `tool_options` is stored untyped (mongoose
+ * `Mixed`), so a value a hand edit left (`"false"`, `null`) withdraws it rather than give back a
+ * tool someone unchecked.
+ */
 export function isComputerToolWithdrawn(
   toolOptions: AgentToolOptions | undefined,
   toolName: string,
 ): boolean {
-  return computerToolNames.has(toolName) && toolOptions?.[toolName]?.enabled === false;
+  if (!computerToolNames.has(toolName)) return false;
+  const enabled = toolOptions?.[toolName]?.enabled;
+  return enabled !== undefined && enabled !== true;
 }
 
 export function withdrawnComputerTools(toolOptions: AgentToolOptions | undefined): Set<string> {

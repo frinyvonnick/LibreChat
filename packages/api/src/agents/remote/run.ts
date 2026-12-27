@@ -33,6 +33,7 @@ import {
 } from '../usage';
 import { countFormattedMessageTokens, createCachedTokenCounter } from '../client';
 import { getBalanceConfig, getTransactionsConfig } from '~/app/config';
+import { refuseWithdrawnComputerTool } from '~/snotra/computerTools';
 import { getSafeErrorMetadata } from '~/utils/errors';
 import { resolveRecursionLimit } from '../config';
 import { createSafeUser } from '~/utils/env';
@@ -98,6 +99,15 @@ export function createRemoteToolOptions(
     backgroundCompletionResultMaxChars: background?.completionResultMaxChars,
     runFiles: runFiles?.session,
     provisionFiles: runFiles?.wrapProvision(provisionFiles) ?? provisionFiles,
+    refuseToolCall: (toolCall, agentId, childExecution) =>
+      refuseWithdrawnComputerTool(
+        toolCall,
+        (
+          getRoutedToolContext?.(agentId, childExecution) ??
+          runFiles?.getContext(agentId ?? primaryConfig.id, childExecution) ??
+          getToolContext(agentId, childExecution)
+        )?.agent ?? agent,
+      ),
     loadTools: async (
       toolNames,
       agentId,
