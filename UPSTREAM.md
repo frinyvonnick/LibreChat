@@ -2978,3 +2978,33 @@ Test : [`api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.j
 - Alors chaque message porte la note de ses propres fichiers, dans leur ordre, octet pour octet : elle ne lit que le nom et l'identifiant du fichier, que le message enregistré garde, et le cache de prompt du boîtier reprend le préfixe
 
 Test : [`api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.js`](api/server/controllers/agents/__tests__/client.attachedFilesNote.spec.js) (« sends the same user message once it is history » ; « names each turn its own files, in order, from the history and from the current turn ») ; [`packages/api/src/agents/attachedFilesNote.spec.ts`](packages/api/src/agents/attachedFilesNote.spec.ts) (« writes the same note from the stored message, which keeps only the name and the id ») ; [`e2e/specs/mock/scenarios/attached-files-note.spec.ts`](e2e/specs/mock/scenarios/attached-files-note.spec.ts) (« the model is told a file is attached, on its turn and in the history »)
+
+### Fonctionnalité : un serveur `on_use` ne tente aucune connexion pour une personne sans jeton
+
+Slug : mcp-oauth-on-use-without-token
+
+Nouveau à cette montée.
+
+#### Scénario : une personne jamais connectée ne relance pas une connexion à chaque tour
+
+- Étant donné un serveur `on_use` (canvas-drop) et une personne qui n'en a aucun jeton, ni d'accès ni de rafraîchissement
+- Quand un tour démarre, y compris après la fin d'une invitation précédente (expirée ou refusée)
+- Alors LibreChat ne tente aucune connexion au début d'un tour : ni flux OAuth de 10 min, ni « OAuth handling failed » au journal, ni « Flow timed out » dix minutes plus tard ; l'agent reçoit le catalogue déclaré, ou l'outil de connexion, et la connexion se demande au premier appel d'un outil du serveur. Une personne qui a un jeton, même expiré, passe par la connexion comme avant ; si la lecture des jetons échoue, aussi, avec un avertissement au journal. Limite connue : un serveur `on_use` déclaré `requiresOAuth` mais authentifié autrement que par un jeton MCP stocké (OpenID, OBO) serait reporté lui aussi
+
+Test : [`api/server/services/__tests__/ToolService.snotra.spec.js`](api/server/services/__tests__/ToolService.snotra.spec.js) (« does not connect at turn start for a user who never signed in: %s » ; « does not connect at turn start after an earlier invitation expired » ; « connects as before for a user whose stored token no longer works ») ; [`packages/api/src/mcp/oauth/stored.spec.ts`](packages/api/src/mcp/oauth/stored.spec.ts) (« settles with the declared catalog when no token is stored » ; « falls back to connecting, with a warning, when the token lookup fails ») ; [`e2e/specs/mock/scenarios/mcp-oauth-on-use-without-token.spec.ts`](e2e/specs/mock/scenarios/mcp-oauth-on-use-without-token.spec.ts) (« opens no sign-in flow at the start of a turn, turn after turn » ; « opens no sign-in flow at the start of a turn after an earlier invitation ended »). Relevé en prod le 27/12 (compte SnotraTest) : flux lancé à 12:06:11Z, « Flow timed out » à 12:16:13Z, nouveau flux et nouvel « OAuth handling failed » au tour suivant, à 12:19:25Z.
+
+#### Scénario : la liste des outils ne tente pas la connexion pour une personne jamais connectée
+
+- Étant donné un serveur `on_use` (canvas-drop) et une personne qui n'en a aucun jeton, ni d'accès ni de rafraîchissement
+- Quand l'interface demande la liste des outils (`GET /api/mcp/tools`, à l'ouverture du constructeur d'agent ou du menu des outils)
+- Alors le serveur y figure comme à connecter (`authenticated: false`, `reauth_required`), comme avant, mais LibreChat ne le contacte pas et n'écrit plus « OAuth handling failed » au journal. Une personne qui a un jeton, même expiré, passe par la découverte comme avant ; si la lecture des jetons échoue aussi, avec un avertissement au journal. Les serveurs au réglage par défaut et les serveurs OBO gardent la découverte
+
+Test : [`api/server/services/Tools/mcp.snotra.spec.js`](api/server/services/Tools/mcp.snotra.spec.js) (« answers sign-in required without connecting » ; « discovers as before for a user who holds a stored token ») ; [`packages/api/src/mcp/oauth/stored.spec.ts`](packages/api/src/mcp/oauth/stored.spec.ts) (« answers sign-in required, without connecting, for an on_use server and no stored token » ; « leaves discovery to the caller, with a warning, when the token lookup fails ») ; [`e2e/specs/mock/scenarios/mcp-oauth-on-use-without-token.spec.ts`](e2e/specs/mock/scenarios/mcp-oauth-on-use-without-token.spec.ts) (« lists the server as needing sign-in without trying to connect », qui compte les requêtes reçues par le faux serveur). Relevé en prod le 27/12 : 2 des 7 « OAuth handling failed » de la recette venaient de `GET /api/mcp/tools`. Le catalogue ne retente qu'au bout de 30 min (`reauthRetryMs`), ou après un changement d'identifiants.
+
+#### Scénario : un serveur au réglage par défaut garde la demande en début de tour
+
+- Étant donné un serveur sans `oauthPrompt` (donc `on_start`) et une personne qui n'en a jamais eu de jeton
+- Quand le tour démarre
+- Alors la connexion est demandée au début du tour, comme dans l'origine
+
+Test : [`api/server/services/__tests__/ToolService.snotra.spec.js`](api/server/services/__tests__/ToolService.snotra.spec.js) (« still asks at turn start, for a user who never signed in, when the server keeps the default prompt »)

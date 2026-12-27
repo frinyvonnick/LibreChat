@@ -11,5 +11,6 @@ export * from './resume';
 export * from './cleanup';
 export * from './target';
 export * from './access';
+export * from './stored'; // fork (snotra)
 export * from './publication';
 export * from './callback';

@@ -33,6 +33,7 @@ const {
   getReplayablePendingMCPOAuthStarts,
   getMCPServerNamesFromTools,
   createMCPOAuthDeferral,
+  deferSignInWithoutStoredTokens, // fork (snotra)
   createMCPInitializationOAuthPrompts,
   canSignInDuringRun,
   endMCPSignInLoad,
@@ -134,6 +135,7 @@ const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSe
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { loadTools } = require('~/app/clients/tools/util');
 const {
+  findToken, // fork (snotra)
   findPluginAuthsByKeys,
   getRoleByName,
   setConvoLaneGit,
@@ -807,6 +809,15 @@ async function loadToolDefinitionsWrapper({
     if (await addPendingOAuthServer()) {
       return oauthDeferral.deferSignIn(serverName, serverConfig);
     }
+
+    const withoutTokens = await deferSignInWithoutStoredTokens({
+      userId,
+      serverName,
+      serverConfig,
+      oauthDeferral,
+      findToken,
+    }); // fork (snotra)
+    if (withoutTokens.settled) return withoutTokens.tools; // fork (snotra)
 
     const oauthStart = async (authURL, options) => {
       pendingOAuthServers.add(serverName);
