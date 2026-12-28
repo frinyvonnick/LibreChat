@@ -3266,6 +3266,36 @@ Test : [`packages/data-provider/src/snotra/commandTimeout.snotra.spec.ts`](packa
 
 Test : [`packages/api/src/snotra/commandTimeout.snotra.spec.ts`](packages/api/src/snotra/commandTimeout.snotra.spec.ts) (« reads the status of a PC that announces 30 minutes per command » ; « gives a command, background included, up to 30 minutes » ; « gives a foreground command without timeoutMs 2 minutes » ; « still caps a PC that announces more than 30 minutes ») ; prod : non vérifié, après la mise en service faire lancer `npm run gate:integration` à Coder en fond et lire son résultat
 
+### Fonctionnalité : une commande au premier plan s'arrête à 15 minutes
+
+Slug : foreground-command-15-minutes
+
+Pendant qu'une commande au premier plan s'exécute, rien ne touche le tour, et le magasin des tours retire un tour en cours après 20 minutes sans activité (`InMemoryJobStore`, `RedisJobStore` et sa durée `running` de 1200 s). Depuis les 30 minutes par commande, une commande au premier plan de plus de 20 minutes ferait retirer son tour. Le premier plan est donc plafonné à 15 minutes (`ATTACHED_FOREGROUND_COMMAND_MAX_TIMEOUT_MS`) : un `timeoutMs` plus grand est ramené à 15 minutes. Un appel en fond renouvelle son propre bail et garde le plafond du déploiement, 30 minutes. Au dépassement, le message dit que le premier plan s'arrête à 15 minutes et qu'il faut passer en fond au-delà ; sous un plafond de 15 minutes ou moins, il reste celui de l'amont. Code : [`packages/api/src/snotra/foregroundCommandTimeout.ts`](packages/api/src/snotra/foregroundCommandTimeout.ts), branché par un import et deux appels dans `packages/api/src/code/command.ts`.
+
+#### Scénario : une commande au premier plan est ramenée à 15 minutes
+
+- Étant donné un PC qui permet 30 minutes par commande
+- Quand le modèle lance au premier plan une commande avec `timeoutMs` à 20 minutes
+- Alors le PC reçoit 15 minutes
+
+Test : [`packages/api/src/snotra/foregroundCommandTimeout.snotra.spec.ts`](packages/api/src/snotra/foregroundCommandTimeout.snotra.spec.ts) (« brings a 20-minute foreground command down to 15 minutes »)
+
+#### Scénario : la même commande en fond garde ses 20 minutes, et 30 par défaut
+
+- Étant donné le même PC
+- Quand le modèle lance la commande en fond, avec `timeoutMs` à 20 minutes puis sans `timeoutMs`
+- Alors le PC reçoit 20 minutes, puis 30 minutes
+
+Test : [`packages/api/src/snotra/foregroundCommandTimeout.snotra.spec.ts`](packages/api/src/snotra/foregroundCommandTimeout.snotra.spec.ts) (« lets the same command run 20 minutes in the background, and 30 by default »)
+
+#### Scénario : le dépassement dit de passer en fond
+
+- Étant donné une commande au premier plan arrêtée à 15 minutes
+- Quand LibreChat rend son résultat au modèle
+- Alors le message dit que le premier plan s'arrête à 900000 ms et que le fond permet 1800000 ms
+
+Test : [`packages/api/src/snotra/foregroundCommandTimeout.snotra.spec.ts`](packages/api/src/snotra/foregroundCommandTimeout.snotra.spec.ts) (« says on a timeout that the foreground stops at 15 minutes and the background goes further ») ; prod : non vérifié, après la mise en service lancer au premier plan une commande de plus de 15 minutes sur le PC et lire le message reçu
+
 ### Fonctionnalité : la vérification des types a 8 Go de mémoire
 
 Slug : typecheck-heap-8-gb

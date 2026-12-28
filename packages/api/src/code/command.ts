@@ -28,6 +28,10 @@ import {
   WORKSPACE_COMMAND_MAX_TIMEOUT_MS,
   WORKSPACE_QUEUE_MAX_WAIT_MS,
 } from './workspace';
+import {
+  capForegroundCommandTimeout,
+  foregroundTimeoutAdvice,
+} from '~/snotra/foregroundCommandTimeout';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from '~/agents/invocation';
 import { unknownArguments, unknownArgumentsMessage } from './arguments';
 import { formatDuration, formatMemory } from './resources';
@@ -502,7 +506,9 @@ function formatCommandResult(
       '\nThe machine ran out of memory and stopped this command. Before retrying, reduce its memory use, for example with fewer parallel jobs, and check for partial side effects.';
   }
   if (result.timedOut) {
-    output += `\nCommand reached timeoutMs: ${timeoutMs}. Before retrying, check for partial side effects. Set timeoutMs explicitly up to ${maxTimeoutMs} milliseconds, or use run_in_background: true if available. Background execution uses the same timeout ceiling.`;
+    output +=
+      foregroundTimeoutAdvice(timeoutMs, maxTimeoutMs) ??
+      `\nCommand reached timeoutMs: ${timeoutMs}. Before retrying, check for partial side effects. Set timeoutMs explicitly up to ${maxTimeoutMs} milliseconds, or use run_in_background: true if available. Background execution uses the same timeout ceiling.`;
   }
   return `[starting directory: ${JSON.stringify(`workspace/${cwd ?? ''}`)}]\n${output}`;
 }
@@ -655,8 +661,10 @@ export function createAttachedWorkspaceBashTool({
         action ??
         commandWithGitIdentity(commandWithArguments(rawInput.command!, rawInput.args), gitIdentity);
       const background = config?.configurable?.[BACKGROUND_TOOL_INVOCATION_CONFIG_KEY] === true;
-      const timeoutMs =
-        rawInput.timeoutMs ?? (background ? effectiveMaxTimeoutMs : effectiveDefaultTimeoutMs);
+      const timeoutMs = capForegroundCommandTimeout(
+        rawInput.timeoutMs ?? (background ? effectiveMaxTimeoutMs : effectiveDefaultTimeoutMs),
+        background,
+      );
       let selectedTimeoutMs = timeoutMs;
       let selectedMaxTimeoutMs = effectiveMaxTimeoutMs;
       const signal = config?.signal;
