@@ -19,10 +19,16 @@ import type { LCToolRegistry, JsonSchemaType, LCTool, GenericTool } from '@libre
 import type { AgentToolOptions } from 'librechat-data-provider';
 import type { CodeEnvironmentConfig, CodeExecutionContext } from '~/agents/execution';
 import type { CodeCapabilityConfigLoader } from '~/code/capabilities';
+import type { MCPToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import type { MCPToolAlias, ToolDefinition } from './classification';
 import type { MCPUnloaded } from '~/agents/authority/readiness';
 import { resolveJsonSchemaRefs, normalizeJsonSchema, sanitizeGeminiSchema } from '~/mcp/zod';
 import { DEFAULT_LOOKUP_CONCURRENCY } from '~/utils/concurrency';
+// Fork (snotra) mcp-annotation-approval-card
+import {
+  rememberMCPToolAnnotations,
+  replaceMCPServerToolAnnotations,
+} from '~/snotra/toolAnnotations';
 import { mapWithConcurrency } from '~/utils/promise';
 import { buildToolClassification } from './classification';
 import { getToolDefinition } from './registry/definitions';
@@ -36,6 +42,7 @@ export interface MCPServerTool {
     parameters?: JsonSchemaType;
   };
   serverToolName?: string;
+  annotations?: MCPToolAnnotations; // Fork (snotra) mcp-annotation-approval-card
 }
 
 export type MCPServerTools = Record<string, MCPServerTool>;
@@ -358,6 +365,7 @@ export async function loadToolDefinitions(
   const adopt = (catalogs: ServerCatalog[]): void => {
     for (const catalog of catalogs) {
       mcpServerToolsCache.set(catalog.serverKey, catalog.tools);
+      replaceMCPServerToolAnnotations(userId, catalog.serverKey, catalog.tools); // Fork (snotra) mcp-annotation-approval-card
       resolvedServerNames.set(catalog.serverKey, catalog.resolvedName);
       lookedUp.set(catalog.serverKey, catalog.lookups);
     }
@@ -463,6 +471,7 @@ export async function loadToolDefinitions(
       const refreshedTools = await refreshMCPServerTools(userId, serverName);
       if (refreshedTools != null) {
         mcpServerToolsCache.set(parsed, refreshedTools);
+        replaceMCPServerToolAnnotations(userId, parsed, refreshedTools); // Fork (snotra) mcp-annotation-approval-card
         serverTools = refreshedTools;
         /** The normalized and raw spellings of one server are separate keys. A key not handled
          *  yet that looked this server up resolves again, now that it is refreshed. */
@@ -481,6 +490,7 @@ export async function loadToolDefinitions(
     if (isMCPAllPlaceholder(toolName)) {
       for (const [actualToolName, toolDef] of Object.entries(serverTools)) {
         if (toolDef?.function) {
+          rememberMCPToolAnnotations(userId, actualToolName, toolDef.annotations); // Fork (snotra) mcp-annotation-approval-card
           mcpToolDefs.push(
             bindToolApprovalIdentity(
               {
@@ -512,6 +522,7 @@ export async function loadToolDefinitions(
 
     const toolMatch = findToolMatch(serverTools);
     if (toolMatch?.def.function) {
+      rememberMCPToolAnnotations(userId, toolName, toolMatch.def.annotations); // Fork (snotra) mcp-annotation-approval-card
       mcpToolDefs.push(
         bindToolApprovalIdentity(
           {

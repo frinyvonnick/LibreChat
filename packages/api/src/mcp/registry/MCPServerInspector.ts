@@ -16,6 +16,7 @@ import { isMCPDomainAllowed, extractMCPServerDomain } from '~/auth/domain';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from '~/mcp/zod';
 import { isDirectOpenIDBearerRecoveryEnabled } from '~/mcp/openid';
 import { MCPConnectionFactory } from '~/mcp/MCPConnectionFactory';
+import { keepToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import { MCPDomainNotAllowedError } from '~/mcp/errors';
 import { detectOAuthRequirement } from '~/mcp/oauth';
 import { isToolHiddenFromModel } from '~/mcp/apps';
@@ -235,6 +236,7 @@ export class MCPServerInspector {
       toolFunctions[name] = {
         type: 'function',
         ...(keyToolName !== tool.name && { serverToolName: tool.name }),
+        ...keepToolAnnotations(tool), // Fork (snotra) mcp-annotation-approval-card
         ['function']: {
           name,
           description: tool.description,

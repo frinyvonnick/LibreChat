@@ -17,6 +17,7 @@ import type { ParsedServerConfig } from '~/mcp/types';
 import { bindToolApproval, getToolApprovalBinding, getToolApprovalName } from '~/tools/approval';
 import { withToolApprovalExecution, getToolApprovalIdentity } from '~/tools/approval';
 import { bindToolReviewAuthority, getToolReviewAuthority } from '~/tools/approval';
+import { rememberAgentToolApprovalModes } from '~/snotra/annotationApproval'; // Fork (snotra) mcp-annotation-approval-card
 import { getToolApprovalExecutionScope } from '~/tools/approval';
 import { requiresEphemeralUserConnection } from '~/mcp/utils';
 import { projectMCPApprovalAuthority } from '~/mcp/approval';
@@ -233,6 +234,7 @@ export function createAgentToolApprovalSession({
   authorizationStorage?: Pick<ToolApprovalGrantStorage, 'getToolApprovalGrants'>;
 }): AgentToolApprovalSession {
   const owners = new Map(agents.map((agent) => [agent.id, agent]));
+  rememberAgentToolApprovalModes(agents); // Fork (snotra) mcp-annotation-approval-card
   const calls = new Map<string, ToolApprovalGrantBinding | null>();
   const unavailable = new Map<string, ToolApprovalGrantBinding['unavailable']>();
   const reviewedBindings = new Map<string, ToolApprovalGrantBinding>();
@@ -370,6 +372,7 @@ export function createAgentToolApprovalSession({
   return {
     addAgent: (agent) => {
       owners.set(agent.id, agent);
+      rememberAgentToolApprovalModes([agent]); // Fork (snotra) mcp-annotation-approval-card
     },
     unavailableFor: (callId, toolName) => {
       const candidates = callCandidates(callId, toolName);

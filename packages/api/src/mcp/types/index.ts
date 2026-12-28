@@ -30,6 +30,7 @@ import type {
   UpstreamTokenProvider,
   UpstreamTokenProviderResolver,
 } from '~/mcp/oauth/obo';
+import type { MCPToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import type { AuthIdentityContext } from '~/utils/identity';
 import type { GraphTokenResolver } from '~/utils/graph';
 import type { FlowStateManager } from '~/flow/manager';
@@ -66,6 +67,8 @@ export interface LCFunctionTool {
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — tool calls must send THIS name to the server. */
   serverToolName?: string;
+  /** Fork (snotra) mcp-annotation-approval-card: the tool's standard MCP hints, which decide its approval card. */
+  annotations?: MCPToolAnnotations;
 }
 
 export type LCAvailableTools = Record<string, LCFunctionTool>;

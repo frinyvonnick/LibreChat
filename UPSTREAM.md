@@ -3650,3 +3650,161 @@ Code : deux lignes dans `api/server/services/MCP.js`, marquées `Fork (snotra) m
 - Alors la ligne d'erreur porte `[coolify]` et `[Conversation: conversation-7f3c]`
 
 Test : [`api/server/services/MCP.errorLines.snotra.spec.js`](api/server/services/MCP.errorLines.snotra.spec.js) (« names the server and the conversation of a failed tool call »)
+
+### Fonctionnalité : la carte d'accord suit les annotations MCP de chaque outil
+
+Slug : mcp-annotation-approval-card
+
+Décision d'Yvonnick (24/12, redite le 28/12) : la carte d'accord se règle d'après les annotations
+standard de chaque outil MCP, sur tous les serveurs, au lieu d'une liste de noms dans
+`librechat.yaml`. Les serveurs annotent fidèlement leurs outils ; Yvonnick coche lui-même ceux de
+chaque agent. LibreChat d'origine (v0.8.8 et suivantes, PR #13942 et #14025) ne décide que par
+nom d'outil et ne lit pas les annotations (relevé du 28/12).
+
+Règle : `readOnlyHint: true` ne pose jamais de carte. Tout autre outil en pose une, sauf s'il dit
+à la fois `destructiveHint: false` et `openWorldHint: false`. Une indication absente prend la
+valeur par défaut de la spécification MCP (schéma 2025-11-25, `ToolAnnotations` :
+`destructiveHint` et `openWorldHint` valent vrai par défaut), donc un outil sans annotation en
+pose une. Une règle `allow` de `endpoints.agents.toolApproval` fait taire les annotations. Le
+mode d'accord qu'un agent porte sur l'outil (`approval_mode`, posé par `set_tool_approval_mode`)
+est un choix explicite d'Yvonnick : il l'emporte sur les annotations (décision du 28/12). Une
+règle `ask` ou `deny` du yaml gagne toujours, sur les annotations comme sur le mode de l'agent :
+le SDK garde la décision la plus stricte des crochets (`deny`, puis `ask`, puis `allow`). Une
+donnée absente ne passe jamais pour un outil sûr : un outil MCP qu'aucun chargement de catalogue
+n'a retenu pour la personne, ou un tour sans personne connue, pose une carte ; seuls les outils
+de connexion (`sign_in_mcp_<serveur>`) restent à la politique du yaml.
+
+**Condition de mise en prod (décision du 28/12).** Ce patch ne part en prod qu'après les
+annotations de nos serveurs (branche Snotra `annotations-mcp-fideles`), et seulement si aucun
+serveur de prod n'est sans annotations, ou si une liste `allow` de transition couvre ceux qui le
+sont. Sinon chacun de leurs outils pose une carte en conversation et est refusé dans tout tour
+sans personne. Relevé du 28/12 dans `librechat.yaml` de Snotra : les quatre serveurs déclarés
+annotent leurs outils dans leurs sources (`boitier` servi par `mcp-web-access`, `canvas-drop`,
+`atelier`, `computer` par le relais) ; le `oauthToolCatalog` de `canvas-drop` n'en recopie aucune.
+Les serveurs ajoutés par l'interface (Coolify, Logto, relais, agents) ne sont pas relevés ici.
+
+Le code vit dans [`packages/api/src/snotra/toolAnnotations.ts`](packages/api/src/snotra/toolAnnotations.ts)
+(règle, tri des annotations, table par personne) et
+[`packages/api/src/snotra/annotationApproval.ts`](packages/api/src/snotra/annotationApproval.ts)
+(crochet `PreToolUse`). Les fichiers d'origine reçoivent chacun une ligne d'appel : la session
+d'accord par agent dit au crochet quels outils portent un mode
+([`packages/api/src/agents/hitl/modes.ts`](packages/api/src/agents/hitl/modes.ts)), le catalogue
+garde les annotations ([`packages/api/src/mcp/tools.ts`](packages/api/src/mcp/tools.ts),
+[`packages/api/src/mcp/registry/MCPServerInspector.ts`](packages/api/src/mcp/registry/MCPServerInspector.ts)),
+le chargement des outils d'un tour les retient pour la personne, chaque lecture du catalogue d'un
+serveur remplaçant ce qu'en disait la précédente
+([`packages/api/src/tools/definitions.ts`](packages/api/src/tools/definitions.ts),
+[`api/server/services/MCP.js`](api/server/services/MCP.js)), le démarrage enregistre le crochet
+([`api/server/index.js`](api/server/index.js), [`api/server/experimental.js`](api/server/experimental.js)),
+et `oauthToolCatalog` accepte les annotations standard, `title` et les quatre indications
+([`packages/data-provider/src/mcp.ts`](packages/data-provider/src/mcp.ts)).
+
+#### Scénario : un outil qui se dit destructif demande l'accord
+
+- Étant donné un agent avec un outil MCP annoté `destructiveHint: true`, ou annoté seulement `readOnlyHint: false` (cas de Coolify), et `toolApproval` en mode `bypass` sans règle pour lui
+- Quand l'agent l'appelle
+- Alors une carte demande l'accord
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« asks before a tool that declares itself destructive » ; « asks before a tool that only says it is not read-only (spec defaults) » ; « asks when destructive is left out, by the spec default »)
+
+#### Scénario : un outil qui sort vers l'extérieur demande l'accord
+
+- Étant donné un outil annoté `openWorldHint: true`, ou qui ne dit pas `openWorldHint`
+- Quand l'agent l'appelle
+- Alors une carte demande l'accord
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« asks before a tool that reaches the open world » ; « asks when open world is left out, by the spec default »)
+
+#### Scénario : un outil sans annotation demande l'accord
+
+- Étant donné un outil MCP qui n'envoie aucune annotation, ou des annotations sans aucune des quatre indications
+- Quand l'agent l'appelle
+- Alors une carte demande l'accord
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« asks before a tool that carries no annotation » ; « asks before a tool whose annotations hold no hint at all »)
+
+#### Scénario : un outil en lecture seule passe sans carte
+
+- Étant donné un outil annoté `readOnlyHint: true` (même s'il dit aussi `destructiveHint: true`), ou annoté `destructiveHint: false` et `openWorldHint: false`
+- Quand l'agent l'appelle en mode `bypass`
+- Alors aucune carte : l'appel passe
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« lets a read-only tool pass, even when it also says destructive » ; « lets a tool pass that says it is neither destructive nor open world »)
+
+#### Scénario : les règles du yaml restent les exceptions
+
+- Étant donné une règle `allow: mcp:<serveur>:<outil>` sur un outil destructif, ou `ask:` sur un outil en lecture seule
+- Quand l'agent l'appelle
+- Alors la règle du yaml décide : l'outil autorisé passe, l'outil demandé pose sa carte
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« a yaml allow rule wins over a destructive annotation » ; « a yaml ask rule wins over a read-only annotation »)
+
+#### Scénario : le serveur d'une personne ne décide pas pour une autre
+
+- Étant donné deux personnes qui ont chacune un serveur du même nom, aux annotations différentes
+- Quand chacune appelle l'outil du même nom
+- Alors chaque décision suit les annotations du serveur de la personne qui appelle
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« one user's server never decides for another user's tool of the same name »)
+
+#### Scénario : une donnée absente pose une carte
+
+- Étant donné un outil MCP qu'aucun chargement de catalogue n'a retenu pour la personne qui appelle, ou un tour construit sans personne, ou un chargement fait sans personne
+- Quand l'agent l'appelle
+- Alors une carte demande l'accord ; un outil de connexion (`sign_in_mcp_<serveur>`, `sign_in_to_server_mcp_<serveur>`) ou un outil intégré reste à la seule politique `toolApproval`
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« asks before an MCP tool no catalog load recorded for this user » ; « asks before an MCP tool when the run has no user » ; « asks when the tool was loaded without a user to record it for » ; « leaves a sign-in tool and a built-in tool to the configured policy »)
+
+#### Scénario : le mode d'accord de l'agent l'emporte sur les annotations
+
+- Étant donné un agent dont `tool_options` porte un `approval_mode` sur l'outil
+- Quand l'agent l'appelle
+- Alors le mode décide seul : `allow` passe sans carte même pour un outil destructif, `ask` pose une carte même pour un outil en lecture seule, `chat` et `always` posent une carte jusqu'à l'accord retenu ; un agent sans mode sur l'outil suit les annotations ; une règle `ask` ou `deny` du yaml gagne toujours
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« an agent's own allow mode on the tool wins over its annotations » ; « an agent's own ask mode on a read-only tool still asks » ; « an agent without a mode on the tool follows the annotations » ; « a yaml deny rule wins over an agent's allow mode » ; « a yaml ask rule wins over an agent's allow mode »)
+
+#### Scénario : les annotations vont du serveur à la carte, dans les deux modes de chargement
+
+- Étant donné un serveur qui liste ses outils avec leurs annotations
+- Quand un tour charge les outils de l'agent, un par un, par le joker de serveur, ou en instances (`MCP.js`)
+- Alors le catalogue garde les quatre indications booléennes, rien d'autre, et la carte suit les annotations dès ce tour
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« the MCP catalog keeps the annotations a server lists » ; « keeps only boolean standard hints from what a server sends » ; « loading an agent's tools from the catalog arms the card for that user » ; « loading every tool of a server (the server's placeholder) arms the card too » ; « a new catalog load replaces what an earlier load said of that server ») ; [`api/server/services/MCP.annotations.snotra.spec.js`](api/server/services/MCP.annotations.snotra.spec.js) (« arms the approval card from the cached tool annotations » ; « lets a tool created with read-only annotations pass without a card »)
+
+#### Scénario : le catalogue d'avant connexion porte les annotations de l'opérateur
+
+- Étant donné un serveur `oauthPrompt: on_use` dont `oauthToolCatalog` recopie les annotations du serveur
+- Quand la configuration se lit
+- Alors `title` et les quatre indications sont acceptés, seules les indications comptent ; une valeur non booléenne ou une autre clé est refusée au démarrage. Sans annotations recopiées, les outils de ce catalogue posent une carte avant la connexion
+
+Test : [`packages/data-provider/src/snotra/oauthToolCatalogAnnotations.snotra.spec.ts`](packages/data-provider/src/snotra/oauthToolCatalogAnnotations.snotra.spec.ts) (« keeps the standard MCP annotations an operator copies from the server » ; « rejects annotations with a hint that is not a boolean » ; « rejects annotations with a key that is not a standard annotation »)
+
+#### Essai en navigateur, à jouer par un agent
+
+Profil e2e mock, ou recette de prod avec la session SnotraDev, `toolApproval` en mode `bypass`.
+Les outils de l'essai sont ceux de `canvas-drop`, déclaré dans `librechat.yaml` : aucune règle
+`ask` ne le vise, et il n'a pas d'autre mécanisme de carte, si bien qu'une carte n'y vient que de
+ce patch (les outils du boîtier sont déjà en `ask`, ceux du relais de code ont leurs modes
+d'accord) :
+
+1. Ouvrir une conversation avec un agent qui a `list_pins` (annoté `readOnlyHint: true`) et
+   `update_pin` (annoté `destructiveHint: true`, sans règle du yaml) de `canvas-drop`.
+2. Demander la liste des épingles : la réponse arrive sans carte.
+3. Demander de déplacer une épingle : une carte s'affiche avant l'appel ; « Refuser » ne déplace
+   rien. Sans ce patch, l'appel passerait sans carte. Même si la carte manquait, l'appel ne fait
+   que déplacer une épingle privée.
+4. Ajouter un outil sans annotation (un serveur de test qui n'en envoie pas) : son appel pose une carte.
+
+Pas encore joué : à faire après la mise en prod.
+
+Limites. Le crochet ne peut qu'ajouter une carte : en mode `default`, la politique statique pose
+toujours une carte à un outil sans règle, lecture seule comprise. La table garde, pour une
+personne, ce qu'a dit le dernier chargement du catalogue d'un serveur, pour tous ses tours en
+cours ; une règle `allow` du yaml se lit sur le nom tel qu'écrit, sans les anciennes graphies. Un tour sans personne pour
+cliquer (clé d'API, événement, tâche planifiée) refuse un appel qui demanderait une carte : les
+outils destructifs ou sans annotation y sont donc refusés. « Toujours autoriser » n'est pas
+proposé pour un outil MCP, puisqu'un crochet peut s'appliquer à lui (`allowAlways` n'est pas
+activé en prod). Sur un déploiement avec Redis, un catalogue mis en cache avant cette version n'a
+pas d'annotations et pose une carte à chaque outil jusqu'à son renouvellement (la prod n'a pas
+de Redis).
+

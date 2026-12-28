@@ -386,6 +386,17 @@ const BaseOptionsSchema = z.object({
             })
             .strict()
             .optional(),
+          /** Fork (snotra) mcp-annotation-approval-card: the server's standard MCP hints, which decide the approval card. */
+          annotations: z
+            .object({
+              title: z.string().optional(),
+              readOnlyHint: z.boolean().optional(),
+              destructiveHint: z.boolean().optional(),
+              idempotentHint: z.boolean().optional(),
+              openWorldHint: z.boolean().optional(),
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
     )

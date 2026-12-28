@@ -56,6 +56,7 @@ const {
   bindRunGrantInvocation,
   RunGrantPolicyError,
   withMCPConversationId,
+  rememberMCPToolAnnotations, // Fork (snotra) mcp-annotation-approval-card
 } = require('@librechat/api');
 const {
   Time,
@@ -1040,6 +1041,7 @@ async function createMCPToolImpl({
     serverConfig,
     customUserVars: userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`],
     toolDefinition: toolEntry['function'],
+    annotations: toolEntry.annotations, // Fork (snotra) mcp-annotation-approval-card
     upstreamTokenProvider,
     upstreamTokenProviderResolver,
     oboIdentityContext,
@@ -1067,6 +1069,7 @@ function createToolInstance({
   serverConfig: capturedServerConfig,
   customUserVars: capturedCustomUserVars,
   toolDefinition,
+  annotations, // Fork (snotra) mcp-annotation-approval-card
   provider: capturedProvider,
   upstreamTokenProvider: capturedUpstreamTokenProvider = null,
   upstreamTokenProviderResolver: capturedUpstreamTokenProviderResolver = null,
@@ -1311,6 +1314,7 @@ function createToolInstance({
   });
   toolInstance.mcp = true;
   toolInstance.mcpRawServerName = serverName;
+  rememberMCPToolAnnotations(capturedUser?.id, toolInstance.name, annotations); // Fork (snotra) mcp-annotation-approval-card
   createMCPToolApprovalMetadata().bindInstance(toolInstance, {
     serverName,
     config: capturedServerConfig,

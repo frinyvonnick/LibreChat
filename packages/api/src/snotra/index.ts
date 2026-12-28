@@ -9,3 +9,5 @@ export * from './openidOfflineAccess';
 export * from './toolSearchDiscovered';
 export * from './toolLoopGuard';
 export * from './mcpStartupLog';
+export * from './toolAnnotations';
+export * from './annotationApproval';

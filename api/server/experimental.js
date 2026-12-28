@@ -46,6 +46,7 @@ const {
   handleJsonParseError,
   initializeFileStorage,
   loadToolApprovalHooks,
+  registerMCPToolAnnotationApprovalHook, // Fork (snotra) mcp-annotation-approval-card
   maybeInjectQueryDevtoolsBootstrap,
   injectConfiguredFooterBootstrap,
   injectSidebarBootstrap,
@@ -637,6 +638,7 @@ if (cluster.isMaster) {
     await loadToolApprovalHooks(toolApproval?.enabled ? toolApproval.hooks : undefined, {
       basePath: path.resolve(__dirname, '../..'),
     });
+    registerMCPToolAnnotationApprovalHook(); // Fork (snotra) mcp-annotation-approval-card
     expiredFileSweep.configure({ appConfig, loadAppConfig: getAppConfig });
     await runAsSystem(async () => {
       await performStartupChecks(appConfig);

@@ -18,6 +18,7 @@ import { canUseAppConnection, isToolAllowed, requiresEphemeralUserConnection } f
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
+import { keepToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
 import { isToolHiddenFromModel } from './apps';
@@ -73,7 +74,7 @@ export function createMCPStructuredTool(
 
 /** `_meta` carries the MCP Apps `ui.visibility` used to hide app-only tools from the model. */
 export type MCPToolInput = Pick<Tool, 'name' | 'description'> &
-  Partial<Pick<Tool, 'inputSchema' | '_meta'>>;
+  Partial<Pick<Tool, 'inputSchema' | '_meta' | 'annotations'>>; // Fork (snotra) mcp-annotation-approval-card
 
 export interface MCPToolCacheDeps {
   getCachedTools: (options?: {
@@ -178,6 +179,7 @@ export function formatMCPServerTools(
           ? (normalizeJsonSchema(resolveJsonSchemaRefs(tool.inputSchema)) as JsonSchemaType)
           : ({ type: 'object', properties: {} } as JsonSchemaType),
       },
+      ...keepToolAnnotations(tool), // Fork (snotra) mcp-annotation-approval-card
     };
     if (keyToolName !== tool.name) {
       entry.serverToolName = tool.name;
