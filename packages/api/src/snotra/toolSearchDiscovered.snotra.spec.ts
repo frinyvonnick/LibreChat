@@ -141,6 +141,42 @@ describe('tool_search on the turn after a discovery', () => {
   });
 });
 
+describe('tool_search with loaded tools that match too', () => {
+  it('keeps every max_results slot for the deferred tools, and lists the loaded ones on top', async () => {
+    const loaded = (name: string): LCTool => ({
+      ...mcpTool(name, 'Search the files of a project'),
+      defer_loading: false,
+    });
+    const DEFERRED_FILE_TOOL = `upload_file${Constants.MCP_DELIMITER}drive`;
+    const registry: LCToolRegistry = new Map<string, LCTool>([
+      [
+        `find_file${Constants.MCP_DELIMITER}drive`,
+        loaded(`find_file${Constants.MCP_DELIMITER}drive`),
+      ],
+      [
+        `file_search${Constants.MCP_DELIMITER}drive`,
+        loaded(`file_search${Constants.MCP_DELIMITER}drive`),
+      ],
+      [
+        `read_file${Constants.MCP_DELIMITER}drive`,
+        loaded(`read_file${Constants.MCP_DELIMITER}drive`),
+      ],
+      [DEFERRED_FILE_TOOL, mcpTool(DEFERRED_FILE_TOOL, 'Upload a file to a project')],
+      [Constants.TOOL_SEARCH, { name: Constants.TOOL_SEARCH, allowed_callers: ['direct'] }],
+    ]);
+
+    const result = await search(registry, { query: 'file project', max_results: 3 });
+
+    expect(result.references).toEqual([DEFERRED_FILE_TOOL]);
+    const tools = result.output.tools ?? [];
+    expect(tools.find((tool) => tool.name === DEFERRED_FILE_TOOL)?.status).toBe('loaded');
+    const already = tools.filter((tool) => tool.status === 'already_loaded');
+    expect(already).toHaveLength(3);
+    expect(already.every((tool) => tool.note === 'already available: call it directly')).toBe(true);
+    expect(result.output.found).toBe(4);
+  });
+});
+
 describe('a discovered tool the turn cannot restore', () => {
   afterEach(() => jest.restoreAllMocks());
 

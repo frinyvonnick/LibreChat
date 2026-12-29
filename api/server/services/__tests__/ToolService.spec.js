@@ -75,8 +75,15 @@ jest.mock('~/server/services/Config', () => ({
 const mockLoadToolDefinitions = jest.fn();
 const mockGetUserMCPAuthMap = jest.fn();
 const mockCreateRepositoryInstructionSource = jest.fn();
+/** Fork (snotra) tool-search-discovered: the wrapper from the source, not from a built package. */
+const mockCreateDiscoveredAwareToolSearch = jest.fn((params) =>
+  require('../../../../packages/api/src/snotra/toolSearchDiscovered.ts').createDiscoveredAwareToolSearch(
+    params,
+  ),
+);
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
+  createDiscoveredAwareToolSearch: (...args) => mockCreateDiscoveredAwareToolSearch(...args),
   createRepositoryInstructionSource: (...args) => {
     mockCreateRepositoryInstructionSource(...args);
     return jest.requireActual('@librechat/api').createRepositoryInstructionSource(...args);
@@ -3023,6 +3030,55 @@ describe('ToolService - Action Capability Gating', () => {
       });
       expect(mockLoadToolsUtil.mock.calls[0][0].options.toolRegistry.has('github_compare')).toBe(
         true,
+      );
+    });
+  });
+
+  describe('loadToolsForExecution — tool_search (fork snotra tool-search-discovered)', () => {
+    it('serves tool_search through the wrapper that finds the tools already loaded', async () => {
+      const req = createMockReq([AgentCapabilities.tools]);
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
+      const toolRegistry = new Map([
+        [
+          'manage_service_mcp_coolify',
+          {
+            name: 'manage_service_mcp_coolify',
+            description: 'Restart, stop or start a service',
+            defer_loading: false,
+          },
+        ],
+        [
+          'list_servers_mcp_coolify',
+          { name: 'list_servers_mcp_coolify', description: 'List servers', defer_loading: true },
+        ],
+      ]);
+
+      const { loadedTools } = await loadToolsForExecution({
+        req,
+        res: {},
+        agent: { id: 'sre', tools: [] },
+        toolNames: ['tool_search'],
+        toolRegistry,
+        actionsEnabled: false,
+      });
+
+      expect(mockCreateDiscoveredAwareToolSearch).toHaveBeenCalledWith({
+        mode: 'local',
+        toolRegistry,
+      });
+      const search = loadedTools.find((loaded) => loaded.name === 'tool_search');
+      const message = await search.invoke({
+        id: 'call_search',
+        name: 'tool_search',
+        type: 'tool_call',
+        args: { query: 'restart service' },
+      });
+      const listed = JSON.parse(message.content).tools.find(
+        (listedTool) => listedTool.name === 'manage_service_mcp_coolify',
+      );
+      expect(listed.status).toBe('already_loaded');
+      expect(message.artifact.tool_references.map((ref) => ref.tool_name)).not.toContain(
+        'manage_service_mcp_coolify',
       );
     });
   });

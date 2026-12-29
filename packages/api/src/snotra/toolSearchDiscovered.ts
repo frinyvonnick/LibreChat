@@ -8,72 +8,116 @@
  * that the tool has disappeared. The SDK's `onlyDeferred: false` would search them, but as tools
  * to load, without saying they are already there, and with every tool in the description.
  *
- * So the search runs on a view of the registry where each loaded tool the model may call
- * directly counts as deferred: one ranking, each tool once. The output then marks those tools
- * `already_loaded` with a note, and they leave `tool_references`, the list of tools to load.
+ * So the SDK search runs twice. The first is upstream's, on the real registry: the deferred tools
+ * keep every `max_results` slot, and its `tool_references` (the tools to load) stay as they are.
+ * The second runs on the loaded tools alone, each counted as deferred, with the same arguments;
+ * its hits are added after the first ones, marked `already_loaded` with a note. A tool named by
+ * both appears once. A loaded tool that a capability guard of `loadToolsForExecution` refuses
+ * later would still be announced, as the SDK already did for an exact-name query.
  */
 import { tool } from '@langchain/core/tools';
 import { logger } from '@librechat/data-schemas';
-import {
-  Constants,
-  createToolSearch,
-  extractMcpServerName,
-  getBaseToolName,
-} from '@librechat/agents';
+import { Constants, createToolSearch, extractMcpServerName } from '@librechat/agents';
 import type { LCTool, LCToolRegistry, ToolSearchParams } from '@librechat/agents';
 import type { RunnableConfig } from '@langchain/core/runnables';
 
 export const ALREADY_LOADED_NOTE = 'already available: call it directly';
+/** The SDK's diagnosis of a server whose tools are all loaded: wrong once they are listed. */
+const IDLE_SERVER_NOTE = 'Registered with no tools left to search';
 
 type ListedTool = { name?: unknown; status?: unknown; note?: unknown };
-type SearchArtifact = { tool_references?: Array<{ tool_name: string }> };
+type SearchOutput = {
+  found?: number;
+  next?: unknown;
+  tools?: ListedTool[];
+  notes?: string[];
+  total_tools?: number;
+  tools_by_server?: Record<string, ListedTool[]>;
+};
 type ToolCallConfig = RunnableConfig & { toolCall?: { toolRegistry?: LCToolRegistry } };
 
 function allowsDirectCall(def: LCTool): boolean {
   return (def.allowed_callers ?? ['direct']).includes('direct');
 }
 
-/** The registry the search sees: loaded tools callable directly count as deferred. */
-function searchView(registry: LCToolRegistry): { view: LCToolRegistry; loaded: Set<string> } {
+/** The second search's registry: the loaded tools the model may call directly, as deferred. */
+function loadedOnly(registry: LCToolRegistry): LCToolRegistry {
   const view: LCToolRegistry = new Map();
-  const loaded = new Set<string>();
   for (const [name, def] of registry) {
-    if (def.defer_loading !== true && name !== Constants.TOOL_SEARCH && allowsDirectCall(def)) {
-      view.set(name, { ...def, defer_loading: true });
-      loaded.add(name);
+    if (def.defer_loading === true || name === Constants.TOOL_SEARCH || !allowsDirectCall(def)) {
       continue;
     }
-    view.set(name, def);
+    view.set(name, { ...def, defer_loading: true });
   }
-  return { view, loaded };
+  return view;
 }
 
-function markListed(tools: unknown, shownLoaded: Set<string>): void {
-  if (!Array.isArray(tools)) {
-    return;
+function parse(content: unknown): SearchOutput | undefined {
+  if (typeof content !== 'string') {
+    return undefined;
   }
-  for (const entry of tools as ListedTool[]) {
-    if (typeof entry.name === 'string' && shownLoaded.has(entry.name)) {
-      entry.status = 'already_loaded';
-      entry.note = ALREADY_LOADED_NOTE;
+  try {
+    const output = JSON.parse(content) as unknown;
+    return output != null && typeof output === 'object' ? (output as SearchOutput) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function mark(entry: ListedTool): ListedTool {
+  entry.status = 'already_loaded';
+  entry.note = ALREADY_LOADED_NOTE;
+  return entry;
+}
+
+/** Adds the loaded hits after upstream's, each name once; returns false when nothing was added. */
+function appendLoaded(target: ListedTool[], loaded: ListedTool[] | undefined): boolean {
+  const seen = new Set(target.map((entry) => entry.name));
+  let added = false;
+  for (const entry of loaded ?? []) {
+    if (!seen.has(entry.name)) {
+      target.push(mark(entry));
+      added = true;
     }
   }
+  return added;
 }
 
-/** Marks the loaded tools in the SDK's JSON output; a plain-text answer passes unchanged. */
-function markLoaded(content: unknown, shownLoaded: Set<string>): unknown {
-  if (typeof content !== 'string' || shownLoaded.size === 0) {
-    return content;
+function merge(upstream: unknown, loaded: unknown): unknown {
+  const extra = parse(loaded);
+  const hasHits =
+    (extra?.tools?.length ?? 0) > 0 ||
+    Object.values(extra?.tools_by_server ?? {}).some((tools) => tools.length > 0);
+  if (extra == null || !hasHits) {
+    return upstream;
   }
-  let output: { tools?: unknown; tools_by_server?: Record<string, unknown> };
-  try {
-    output = JSON.parse(content) as typeof output;
-  } catch {
-    return content;
+  const output = parse(upstream);
+  if (output == null) {
+    /** Upstream found nothing to load (plain text): the loaded hits are the whole answer. */
+    extra.tools?.forEach(mark);
+    Object.values(extra.tools_by_server ?? {}).forEach((tools) => tools.forEach(mark));
+    return JSON.stringify(extra, null, 2);
   }
-  markListed(output.tools, shownLoaded);
-  for (const tools of Object.values(output.tools_by_server ?? {})) {
-    markListed(tools, shownLoaded);
+  /** The SDK's own exact-name hits on loaded tools get the note too. */
+  output.tools?.forEach((entry) => entry.status === 'already_loaded' && mark(entry));
+  let added = false;
+  if (output.tools != null) {
+    added = appendLoaded(output.tools, extra.tools);
+    output.found = output.tools.length;
+    output.next ??= extra.next;
+  }
+  if (output.tools_by_server != null) {
+    for (const [server, tools] of Object.entries(extra.tools_by_server ?? {})) {
+      output.tools_by_server[server] ??= [];
+      added = appendLoaded(output.tools_by_server[server], tools) || added;
+    }
+    output.total_tools = Object.values(output.tools_by_server).reduce(
+      (count, tools) => count + tools.length,
+      0,
+    );
+  }
+  if (added && output.notes != null) {
+    output.notes = output.notes.filter((note) => !note.includes(IDLE_SERVER_NOTE));
   }
   return JSON.stringify(output, null, 2);
 }
@@ -83,27 +127,24 @@ export function createDiscoveredAwareToolSearch(params: ToolSearchParams = {}) {
   if (params.onlyDeferred === false) {
     return search;
   }
-  const displayName = (name: string): string =>
-    params.mcpNameFormat === 'base' ? getBaseToolName(name) : name;
 
   return tool(
     async (input: unknown, runtime: RunnableConfig) => {
       const config = runtime as ToolCallConfig;
       const registry = config.toolCall?.toolRegistry ?? params.toolRegistry;
-      if (registry == null) {
-        return search.func(input as never, undefined, config);
+      const [content, artifact] = (await search.func(input as never, undefined, config)) as [
+        unknown,
+        unknown,
+      ];
+      const view = registry == null ? undefined : loadedOnly(registry);
+      if (view == null || view.size === 0) {
+        return [content, artifact];
       }
-      const { view, loaded } = searchView(registry);
-      const [content, artifact] = (await search.func(input as never, undefined, {
+      const [loadedContent] = (await search.func(input as never, undefined, {
         ...config,
         toolCall: { ...config.toolCall, toolRegistry: view },
-      } as RunnableConfig)) as [unknown, SearchArtifact | undefined];
-      const shownLoaded = new Set([...loaded].map(displayName));
-      const references = artifact?.tool_references?.filter((ref) => !loaded.has(ref.tool_name));
-      return [
-        markLoaded(content, shownLoaded),
-        artifact == null ? artifact : { ...artifact, tool_references: references ?? [] },
-      ];
+      } as RunnableConfig)) as [unknown, unknown];
+      return [merge(content, loadedContent), artifact];
     },
     {
       name: search.name,
