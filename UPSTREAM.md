@@ -288,15 +288,16 @@ Pourquoi un patch : le registre naît dans `createRun` et ne sort par aucun poin
 (réglage, crochet du yaml, MCP) ; le trou est dans le chemin de l'hôte lui-même. Candidat à
 l'amont, mais aucune PR n'y part (règle du fork).
 
-#### Scénario : un script qui appelle un outil en ask ne le fait pas tourner
+#### Scénario : un script qui appelle un outil en ask ou en deny ne le fait pas tourner
 
-- Étant donné un tour dont la politique met `delete_agent` en `ask`, et un agent dont
+- Étant donné un tour dont la politique met `delete_agent` en `ask` ou en `deny`, et un agent dont
   `delete_agent` accepte l'appel par code
 - Quand un script de `run_tools_with_bash` appelle `delete_agent`
-- Alors l'outil ne tourne pas, et le script reçoit l'erreur « requires human approval » ; un outil
-  que la politique laisse passer tourne, lui
+- Alors l'outil ne tourne pas, et le script reçoit l'erreur de refus ; un outil que la politique
+  laisse passer tourne, lui ; et le gestionnaire que `createRun` remet au SDK porte bien le
+  registre du tour jusqu'au pont
 
-Test : [`packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts`](packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts) (« refuses a tool in ask without running it » ; « runs a tool the policy lets through »), qui passe par `createToolExecuteHandler` et le vrai pont `executeTools` du SDK. Non vérifié : le branchement dans `createRun` (`run.ts`), que le test ne monte pas, et le parcours réel avec l'exécuteur gVisor : jouer la passe de QA de la spec des outils programmatiques, dans le dépôt Snotra, après la mise en prod.
+Test : [`packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts`](packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts) (« refuses a tool in ask without running it » ; « refuses a tool in deny without running it » ; « runs a tool the policy lets through »), qui passe par `createToolExecuteHandler` et le vrai pont `executeTools` du SDK ; [`packages/api/src/snotra/programmaticToolApprovalRun.snotra.spec.ts`](packages/api/src/snotra/programmaticToolApprovalRun.snotra.spec.ts) (« the bridge receives a registry through the handler given to Run.create »), qui rougit si `run.ts` ne passe plus le registre. Non vérifié : le parcours réel avec l'exécuteur gVisor ; jouer la passe de QA de la spec des outils programmatiques, dans le dépôt Snotra, après la mise en prod.
 
 ### Fonctionnalité : un crochet d'approbation lit ce que la personne a tapé
 

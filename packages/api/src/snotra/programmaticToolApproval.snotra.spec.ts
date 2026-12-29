@@ -55,10 +55,10 @@ function handlerWith(guarded: jest.Mock) {
   return createToolExecuteHandler({ loadTools });
 }
 
-function askFor(toolName: string): HookRegistry {
+function decide(toolName: string, decision: 'ask' | 'deny'): HookRegistry {
   const registry = new HookRegistry();
   registry.register('PreToolUse', {
-    hooks: [async (input) => (input.toolName === toolName ? { decision: 'ask' as const } : {})],
+    hooks: [async (input) => (input.toolName === toolName ? { decision } : {})],
   });
   return registry;
 }
@@ -76,7 +76,7 @@ function runScript(handler: ReturnType<typeof createToolExecuteHandler>) {
 describe('a script calls a tool through run_tools_with_bash', () => {
   it('refuses a tool in ask without running it', async () => {
     const guarded = jest.fn(async () => 'deleted');
-    const handler = withProgrammaticToolApproval(handlerWith(guarded), askFor(GUARDED_TOOL));
+    const handler = withProgrammaticToolApproval(handlerWith(guarded), decide(GUARDED_TOOL, 'ask'));
 
     const [result] = await runScript(handler);
 
@@ -84,9 +84,19 @@ describe('a script calls a tool through run_tools_with_bash', () => {
     expect(String(result.content)).toContain('requires human approval');
   });
 
+  it('refuses a tool in deny without running it', async () => {
+    const guarded = jest.fn(async () => 'deleted');
+    const handler = withProgrammaticToolApproval(handlerWith(guarded), decide(GUARDED_TOOL, 'deny'));
+
+    const [result] = await runScript(handler);
+
+    expect(guarded).not.toHaveBeenCalled();
+    expect(String(result.content)).toContain('denied');
+  });
+
   it('runs a tool the policy lets through', async () => {
     const guarded = jest.fn(async () => 'deleted');
-    const handler = withProgrammaticToolApproval(handlerWith(guarded), askFor('another_tool'));
+    const handler = withProgrammaticToolApproval(handlerWith(guarded), decide('another_tool', 'ask'));
 
     await runScript(handler);
 
