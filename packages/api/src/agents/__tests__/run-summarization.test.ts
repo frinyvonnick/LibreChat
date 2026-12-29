@@ -6573,7 +6573,19 @@ describe('HITL wiring is gated on hitlCapable', () => {
         endpoints: { [EModelEndpoint.agents]: { toolApproval: { enabled: false, deny: ['*'] } } },
       } as AppConfig,
     });
-    expect((config.hooks as HookRegistry).hasHookFor('PreToolUse')).toBe(false);
+    /** Fork (snotra) tool-loop-guard rides every run as a PreToolUse hook: no hook may decide. */
+    const result = await executeHooks({
+      registry: config.hooks as HookRegistry,
+      input: {
+        hook_event_name: 'PreToolUse',
+        runId: 'approval-off',
+        toolName: 'write_file',
+        toolInput: {},
+        toolUseId: 'call-1',
+      },
+      matchQuery: 'write_file',
+    });
+    expect(result.decision).toBeUndefined();
     expect(config).not.toHaveProperty('humanInTheLoop');
   });
 
@@ -6695,17 +6707,28 @@ describe('ask_user_question run wiring', () => {
    * `PostToolBatch` is deliberately outside the SDK's
    * `RESULT_ALTERING_HOOK_EVENTS`, so it cannot disable eager tool prestart.
    */
-  const hasToolApprovalPolicyHook = (config: Record<string, unknown>) =>
-    (config.hooks as { hasHookFor?: (event: string) => boolean } | undefined)?.hasHookFor?.(
-      'PreToolUse',
-    ) === true;
+  /** Fork (snotra) tool-loop-guard rides every run as a PreToolUse hook: a policy is a decision. */
+  const hasToolApprovalPolicyHook = async (config: Record<string, unknown>) =>
+    (
+      await executeHooks({
+        registry: config.hooks as HookRegistry,
+        input: {
+          hook_event_name: 'PreToolUse',
+          runId: 'approval-off',
+          toolName: 'write_file',
+          toolInput: {},
+          toolUseId: 'call-1',
+        },
+        matchQuery: 'write_file',
+      })
+    ).decision != null;
 
   it('attaches the checkpointer WITHOUT humanInTheLoop when hitlCapable and the ask tool is present (approval disabled)', async () => {
     const config = await runAndGetConfig(makeAgent({ tools: [askToolInstance] }), {
       hitlCapable: true,
     });
     expect(config).not.toHaveProperty('humanInTheLoop');
-    expect(hasToolApprovalPolicyHook(config)).toBe(false);
+    expect(await hasToolApprovalPolicyHook(config)).toBe(false);
     expect(getCheckpointer(config)).toBeDefined();
     const agent = firstAgent(config);
     // The tool rides the in-graph direct path (graphTools) — never the

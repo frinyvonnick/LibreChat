@@ -135,6 +135,58 @@ export const liveGesturesConfigSchema = z
 
 export type TLiveGesturesConfig = z.infer<typeof liveGesturesConfigSchema>;
 
+/**
+ * Feature tool-loop-guard: identical results in a row after which the same call is answered
+ * without running the tool. Two identical results can be a fair re-check after a change; a third
+ * shows the result will not move (29/12: 19 identical calls in 60 s).
+ */
+export const TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT = 3;
+/**
+ * Identical calls in a row past which the run stops. Five leaves the model two redirects to change
+ * course after the three runs; the run of 29/12 would have stopped at its sixth call, not its
+ * nineteenth.
+ */
+export const TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP = 5;
+/** Characters of the last result the redirect repeats to the model, at most. */
+export const TOOL_LOOP_DEFAULT_LAST_RESULT_CHARACTERS_MAX = 2_000;
+/** The highest threshold an install may set. */
+const TOOL_LOOP_THRESHOLD_CEILING = 1_000;
+/** The highest `lastResultCharactersMax` an install may set. */
+const TOOL_LOOP_LAST_RESULT_CHARACTERS_CEILING = 100_000;
+
+/**
+ * `snotra.toolLoopGuard`: the same tool called again and again with the same arguments
+ * (`packages/api/src/snotra/toolLoopGuard.ts`). The stop threshold must exceed the redirect one.
+ */
+export const toolLoopGuardConfigSchema = z
+  .object({
+    identicalResultsBeforeRedirect: z
+      .number()
+      .int()
+      .min(1)
+      .max(TOOL_LOOP_THRESHOLD_CEILING)
+      .default(TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT),
+    identicalCallsBeforeStop: z
+      .number()
+      .int()
+      .min(2)
+      .max(TOOL_LOOP_THRESHOLD_CEILING)
+      .default(TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP),
+    lastResultCharactersMax: z
+      .number()
+      .int()
+      .min(1)
+      .max(TOOL_LOOP_LAST_RESULT_CHARACTERS_CEILING)
+      .default(TOOL_LOOP_DEFAULT_LAST_RESULT_CHARACTERS_MAX),
+  })
+  .strict()
+  .refine((guard) => guard.identicalCallsBeforeStop > guard.identicalResultsBeforeRedirect, {
+    message: 'identicalCallsBeforeStop must exceed identicalResultsBeforeRedirect',
+    path: ['identicalCallsBeforeStop'],
+  });
+
+export type TToolLoopGuardConfig = z.infer<typeof toolLoopGuardConfigSchema>;
+
 export const snotraConfigSchema = z
   .object({
     /** An agent at the end of its budget answers: `agentBudgetConfigSchema`. */
@@ -151,6 +203,8 @@ export const snotraConfigSchema = z
     shutdownResume: shutdownResumeConfigSchema.optional(),
     /** What a tool-approval hook reads of the user's messages: `toolApprovalUserMessagesSchema`. */
     toolApprovalUserMessages: toolApprovalUserMessagesSchema.optional(),
+    /** The same call again and again: `toolLoopGuardConfigSchema`. */
+    toolLoopGuard: toolLoopGuardConfigSchema.optional(),
   })
   .strict();
 

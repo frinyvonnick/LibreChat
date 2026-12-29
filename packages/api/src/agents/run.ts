@@ -194,6 +194,7 @@ import {
 } from './files/runtime';
 import { applyCustomHandoffPromptKeyCompatibility } from '~/agents/handoffPromptKeyCompatibility';
 import { buildPromptCacheKey, PROMPT_CACHE_MARKER_FIELDS } from '~/endpoints/openai/promptCache';
+import { registerToolLoopGuard } from '~/snotra/toolLoopGuard'; // Fork (snotra) tool-loop-guard
 import { stripIntentFromToolRegistry, stripIntentFromToolDefinitions } from '~/agents/intent';
 import { resolveAgentBuilderRunApproval, removeAgentBuilderTools } from '~/agents/builder';
 import { createAgentToolApprovalSession, bindRunToolApprovalSession } from './hitl/modes';
@@ -4187,6 +4188,7 @@ export async function createRun({
       internal: true,
     });
   }
+  registerToolLoopGuard(hooks, appConfig); // Fork (snotra) tool-loop-guard
   /**
    * Deployment-plugin hooks (Agent Plugins `ai.librechat/hooks/hooks.json`)
    * register last so internal policy hooks (HITL, labels, steering) keep
