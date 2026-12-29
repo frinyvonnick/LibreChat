@@ -169,6 +169,7 @@ import {
   exemptAskUserQuestionFromApproval,
 } from '~/agents/hitl/policy';
 import { registerLiveFileWriteForeground } from '~/snotra/liveFileWriteForeground'; // Fork (snotra) live-file-write
+import { withProgrammaticToolApproval } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
 import {
   createSubagentStepBudgetHook,
   createSubagentRecursionLimitResolver,
@@ -4254,6 +4255,15 @@ export async function createRun({
       [GraphEvents.ON_TOOL_EXECUTE]: interruptToolHandler(toolHandler, preemption),
     };
   }
+  // Fork (snotra) programmatic-tool-approval: a script's tool calls pass the turn's hooks.
+  const executeHandler = runHandlers?.[GraphEvents.ON_TOOL_EXECUTE];
+  if (executeHandler != null) {
+    runHandlers = {
+      ...runHandlers,
+      [GraphEvents.ON_TOOL_EXECUTE]: withProgrammaticToolApproval(executeHandler, hooks),
+    };
+  }
+  // Fork (snotra) tool-loop-guard, outermost: it decides before any call reaches the approval hooks.
   runHandlers = withToolLoopGuard(runHandlers, { hooks, runId: resolvedRunId, appConfig }); // Fork (snotra) tool-loop-guard
 
   if (agentUsage && !summarizeOnly && messages?.length) {

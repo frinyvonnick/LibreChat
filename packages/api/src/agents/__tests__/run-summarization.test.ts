@@ -29,6 +29,7 @@ import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
 import { executionFixture } from '~/agents/authority/execution.helper';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
 import { unwrapToolLoopGuard } from '~/snotra/toolLoopGuard';
+import { unwrapProgrammaticToolApproval } from '~/snotra/programmaticToolApproval';
 import { createSecretRebindingGuard } from '~/app/rebinding';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 
@@ -6926,8 +6927,10 @@ describe('steering provider capabilities', () => {
     expect(disable).toHaveBeenCalledTimes(1);
     const config = jest.mocked(Run.create).mock.calls[0]?.[0];
     expect(config?.preemption).toBeUndefined();
-    /** Fork (snotra) tool-loop-guard wraps every tool handler: the handler under it is unwrapped. */
-    expect(unwrapToolLoopGuard(config?.customHandlers?.on_tool_execute)).toBe(handler);
+    /** Fork (snotra) tool-loop-guard and programmatic-tool-approval wrap every tool handler. */
+    expect(
+      unwrapProgrammaticToolApproval(unwrapToolLoopGuard(config?.customHandlers?.on_tool_execute)),
+    ).toBe(handler);
   });
 
   it('keeps interruption for host-executed tools', async () => {

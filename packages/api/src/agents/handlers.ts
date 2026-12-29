@@ -191,6 +191,7 @@ import { skillEditTitle, withSkillRevision, storeSkillSuggestion } from '~/skill
 import { runWithDetachedTelemetry, withDetachedTelemetry } from '~/protection/detached';
 import { buildSkillPrimeMessage, isSkillFilePath, SKILL_FILE_PREFIX } from './skills';
 import { settleLiveFileWrite, withStreamedFileContent } from '~/snotra/liveFileWrite';
+import { programmaticHookContext } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
 import { CODE_FILE_CONTEXT_ROOTS, getCodeFileLocation } from '~/files/code/priming';
 import { resolveCallerCapabilityProjectionSnapshot } from './callerCapabilities';
 import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
@@ -8183,6 +8184,13 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                       tc.name === Constants.BASH_PROGRAMMATIC_TOOL_CALLING ||
                       tc.name === Constants.PROGRAMMATIC_TOOL_CALLING
                     ) {
+                      // Fork (snotra) programmatic-tool-approval: inner calls pass the turn's hooks.
+                      toolCallConfig.hookContext = programmaticHookContext(
+                        mergedConfigurable,
+                        metadata,
+                        executionContext,
+                        agentId,
+                      );
                       const toolRegistry = mergedConfigurable?.toolRegistry as
                         | LCToolRegistry
                         | undefined;

@@ -272,6 +272,32 @@ Test : [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](pa
 
 Test : [le test preToolUseFailClosed du fork du SDK](https://github.com/frinyvonnick/agents/blob/snotra/src/snotra/preToolUseFailClosed.test.ts) (« denies the call when the hook throws » ; « denies the call when the hook runs past its timeout »), qui prouve le refus dans le SDK ; [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts) (« denies through the run wiring when a loaded hook throws at call time »), qui prouve le refus d'un crochet qui lève, passé par `buildHITLRunWiring` puis `executeHooks` du SDK installé. Non vérifié dans ce fork : le dépassement de délai (prouvé seulement dans le SDK), et le parcours réel : rejouer l'essai D1 du carnet de QA de Snotra sur une préproduction avec un crochet cassé exprès.
 
+### Fonctionnalité : un script du bac à sable passe par les mêmes cartes qu'un appel direct
+
+Slug : programmatic-tool-approval
+
+`run_tools_with_bash` et `run_tools_with_code` laissent un script du bac à sable appeler les
+outils de l'agent. LibreChat exécute les outils par événement : c'est l'hôte qui invoque l'outil
+du script, et sa configuration ne portait pas le registre des crochets d'accord. Le pont du SDK
+sautait alors tous les crochets `PreToolUse` : un script atteignait un outil en `ask` ou en
+`deny` sans carte. Le registre du tour suit désormais l'événement jusqu'au pont. Le pont ne sait
+pas lever de carte au milieu d'un script : un outil en `ask` y est refusé, comme chez l'amont, et
+le modèle peut le rappeler en direct, où la carte s'affiche.
+
+Pourquoi un patch : le registre naît dans `createRun` et ne sort par aucun point d'extension
+(réglage, crochet du yaml, MCP) ; le trou est dans le chemin de l'hôte lui-même. Candidat à
+l'amont, mais aucune PR n'y part (règle du fork).
+
+#### Scénario : un script qui appelle un outil en ask ne le fait pas tourner
+
+- Étant donné un tour dont la politique met `delete_agent` en `ask`, et un agent dont
+  `delete_agent` accepte l'appel par code
+- Quand un script de `run_tools_with_bash` appelle `delete_agent`
+- Alors l'outil ne tourne pas, et le script reçoit l'erreur « requires human approval » ; un outil
+  que la politique laisse passer tourne, lui
+
+Test : [`packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts`](packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts) (« refuses a tool in ask without running it » ; « runs a tool the policy lets through »), qui passe par `createToolExecuteHandler` et le vrai pont `executeTools` du SDK. Non vérifié : le branchement dans `createRun` (`run.ts`), que le test ne monte pas, et le parcours réel avec l'exécuteur gVisor : jouer la passe de QA de la spec des outils programmatiques, dans le dépôt Snotra, après la mise en prod.
+
 ### Fonctionnalité : un crochet d'approbation lit ce que la personne a tapé
 
 Slug : hook-user-messages
