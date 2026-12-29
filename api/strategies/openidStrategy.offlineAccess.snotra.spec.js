@@ -50,7 +50,9 @@ const passport = require('passport');
 const { setupOpenId } = require('./openidStrategy');
 
 const signInParams = (options = {}) =>
-  passport.__getStrategy('openid').authorizationRequestParams({}, { state: 'login-state', ...options });
+  passport
+    .__getStrategy('openid')
+    .authorizationRequestParams({}, { state: 'login-state', ...options });
 
 describe('openid sign-in asks for consent with offline_access (fork snotra)', () => {
   beforeEach(async () => {
