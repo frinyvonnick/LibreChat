@@ -7,7 +7,7 @@
 jest.mock('openid-client', () => ({
   discovery: jest.fn().mockResolvedValue({
     issuer: 'https://issuer.example.com',
-    serverMetadata: () => ({ issuer: 'https://issuer.example.com' }),
+    serverMetadata: () => ({ issuer: 'https://issuer.example.com', supportsPKCE: () => true }),
   }),
   customFetch: Symbol('customFetch'),
 }));
@@ -15,8 +15,15 @@ jest.mock('openid-client/passport', () => {
   const Strategy = jest.fn(function (options, verify) {
     this.options = options;
     this.verify = verify;
+    this._config = options.config;
   });
-  Strategy.prototype.authorizationRequestParams = jest.fn(() => new URLSearchParams());
+  /** Comme openid-client (build/passport.js) : `scope` et `prompt` des options passent dans la demande. */
+  Strategy.prototype.authorizationRequestParams = jest.fn((_req, options) => {
+    const params = new URLSearchParams();
+    if (options?.scope) params.set('scope', options.scope);
+    if (options?.prompt) params.set('prompt', options.prompt);
+    return params;
+  });
   return { Strategy };
 });
 jest.mock('passport', () => {
@@ -42,8 +49,8 @@ jest.mock('~/cache/getLogStores', () => jest.fn(() => ({ get: jest.fn(), set: je
 const passport = require('passport');
 const { setupOpenId } = require('./openidStrategy');
 
-const signInParams = () =>
-  passport.__getStrategy('openid').authorizationRequestParams({}, { state: 'login-state' });
+const signInParams = (options = {}) =>
+  passport.__getStrategy('openid').authorizationRequestParams({}, { state: 'login-state', ...options });
 
 describe('openid sign-in asks for consent with offline_access (fork snotra)', () => {
   beforeEach(async () => {
@@ -76,6 +83,32 @@ describe('openid sign-in asks for consent with offline_access (fork snotra)', ()
     process.env.OPENID_REUSE_TOKENS = 'true';
 
     expect(signInParams().has('prompt')).toBe(false);
+  });
+
+  it('keeps a prompt the sign-in already carries', () => {
+    process.env.OPENID_SCOPE = 'openid profile email roles offline_access';
+    process.env.OPENID_REUSE_TOKENS = 'true';
+
+    expect(signInParams({ prompt: 'login' }).get('prompt')).toBe('login');
+  });
+
+  it('reads the scope the sign-in actually sends, before OPENID_SCOPE', () => {
+    process.env.OPENID_SCOPE = 'openid profile email roles offline_access';
+    process.env.OPENID_REUSE_TOKENS = 'true';
+
+    expect(signInParams({ scope: 'openid profile' }).has('prompt')).toBe(false);
+    expect(signInParams({ scope: 'openid offline_access' }).get('prompt')).toBe('consent');
+  });
+
+  it('asks for consent on the admin sign-in too, which shares the same provider', () => {
+    process.env.OPENID_SCOPE = 'openid profile email roles offline_access';
+    process.env.OPENID_REUSE_TOKENS = 'true';
+
+    const params = passport
+      .__getStrategy('openidAdmin')
+      .authorizationRequestParams({}, { state: 'admin-state' });
+
+    expect(params.get('prompt')).toBe('consent');
   });
 
   it('sends no prompt when LibreChat keeps its own session', () => {

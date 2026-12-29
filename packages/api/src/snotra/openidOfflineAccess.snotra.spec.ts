@@ -65,6 +65,20 @@ describe('requestOfflineAccessConsent', () => {
     expect(params.has('prompt')).toBe(false);
   });
 
+  it('reads the scope the request already carries before the configured one', () => {
+    const narrowed = requestOfflineAccessConsent(new URLSearchParams({ scope: 'openid profile' }), {
+      scope: PROD_SCOPE,
+      reuse: true,
+    });
+    const widened = requestOfflineAccessConsent(
+      new URLSearchParams({ scope: 'openid offline_access' }),
+      { scope: 'openid profile', reuse: true },
+    );
+
+    expect(narrowed.has('prompt')).toBe(false);
+    expect(widened.get('prompt')).toBe('consent');
+  });
+
   it('keeps a prompt the request already carries', () => {
     const params = requestOfflineAccessConsent(new URLSearchParams({ prompt: 'login' }), {
       scope: PROD_SCOPE,

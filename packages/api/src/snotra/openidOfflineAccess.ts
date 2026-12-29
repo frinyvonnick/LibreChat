@@ -15,7 +15,8 @@ export function requestOfflineAccessConsent(
   if (!context.reuse || params.has('prompt')) {
     return params;
   }
-  const scopes = (context.scope ?? '').split(/\s+/);
+  /** A scope passed to `passport.authenticate` is already in `params` and wins in the URL. */
+  const scopes = (params.get('scope') ?? context.scope ?? '').split(/\s+/);
   if (scopes.includes(OFFLINE_ACCESS_SCOPE)) {
     params.set('prompt', CONSENT_PROMPT);
   }
