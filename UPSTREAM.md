@@ -3418,7 +3418,7 @@ Ne comptent que les résultats rapprochés : un sondage qui attend entre deux le
 
 Au-delà de `identicalCallsBeforeStop` appels identiques de suite, le run s'arrête (`haltRun`, raison `tool_loop`), et la réponse gagne une phrase en français qui nomme l'outil, le nombre d'appels et ce que la personne peut faire. Cette phrase est ajoutée par `appendToolLoopNotice` après le run, comme les cartes de skill.
 
-Réglages sous `snotra.toolLoopGuard` de `librechat.yaml`, par défaut 3 résultats, 5 appels, 20 000 ms et 2000 caractères ; le seuil d'arrêt doit dépasser celui de la redirection.
+Réglages sous `snotra.toolLoopGuard` de `librechat.yaml`, par défaut 2 résultats, 5 appels, 20 000 ms et 2000 caractères ; le seuil d'arrêt doit dépasser celui de la redirection. Les défauts suivent l'échelle mesurée ailleurs (OpenRouter, Pydantic AI : bloquer au 3e appel identique, arrêter au 6e), que la revue du prompt de l'agent SRE du 29/12 a reprise d'après MAST et DeLoop.
 
 Chaque appel ouvre un span OTel `tool.call` qui porte l'empreinte des arguments, son rang dans la série et ce que la garde a fait (`executed`, `redirected`, `stopped`). L'empreinte est un HMAC-SHA-256 sous une clé tirée au démarrage du processus, coupé à 16 caractères hexadécimaux : elle compare les appels d'un même processus et ne se retrouve pas par dictionnaire. Les lignes de journal de la garde portent la même empreinte.
 
@@ -3426,17 +3426,17 @@ Limites : seuls les appels consécutifs comptent, donc deux appels qui alternent
 
 Code : [`packages/api/src/snotra/toolLoopGuard.ts`](packages/api/src/snotra/toolLoopGuard.ts), branché par un import et un appel dans `packages/api/src/agents/run.ts`, et par un import et deux appels dans `api/server/controllers/agents/client.js`. Réglage dans [`packages/data-provider/src/snotra/config.ts`](packages/data-provider/src/snotra/config.ts).
 
-#### Scénario : le quatrième appel identique reçoit le dernier résultat et les voies de sortie
+#### Scénario : le troisième appel identique reçoit le dernier résultat et les voies de sortie
 
-- Étant donné un agent qui appelle trois fois de suite le même outil avec les mêmes arguments, et reçoit trois fois le même résultat
-- Quand il le rappelle aussitôt une quatrième fois
+- Étant donné un agent qui appelle deux fois de suite le même outil avec les mêmes arguments, et reçoit deux fois le même résultat
+- Quand il le rappelle aussitôt une troisième fois
 - Alors l'outil ne tourne pas, et le modèle reçoit un résultat qui dit que le résultat est le même, le rappelle, et propose de répondre à l'utilisateur, d'essayer un autre outil ou de demander
 
-Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« answers the fourth identical call itself, with the last result and the ways out ») ; prod : non vérifié, après la mise en service relire dans le puits OTel les spans `tool.call` d'une conversation de l'agent SRE
+Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« answers the third identical call itself, with the last result and the ways out ») ; prod : non vérifié, après la mise en service relire dans le puits OTel les spans `tool.call` d'une conversation de l'agent SRE
 
 #### Scénario : un modèle qui insiste voit son run s'arrêter, et la personne lit pourquoi
 
-- Étant donné le même agent, qui rappelle encore l'outil après deux redirections
+- Étant donné le même agent, qui rappelle encore l'outil après trois redirections
 - Quand arrive son sixième appel identique
 - Alors le run s'arrête avant un nouvel appel au modèle, avec la raison `tool_loop`, et la réponse se termine par une phrase en français qui nomme l'outil et les 6 appels
 
@@ -3444,9 +3444,9 @@ Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api
 
 #### Scénario : les seuils se règlent dans librechat.yaml
 
-- Étant donné `snotra.toolLoopGuard` à 2 résultats avant redirection et 3 appels avant arrêt
+- Étant donné `snotra.toolLoopGuard` à 3 résultats avant redirection et 4 appels avant arrêt
 - Quand l'agent boucle
-- Alors l'outil tourne deux fois et le run s'arrête au quatrième appel ; un seuil d'arrêt qui ne dépasse pas celui de la redirection est refusé au chargement
+- Alors l'outil tourne trois fois et le run s'arrête au cinquième appel ; un seuil d'arrêt qui ne dépasse pas celui de la redirection est refusé au chargement
 
 Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« reads both thresholds from librechat.yaml ») ; [`packages/data-provider/src/snotra/toolLoopGuard.snotra.spec.ts`](packages/data-provider/src/snotra/toolLoopGuard.snotra.spec.ts) (« gives each threshold its named default » ; « refuses a stop threshold that does not exceed the redirect one »)
 

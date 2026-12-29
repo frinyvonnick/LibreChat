@@ -137,14 +137,16 @@ export type TLiveGesturesConfig = z.infer<typeof liveGesturesConfigSchema>;
 
 /**
  * Feature tool-loop-guard: identical results in a row after which the same call is answered
- * without running the tool. Two identical results can be a fair re-check after a change; a third
- * shows the result will not move (29/12: 19 identical calls in 60 s).
+ * without running the tool. One re-check is fair; the third identical call is the one blocked, as
+ * the harnesses that measured it do (OpenRouter doom-loop detection, Pydantic AI detect-loops:
+ * block at 3) and as MAST and DeLoop advise for Qwen agents (29/12: 19 identical calls in 60 s).
+ * A poll that waits between its reads is never counted (repeat window below).
  */
-export const TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT = 3;
+export const TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT = 2;
 /**
- * Identical calls in a row past which the run stops. Five leaves the model two redirects to change
- * course after the three runs; the run of 29/12 would have stopped at its sixth call, not its
- * nineteenth.
+ * Identical calls in a row past which the run stops: the sixth, as in OpenRouter's ladder. It
+ * leaves the model three redirects to change course after the two runs; the run of 29/12 would
+ * have stopped at its sixth call, not its nineteenth.
  */
 export const TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP = 5;
 /**

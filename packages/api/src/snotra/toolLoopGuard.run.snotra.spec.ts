@@ -185,10 +185,10 @@ describe('the same tool called again and again with the same arguments (fork sno
     jest.restoreAllMocks();
   });
 
-  it('answers the fourth identical call itself, with the last result and the ways out', async () => {
+  it('answers the third identical call itself, with the last result and the ways out', async () => {
     const { executed, model, haltReason, contentParts } = await loop('yielding');
 
-    expect(executed).toBe(3);
+    expect(executed).toBe(2);
     const redirect = model.seen[model.seen.length - 1];
     expect(redirect).toContain('Not run');
     expect(redirect).toContain('same result');
@@ -203,8 +203,8 @@ describe('the same tool called again and again with the same arguments (fork sno
   it('stops the run past the stop threshold, and tells the person why in French', async () => {
     const { executed, model, haltReason, contentParts } = await loop('stubborn');
 
-    expect(executed).toBe(3);
-    /** Three runs, two redirects, then the sixth call stops the run before another model call. */
+    expect(executed).toBe(2);
+    /** Two runs, three redirects, then the sixth call stops the run before another model call. */
     expect(model.calls).toBe(6);
     expect(haltReason).toBe('tool_loop');
     expect(contentParts).toEqual([
@@ -219,11 +219,11 @@ describe('the same tool called again and again with the same arguments (fork sno
 
   it('reads both thresholds from librechat.yaml', async () => {
     const { executed, model, haltReason } = await loop('stubborn', {
-      toolLoopGuard: { identicalResultsBeforeRedirect: 2, identicalCallsBeforeStop: 3 },
+      toolLoopGuard: { identicalResultsBeforeRedirect: 3, identicalCallsBeforeStop: 4 },
     });
 
-    expect(executed).toBe(2);
-    expect(model.calls).toBe(4);
+    expect(executed).toBe(3);
+    expect(model.calls).toBe(5);
     expect(haltReason).toBe('tool_loop');
   }, 60_000);
 
@@ -259,7 +259,7 @@ describe('the same tool called again and again with the same arguments (fork sno
     await loop('yielding');
 
     const spans = exporter.getFinishedSpans().filter((span) => span.name === 'tool.call');
-    expect(spans).toHaveLength(4);
+    expect(spans).toHaveLength(3);
     const fingerprints = new Set(
       spans.map((span) => span.attributes['tool.arguments.fingerprint']),
     );
@@ -272,7 +272,6 @@ describe('the same tool called again and again with the same arguments (fork sno
       .slice(0, 16);
     expect(fingerprint).not.toBe(bareHash);
     expect(spans.map((span) => span.attributes['tool.loop.outcome'])).toEqual([
-      'executed',
       'executed',
       'executed',
       'redirected',
