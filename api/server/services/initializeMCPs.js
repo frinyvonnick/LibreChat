@@ -11,6 +11,7 @@ const {
   createMCPAppBindingCodec,
   createMCPPolicyResolver,
   reportStoredMCPTombstones,
+  describeMCPStartupCatalog,
 } = require('@librechat/api');
 const { syncStaticTools, mergeAppTools, getAppConfig, invalidateCachedTools } = require('./Config');
 const { startMCPAuthorizationFenceRetryWorker } = require('./MCPAuthorizationFenceRetry');
@@ -20,7 +21,7 @@ const {
   getNextAppToolsPublicationRevision,
   updateMCPServerTools,
 } = require('./Config/mcp');
-const { createMCPServersRegistry, createMCPManager } = require('~/config');
+const { createMCPServersRegistry, createMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
 
 /**
@@ -53,6 +54,26 @@ async function refreshChangedServerTools({
   logger.info(
     `[MCP][${serverName}] Tool list changed; refreshed ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}${userId ? ` for user ${userId}` : ''}`,
   );
+}
+
+/**
+ * Fork (snotra): the startup summary counts the tools of per-person servers too, and names the
+ * servers that list theirs only at each person's connection (`describeMCPStartupCatalog`). It is
+ * only a log line: a registry that cannot be read is said, and the startup goes on.
+ */
+async function logStartupCatalog(serverNames, sharedToolCount) {
+  let configs;
+  try {
+    configs = await getMCPServersRegistry().getAllServerConfigs();
+  } catch (error) {
+    const serverCount = serverNames.length;
+    logger.warn(
+      `[MCP] Initialized with ${serverCount} configured ${serverCount === 1 ? 'server' : 'servers'}; the tools could not be counted.`,
+      error,
+    );
+    return;
+  }
+  logger.info(describeMCPStartupCatalog({ serverNames, configs, sharedToolCount }));
 }
 
 /**
@@ -149,11 +170,7 @@ async function initializeMCPs() {
       } finally {
         await mcpManager.connectAppServers();
       }
-      const serverCount = Object.keys(mcpServers).length;
-      const toolCount = Object.keys(mcpTools).length;
-      logger.info(
-        `[MCP] Initialized with ${serverCount} configured ${serverCount === 1 ? 'server' : 'servers'} and ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}.`,
-      );
+      await logStartupCatalog(Object.keys(mcpServers), Object.keys(mcpTools).length);
     } else {
       await syncStaticTools(appConfig.availableTools || {});
       logger.debug('[MCP] No servers configured. MCPManager ready for UI-based servers.');

@@ -3489,3 +3489,25 @@ Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api
 - Alors chacun a un span `tool.call` avec la même empreinte, qui n'est pas le SHA-256 nu des arguments, et aucun attribut ne contient leur valeur
 
 Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« puts the same keyed fingerprint, never the value, on the span of each repeated call »)
+
+### Fonctionnalité : le journal de démarrage des serveurs MCP compte juste
+
+Slug : mcp-startup-log
+
+La synthèse du démarrage ne comptait que les outils des connexions partagées par tout le monde (`getAppToolFunctions`). Un serveur joint par personne (en-têtes de requête, variables de la personne, OAuth) n'y entrait pas : le 29/12 elle disait « 0 tools » quand le serveur boitier en annonçait 2. Et un serveur dont les outils ne se listent qu'à la connexion d'une personne affichait « Tools: undefined ». La synthèse compte maintenant les outils inspectés des serveurs joints par personne, nomme les serveurs qui listent leurs outils à la connexion de chacun et ceux qui ont échoué au démarrage ; la ligne « Tools: » dit « listed at each person’s connection ». Une lecture ratée du registre ne bloque pas le démarrage : elle s'écrit en avertissement. Code : [`packages/api/src/snotra/mcpStartupLog.ts`](packages/api/src/snotra/mcpStartupLog.ts), branché par un appel dans `api/server/services/initializeMCPs.js` et un dans `packages/api/src/mcp/registry/MCPServersInitializer.ts`.
+
+#### Scénario : la synthèse compte les serveurs joints par personne
+
+- Étant donné les cinq serveurs du `librechat.yaml` de prod, dont boitier (en-tête de requête, deux outils inspectés) et computer (identifiant de la personne dans ses en-têtes)
+- Quand LibreChat démarre
+- Alors la synthèse dit les outils partagés, les 2 outils inspectés de boitier, et nomme canvas-drop, atelier et computer comme listés à la connexion de chacun
+
+Test : [`packages/api/src/snotra/mcpStartupLog.snotra.spec.ts`](packages/api/src/snotra/mcpStartupLog.snotra.spec.ts) (« counts the tools inspected on per-person servers, and names the servers listed later » ; « keeps the short line when every server shares its connection » ; « says which configured server has no config after the startup, rather than skip it ») ; [`api/server/services/initializeMCPs.spec.js`](api/server/services/initializeMCPs.spec.js) (« should merge tools when configured servers exist » ; « still starts, and says so, when the server configs cannot be read for the summary ») ; prod : non vérifié, lire la synthèse dans le journal de démarrage après la mise en service
+
+#### Scénario : un serveur listé plus tard ne s'affiche plus « undefined »
+
+- Étant donné un serveur que le démarrage n'inspecte pas
+- Quand LibreChat écrit son résumé
+- Alors la ligne « Tools: » dit qu'ils se listent à la connexion de chacun
+
+Test : [`packages/api/src/snotra/mcpStartupLog.snotra.spec.ts`](packages/api/src/snotra/mcpStartupLog.snotra.spec.ts) (« says a tool list waits for the person’s connection instead of printing undefined » ; « prints the inspected names, or none for an empty list »)

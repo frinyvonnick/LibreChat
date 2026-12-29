@@ -8,3 +8,4 @@ export * from './liveGestures';
 export * from './openidOfflineAccess';
 export * from './toolSearchDiscovered';
 export * from './toolLoopGuard';
+export * from './mcpStartupLog';

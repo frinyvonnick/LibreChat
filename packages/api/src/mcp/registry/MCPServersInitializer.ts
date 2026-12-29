@@ -4,6 +4,7 @@ import type * as t from '~/mcp/types';
 import { registryStatusCache as statusCache } from './cache/RegistryStatusCache';
 import { resolveServerInstructions, sanitizeUrlForLogging } from '~/mcp/utils';
 import { MCPServersRegistry } from './MCPServersRegistry';
+import { formatInspectedTools } from '~/snotra/mcpStartupLog';
 import { withTimeout } from '~/utils';
 import { isLeader } from '~/cluster';
 
@@ -180,7 +181,7 @@ export class MCPServersInitializer {
     logger.info(`${prefix} URL: ${config.url ? sanitizeUrlForLogging(config.url) : 'N/A'}`);
     logger.info(`${prefix} OAuth Required: ${config.requiresOAuth}`);
     logger.info(`${prefix} Capabilities: ${config.capabilities}`);
-    logger.info(`${prefix} Tools: ${config.tools}`);
+    logger.info(`${prefix} Tools: ${formatInspectedTools(config.tools)}`);
     logger.info(
       `${prefix} Server Instructions: ${MCPServersInitializer.formatInstructionsForLogging(
         resolveServerInstructions(config),

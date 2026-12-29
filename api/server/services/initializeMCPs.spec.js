@@ -61,6 +61,8 @@ const mockMCPManagerInstance = {
   disconnectAppServers: jest.fn(),
   getAppToolFunctions: jest.fn(),
 };
+const mockServersRegistry = { getAllServerConfigs: jest.fn() };
+const mockDescribeMCPStartupCatalog = jest.fn(() => 'startup catalog summary');
 
 jest.mock('~/config', () => ({
   get createMCPServersRegistry() {
@@ -69,6 +71,7 @@ jest.mock('~/config', () => ({
   get createMCPManager() {
     return mockCreateMCPManager;
   },
+  getMCPServersRegistry: () => mockServersRegistry,
 }));
 
 const mockSetMCPToolsChangedHandler = jest.fn();
@@ -100,6 +103,9 @@ jest.mock('@librechat/api', () => ({
   },
   get reportStoredMCPTombstones() {
     return mockReportStoredMCPTombstones;
+  },
+  get describeMCPStartupCatalog() {
+    return mockDescribeMCPStartupCatalog;
   },
   get registerShutdownTask() {
     return mockRegisterShutdownTask;
@@ -152,6 +158,7 @@ describe('initializeMCPs', () => {
     mockSyncStaticTools.mockResolvedValue(undefined);
     mockMergeAppTools.mockResolvedValue(undefined);
     mockReportStoredMCPTombstones.mockResolvedValue(undefined);
+    mockServersRegistry.getAllServerConfigs.mockResolvedValue({});
   });
 
   describe('stored MCP tombstones', () => {
@@ -509,6 +516,9 @@ describe('initializeMCPs', () => {
       };
       mockGetAppConfig.mockResolvedValue({ mcpConfig: mcpServers });
       mockMCPManagerInstance.getAppToolFunctions.mockResolvedValue(mcpTools);
+      mockServersRegistry.getAllServerConfigs.mockResolvedValue({
+        'test-server': { url: 'http://localhost:3001/sse' },
+      });
 
       await initializeMCPs();
 
@@ -518,9 +528,12 @@ describe('initializeMCPs', () => {
       expect(mockMergeAppTools.mock.invocationCallOrder[0]).toBeLessThan(
         mockMCPManagerInstance.connectAppServers.mock.invocationCallOrder[0],
       );
-      expect(logger.info).toHaveBeenCalledWith(
-        '[MCP] Initialized with 1 configured server and 2 tools.',
-      );
+      expect(mockDescribeMCPStartupCatalog).toHaveBeenCalledWith({
+        serverNames: ['test-server'],
+        configs: { 'test-server': { url: 'http://localhost:3001/sse' } },
+        sharedToolCount: 2,
+      });
+      expect(logger.info).toHaveBeenCalledWith('startup catalog summary');
     });
 
     it('should handle null return from getAppToolFunctions', async () => {
@@ -532,8 +545,23 @@ describe('initializeMCPs', () => {
 
       // Should use empty object fallback
       expect(mockMergeAppTools).toHaveBeenCalledWith({}, {});
-      expect(logger.info).toHaveBeenCalledWith(
-        '[MCP] Initialized with 1 configured server and 0 tools.',
+      expect(mockDescribeMCPStartupCatalog).toHaveBeenCalledWith(
+        expect.objectContaining({ sharedToolCount: 0 }),
+      );
+    });
+
+    it('still starts, and says so, when the server configs cannot be read for the summary', async () => {
+      const mcpServers = { 'test-server': { type: 'sse', url: 'http://localhost:3001' } };
+      mockGetAppConfig.mockResolvedValue({ mcpConfig: mcpServers });
+      const failure = new Error('registry cache unreachable');
+      mockServersRegistry.getAllServerConfigs.mockRejectedValue(failure);
+
+      await expect(initializeMCPs()).resolves.toBeUndefined();
+
+      expect(mockDescribeMCPStartupCatalog).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[MCP] Initialized with 1 configured server; the tools could not be counted.',
+        failure,
       );
     });
 
