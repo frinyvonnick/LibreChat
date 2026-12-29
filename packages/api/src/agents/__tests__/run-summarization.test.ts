@@ -26,9 +26,9 @@ import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent
 import type { OpenAIConfiguration, AzureOptions } from '~/types';
 import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
-import { unwrapToolLoopGuard } from '~/snotra/toolLoopGuard';
 import { executionFixture } from '~/agents/authority/execution.helper';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
+import { unwrapToolLoopGuard } from '~/snotra/toolLoopGuard';
 import { createSecretRebindingGuard } from '~/app/rebinding';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 
