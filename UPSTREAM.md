@@ -3317,3 +3317,33 @@ Test : [`scripts/snotra/typecheckHeap.test.mts`](scripts/snotra/typecheckHeap.te
 - Alors `tsc` garde cette taille, et rien n'est ajouté
 
 Test : [`scripts/snotra/typecheckHeap.test.mts`](scripts/snotra/typecheckHeap.test.mts) (« a heap size set in NODE_OPTIONS wins, in either spelling Node accepts » ; « the typecheck script keeps the heap size NODE_OPTIONS sets »)
+
+### Fonctionnalité : une session OpenID tient au-delà de la session du fournisseur
+
+Slug : openid-offline-access-consent
+
+Avec `OPENID_REUSE_TOKENS`, la session de LibreChat se renouvelle par le jeton de rafraîchissement du fournisseur OpenID. Sans `prompt=consent`, un fournisseur peut ignorer `offline_access` (OIDC Core, § 11) ; Logto le fait, et le jeton qu'il émet quand même meurt avec la session de Logto (14 jours), qu'une déconnexion de Logto coupe aussi. Quand `OPENID_REUSE_TOKENS` est allumé et qu'`OPENID_SCOPE` demande `offline_access`, la demande d'autorisation porte donc `prompt=consent`, sauf si elle porte déjà un `prompt`. Le jeton suit alors l'autorisation (180 jours dans Logto 1.46.0), et Logto n'affiche aucun écran de consentement à une application interne. Échelle de placement : aucun réglage ne pose `prompt` pour un autre fournisseur que Google (`applyGoogleOfflineAuth`), et la demande d'autorisation ne passe par aucun point d'extension. Code : [`packages/api/src/snotra/openidOfflineAccess.ts`](packages/api/src/snotra/openidOfflineAccess.ts), branché par un import et un appel dans `api/strategies/openidStrategy.js`.
+
+#### Scénario : la connexion demande le consentement avec offline_access
+
+- Étant donné `OPENID_REUSE_TOKENS=true` et `OPENID_SCOPE=openid profile email roles offline_access`
+- Quand une personne clique sur la connexion OpenID
+- Alors la demande envoyée au fournisseur porte `prompt=consent`
+
+Test : [`api/strategies/openidStrategy.offlineAccess.snotra.spec.js`](api/strategies/openidStrategy.offlineAccess.snotra.spec.js) (« sends prompt=consent when the scope requests offline_access and tokens are reused ») ; [`packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts`](packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts) (« asks for consent when the scope requests offline_access and tokens are reused » ; « reads offline_access among scopes separated by any whitespace » ; « does not take a longer scope name for offline_access ») ; prod : non vérifié, après la mise en service jouer le carnet en navigateur (connexion de SnotraDev sans écran de consentement, puis un message plus de 15 minutes après)
+
+#### Scénario : rien ne change sans offline_access ou sans réutilisation des jetons
+
+- Étant donné une portée sans `offline_access`, ou `OPENID_REUSE_TOKENS` éteint
+- Quand une personne clique sur la connexion OpenID
+- Alors la demande ne porte aucun `prompt`, comme dans l'amont
+
+Test : [`api/strategies/openidStrategy.offlineAccess.snotra.spec.js`](api/strategies/openidStrategy.offlineAccess.snotra.spec.js) (« sends no prompt when the scope does not request offline_access » ; « sends no prompt when LibreChat keeps its own session ») ; [`packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts`](packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts) (« adds nothing when the scope does not request offline_access » ; « adds nothing when LibreChat keeps its own session (tokens not reused) » ; « adds nothing without a scope »)
+
+#### Scénario : un prompt déjà posé gagne
+
+- Étant donné une demande d'autorisation qui porte déjà un `prompt`
+- Quand la couture passe
+- Alors ce `prompt` reste tel quel
+
+Test : [`packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts`](packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts) (« keeps a prompt the request already carries »)

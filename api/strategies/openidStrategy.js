@@ -30,6 +30,7 @@ const {
   getOpenIdRoleSyncOptions,
   preserveAdminOAuthState,
   applyGoogleOfflineAuth,
+  requestOfflineAccessConsent,
   getOpenIDAuthorizationAudience,
   getOpenIdRolesForOpenIdSync,
   getOpenIdAdminRoleOutcome,
@@ -161,6 +162,11 @@ class CustomOpenIDStrategy extends OpenIDStrategy {
 
     applyGoogleOfflineAuth(params, {
       issuer: getOpenIdIssuer(this._config),
+      reuse: isEnabled(process.env.OPENID_REUSE_TOKENS),
+    });
+    /** Fork (snotra) openid-offline-access-consent */
+    requestOfflineAccessConsent(params, {
+      scope: process.env.OPENID_SCOPE,
       reuse: isEnabled(process.env.OPENID_REUSE_TOKENS),
     });
 
