@@ -18,7 +18,6 @@ import { logger } from '@librechat/data-schemas';
 import { Constants, normalizeServerName } from 'librechat-data-provider';
 import {
   Providers,
-  createToolSearch,
   ToolSearchToolDefinition,
   BashProgrammaticToolCallingDefinition,
 } from '@librechat/agents';
@@ -36,6 +35,7 @@ import { supportsProgrammaticCodeExecution } from '~/code/capabilities';
 import { createContextProgrammaticBashTool } from '~/code/command';
 import { sanitizeGeminiSchema } from '~/mcp/zod';
 import { capturePersistedToolOptions } from '~/agents/options';
+import { createDiscoveredAwareToolSearch } from '~/snotra/toolSearchDiscovered'; // Fork (snotra) tool-search-discovered
 
 export type { LCTool, LCToolRegistry, AllowedCaller, JsonSchemaType };
 
@@ -495,7 +495,7 @@ export async function buildToolClassification(
     const toolSearchDefinition = createToolSearchDefinition(provider);
 
     if (!definitionsOnly) {
-      const toolSearchTool = createToolSearch({
+      const toolSearchTool = createDiscoveredAwareToolSearch({
         mode: 'local',
         toolRegistry,
       });

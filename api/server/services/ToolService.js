@@ -1,10 +1,6 @@
 const { logger, getTenantId } = require('@librechat/data-schemas');
 const { tool: toolFn, DynamicStructuredTool } = require('@librechat/agents/langchain/tools');
-const {
-  createToolSearch,
-  createBashExecutionTool,
-  Constants: AgentConstants,
-} = require('@librechat/agents');
+const { createBashExecutionTool, Constants: AgentConstants } = require('@librechat/agents');
 const {
   sendEvent,
   getToolkitKey,
@@ -87,6 +83,7 @@ const {
   setMissingCodeFilesContext,
   resolveMarkerTools,
   MARKER_CAPABILITY_GATES,
+  createDiscoveredAwareToolSearch,
 } = require('@librechat/api');
 const {
   Tools,
@@ -1929,7 +1926,8 @@ async function loadToolsForExecution({
   );
 
   if (isToolSearch && toolRegistry) {
-    const toolSearchTool = createToolSearch({
+    /** Fork (snotra) tool-search-discovered */
+    const toolSearchTool = createDiscoveredAwareToolSearch({
       mode: 'local',
       toolRegistry,
     });

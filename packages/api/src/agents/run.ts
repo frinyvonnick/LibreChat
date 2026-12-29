@@ -173,6 +173,7 @@ import {
   createSubagentStepBudgetHook,
   createSubagentRecursionLimitResolver,
 } from '~/snotra/subagentStepBudget';
+import { logSkippedDiscoveredTool } from '~/snotra/toolSearchDiscovered'; // Fork (snotra) tool-search-discovered
 import {
   placesTurnContext,
   withPlacedTurnContext,
@@ -3527,6 +3528,7 @@ export async function createRun({
       for (const toolName of discoveredTools) {
         const toolDef = agent.toolRegistry.get(toolName);
         if (!toolDef) {
+          logSkippedDiscoveredTool(toolName, agent.id);
           continue;
         }
         configuredToolState[toolName] = existingToolNames.has(toolName)

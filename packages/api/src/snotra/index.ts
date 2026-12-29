@@ -6,3 +6,4 @@ export * from './liveFileWriteTarget';
 export * from './liveFileWriteApproval';
 export * from './liveGestures';
 export * from './openidOfflineAccess';
+export * from './toolSearchDiscovered';

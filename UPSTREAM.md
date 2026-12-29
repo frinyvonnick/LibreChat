@@ -3357,3 +3357,41 @@ Test : [`api/strategies/openidStrategy.offlineAccess.snotra.spec.js`](api/strate
 - Alors ce `prompt` reste tel quel
 
 Test : [`api/strategies/openidStrategy.offlineAccess.snotra.spec.js`](api/strategies/openidStrategy.offlineAccess.snotra.spec.js) (« keeps a prompt the sign-in already carries ») ; [`packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts`](packages/api/src/snotra/openidOfflineAccess.snotra.spec.ts) (« keeps a prompt the request already carries »)
+
+### Fonctionnalité : `tool_search` retrouve aussi un outil déjà chargé
+
+Slug : tool-search-discovered
+
+À partir du tour qui suit une découverte, LibreChat lie directement l'outil découvert (`overrideDeferLoadingForDiscoveredTools` dans `packages/api/src/agents/run.ts` passe `defer_loading` à faux). Or la recherche du SDK ne regarde que les outils encore différés : elle ne nomme un outil chargé que si la requête est son nom exact, et dit « Registered with no tools left to search » d'un serveur dont tous les outils sont chargés. Le 29/12, l'agent SRE a appelé `manage_service_mcp_coolify` avec succès, puis ne l'a plus retrouvé et a conclu que des outils disparaissaient. L'option `onlyDeferred: false` du SDK chercherait aussi les outils chargés, mais comme des outils à charger, sans dire qu'ils sont déjà là, et en les mettant tous dans la description ; changer le SDK demanderait une nouvelle version de notre fork de `@librechat/agents`. Le fork enrobe donc l'outil du SDK : la recherche tourne sur une vue du registre où chaque outil chargé que le modèle peut appeler directement compte comme différé (un seul classement, chaque outil une fois), puis la sortie marque ces outils `already_loaded` avec la note « already available: call it directly », et ils sortent de `tool_references`, la liste des outils à charger. Un outil découvert que le tour saute parce qu'il manque au registre (son serveur absent) laisse une ligne de journal avec son nom, son serveur et l'agent, sans argument ni résultat. Les sous-agents n'ont pas ce trou : le report d'un tour à l'autre leur est fermé (`!isSubagent`), et pendant un tour le SDK retient les découvertes sans toucher `defer_loading`. Code : [`packages/api/src/snotra/toolSearchDiscovered.ts`](packages/api/src/snotra/toolSearchDiscovered.ts), branché par un import et un appel dans `api/server/services/ToolService.js` et dans `packages/api/src/tools/classification.ts`, et par un import et un appel dans `packages/api/src/agents/run.ts`.
+
+#### Scénario : l'outil découvert au tour 1 se retrouve au tour 2
+
+- Étant donné un agent dont les outils Coolify sont différés, et un premier tour où `tool_search` « restart service » a trouvé `manage_service_mcp_coolify`
+- Quand, au tour suivant, le modèle refait la même recherche
+- Alors le résultat nomme `manage_service_mcp_coolify` une fois, avec le statut `already_loaded` et la note « already available: call it directly », et ne le donne pas à charger
+
+Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts) (« still finds the discovered tool, once, marked already available ») ; prod : non vérifié, le test joue la recherche et le report du tour sans `ToolService.js` ; après la mise en service, faire découvrir un outil à l'agent SRE puis le lui faire rechercher au tour suivant
+
+#### Scénario : la liste d'un serveur garde ses outils chargés
+
+- Étant donné le même tour 2
+- Quand le modèle liste les outils du serveur `coolify`, ou y cherche alors que tous ses outils sont chargés
+- Alors les outils chargés figurent, marqués `already_loaded`, et le serveur n'est pas dit vide
+
+Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts) (« lists the discovered tool with its server, marked already available » ; « does not call a server with only loaded tools empty »)
+
+#### Scénario : un outil réservé au code n'est pas proposé
+
+- Étant donné un outil chargé que seul l'appel programmatique peut lancer
+- Quand la recherche correspond à sa description
+- Alors il ne figure pas dans le résultat
+
+Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts) (« never offers a loaded tool the model may only call from code »)
+
+#### Scénario : un outil découvert que le tour saute laisse une trace
+
+- Étant donné un historique où `tool_search` a trouvé `manage_service_mcp_coolify`, et un tour où le serveur `coolify` manque au registre
+- Quand le run se construit
+- Alors le journal porte une ligne qui nomme l'outil, le serveur `coolify` et l'agent
+
+Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts) (« leaves a log line with its name and its server »)
