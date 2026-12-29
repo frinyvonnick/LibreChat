@@ -26,6 +26,7 @@ import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent
 import type { OpenAIConfiguration, AzureOptions } from '~/types';
 import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
+import { unwrapToolLoopGuard } from '~/snotra/toolLoopGuard';
 import { executionFixture } from '~/agents/authority/execution.helper';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
 import { createSecretRebindingGuard } from '~/app/rebinding';
@@ -6573,19 +6574,7 @@ describe('HITL wiring is gated on hitlCapable', () => {
         endpoints: { [EModelEndpoint.agents]: { toolApproval: { enabled: false, deny: ['*'] } } },
       } as AppConfig,
     });
-    /** Fork (snotra) tool-loop-guard rides every run as a PreToolUse hook: no hook may decide. */
-    const result = await executeHooks({
-      registry: config.hooks as HookRegistry,
-      input: {
-        hook_event_name: 'PreToolUse',
-        runId: 'approval-off',
-        toolName: 'write_file',
-        toolInput: {},
-        toolUseId: 'call-1',
-      },
-      matchQuery: 'write_file',
-    });
-    expect(result.decision).toBeUndefined();
+    expect((config.hooks as HookRegistry).hasHookFor('PreToolUse')).toBe(false);
     expect(config).not.toHaveProperty('humanInTheLoop');
   });
 
@@ -6707,28 +6696,17 @@ describe('ask_user_question run wiring', () => {
    * `PostToolBatch` is deliberately outside the SDK's
    * `RESULT_ALTERING_HOOK_EVENTS`, so it cannot disable eager tool prestart.
    */
-  /** Fork (snotra) tool-loop-guard rides every run as a PreToolUse hook: a policy is a decision. */
-  const hasToolApprovalPolicyHook = async (config: Record<string, unknown>) =>
-    (
-      await executeHooks({
-        registry: config.hooks as HookRegistry,
-        input: {
-          hook_event_name: 'PreToolUse',
-          runId: 'approval-off',
-          toolName: 'write_file',
-          toolInput: {},
-          toolUseId: 'call-1',
-        },
-        matchQuery: 'write_file',
-      })
-    ).decision != null;
+  const hasToolApprovalPolicyHook = (config: Record<string, unknown>) =>
+    (config.hooks as { hasHookFor?: (event: string) => boolean } | undefined)?.hasHookFor?.(
+      'PreToolUse',
+    ) === true;
 
   it('attaches the checkpointer WITHOUT humanInTheLoop when hitlCapable and the ask tool is present (approval disabled)', async () => {
     const config = await runAndGetConfig(makeAgent({ tools: [askToolInstance] }), {
       hitlCapable: true,
     });
     expect(config).not.toHaveProperty('humanInTheLoop');
-    expect(await hasToolApprovalPolicyHook(config)).toBe(false);
+    expect(hasToolApprovalPolicyHook(config)).toBe(false);
     expect(getCheckpointer(config)).toBeDefined();
     const agent = firstAgent(config);
     // The tool rides the in-graph direct path (graphTools) — never the
@@ -6948,7 +6926,8 @@ describe('steering provider capabilities', () => {
     expect(disable).toHaveBeenCalledTimes(1);
     const config = jest.mocked(Run.create).mock.calls[0]?.[0];
     expect(config?.preemption).toBeUndefined();
-    expect(config?.customHandlers?.on_tool_execute).toBe(handler);
+    /** Fork (snotra) tool-loop-guard wraps every tool handler: the handler under it is unwrapped. */
+    expect(unwrapToolLoopGuard(config?.customHandlers?.on_tool_execute)).toBe(handler);
   });
 
   it('keeps interruption for host-executed tools', async () => {

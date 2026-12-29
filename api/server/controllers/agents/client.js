@@ -270,6 +270,7 @@ const {
   readPausedTurnContext,
   releasePausedTurnContext,
   toolApprovalUserMessages, // fork (snotra)
+  appendToolLoopNotice, // fork (snotra) tool-loop-guard
 } = require('@librechat/api');
 const {
   Run,
@@ -4876,6 +4877,7 @@ class AgentClient extends BaseClient {
           reasoningLabel?.complete();
         }
         this.completeActivityPhase(run, activityPhase);
+        appendToolLoopNotice(run, this.contentParts); // fork (snotra) tool-loop-guard
 
         // HITL: if the run paused for tool approval, mark the job
         // `requires_action` + emit the prompt and leave the turn unfinalized
@@ -5730,6 +5732,7 @@ class AgentClient extends BaseClient {
         reasoningLabel?.complete();
       }
       this.completeActivityPhase(run, activityPhase);
+      appendToolLoopNotice(run, this.contentParts); // fork (snotra) tool-loop-guard
 
       config.signal = null;
 

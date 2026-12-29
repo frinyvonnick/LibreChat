@@ -3408,23 +3408,39 @@ Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/
 
 Slug : tool-loop-guard
 
-Le 29/12, l'agent SRE a appelé 19 fois `get_application_access_control_mcp_logto` en 60 s avec les mêmes arguments, environ 2,5 M jetons d'entrée pour un résultat qui ne changeait pas. Il a vu la boucle sans en sortir, et la limite de 200 pas était loin. L'amont ne détecte aucune répétition. Le fork enregistre sur chaque run deux crochets du SDK. `PostToolUse` retient, par agent, le résultat des appels consécutifs qui ont le même outil et la même empreinte d'arguments. Quand les `identicalResultsBeforeRedirect` derniers ont rendu le même résultat, `PreToolUse` refuse l'appel identique suivant : l'outil ne tourne pas, et le modèle reçoit un résultat d'outil qui le dit, rappelle le dernier résultat (coupé à `lastResultCharactersMax` caractères) et liste les voies de sortie (répondre à l'utilisateur, essayer un autre outil ou d'autres arguments, demander). Au-delà de `identicalCallsBeforeStop` appels identiques de suite, le refus arrête aussi le run (`preventContinuation`, raison `tool_loop`), avec une ligne de journal qui le dit. Un appel à un autre outil, ou avec d'autres arguments, remet le compte à zéro. Réglages sous `snotra.toolLoopGuard` de `librechat.yaml`, par défaut 3, 5 et 2000 ; le seuil d'arrêt doit dépasser celui de la redirection. Chaque appel ouvre un span OTel `tool.call` qui porte l'empreinte des arguments (16 caractères hexadécimaux d'un SHA-256, jamais une valeur), son rang dans la série et ce que la garde a fait (`executed`, `redirected`, `stopped`) ; les lignes de journal de la garde portent la même empreinte. Code : [`packages/api/src/snotra/toolLoopGuard.ts`](packages/api/src/snotra/toolLoopGuard.ts), branché par un import et un appel dans `packages/api/src/agents/run.ts` ; réglage dans [`packages/data-provider/src/snotra/config.ts`](packages/data-provider/src/snotra/config.ts).
+Le 29/12, l'agent SRE a appelé 19 fois `get_application_access_control_mcp_logto` en 60 s avec les mêmes arguments, environ 2,5 M jetons d'entrée pour un résultat qui ne changeait pas. Il a vu la boucle sans en sortir, et la limite de 200 pas était loin. L'amont ne détecte aucune répétition.
+
+Le fork enrobe le gestionnaire d'exécution des outils de l'hôte (`ON_TOOL_EXECUTE`), comme le font déjà la protection de la calculatrice et l'interruption par un message. Il n'ajoute aucun crochet au SDK : un crochet `PreToolUse` ou `PostToolUse` compte comme capable de changer un résultat, et couperait l'exécution anticipée des outils sur tous les runs.
+
+L'enrobage retient, par agent, les appels consécutifs qui ont le même outil et la même empreinte d'arguments. Quand les `identicalResultsBeforeRedirect` derniers ont rendu le même résultat, le dernier il y a moins de `repeatWindowMilliseconds`, l'appel identique suivant reçoit une réponse sans que l'outil tourne. Le modèle y lit que le résultat n'a pas changé, le dernier résultat (coupé à `lastResultCharactersMax` caractères) et les voies de sortie : répondre à l'utilisateur, essayer un autre outil ou d'autres arguments, demander, ou attendre avant de relire s'il attend un changement. Un appel servi deux fois par le SDK (exécution anticipée, puis consommée) n'est décidé et compté qu'une fois, par son identifiant.
+
+Ne comptent que les résultats rapprochés : un sondage qui attend entre deux lectures (l'état d'un déploiement) n'est jamais redirigé, quel que soit l'outil, sans dépendre d'une annotation que tous les serveurs MCP ne posent pas. La boucle du 29/12 rappelait toutes les 3 s.
+
+Au-delà de `identicalCallsBeforeStop` appels identiques de suite, le run s'arrête (`haltRun`, raison `tool_loop`), et la réponse gagne une phrase en français qui nomme l'outil, le nombre d'appels et ce que la personne peut faire. Cette phrase est ajoutée par `appendToolLoopNotice` après le run, comme les cartes de skill.
+
+Réglages sous `snotra.toolLoopGuard` de `librechat.yaml`, par défaut 3 résultats, 5 appels, 20 000 ms et 2000 caractères ; le seuil d'arrêt doit dépasser celui de la redirection.
+
+Chaque appel ouvre un span OTel `tool.call` qui porte l'empreinte des arguments, son rang dans la série et ce que la garde a fait (`executed`, `redirected`, `stopped`). L'empreinte est un HMAC-SHA-256 sous une clé tirée au démarrage du processus, coupé à 16 caractères hexadécimaux : elle compare les appels d'un même processus et ne se retrouve pas par dictionnaire. Les lignes de journal de la garde portent la même empreinte.
+
+Limites : seuls les appels consécutifs comptent, donc deux appels qui alternent (A, B, A, B) ne sont pas attrapés. Les sous-agents gardent le comportement de l'amont.
+
+Code : [`packages/api/src/snotra/toolLoopGuard.ts`](packages/api/src/snotra/toolLoopGuard.ts), branché par un import et un appel dans `packages/api/src/agents/run.ts`, et par un import et deux appels dans `api/server/controllers/agents/client.js`. Réglage dans [`packages/data-provider/src/snotra/config.ts`](packages/data-provider/src/snotra/config.ts).
 
 #### Scénario : le quatrième appel identique reçoit le dernier résultat et les voies de sortie
 
-- Étant donné un agent qui appelle trois fois le même outil avec les mêmes arguments, et reçoit trois fois le même résultat
-- Quand il le rappelle une quatrième fois
+- Étant donné un agent qui appelle trois fois de suite le même outil avec les mêmes arguments, et reçoit trois fois le même résultat
+- Quand il le rappelle aussitôt une quatrième fois
 - Alors l'outil ne tourne pas, et le modèle reçoit un résultat qui dit que le résultat est le même, le rappelle, et propose de répondre à l'utilisateur, d'essayer un autre outil ou de demander
 
 Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« answers the fourth identical call itself, with the last result and the ways out ») ; prod : non vérifié, après la mise en service relire dans le puits OTel les spans `tool.call` d'une conversation de l'agent SRE
 
-#### Scénario : un modèle qui insiste voit son run s'arrêter
+#### Scénario : un modèle qui insiste voit son run s'arrêter, et la personne lit pourquoi
 
 - Étant donné le même agent, qui rappelle encore l'outil après deux redirections
 - Quand arrive son sixième appel identique
-- Alors le run s'arrête avant un nouvel appel au modèle, avec la raison `tool_loop` et une ligne de journal qui nomme l'outil
+- Alors le run s'arrête avant un nouvel appel au modèle, avec la raison `tool_loop`, et la réponse se termine par une phrase en français qui nomme l'outil et les 6 appels
 
-Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« stops the run past the stop threshold, with a clear message »)
+Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« stops the run past the stop threshold, and tells the person why in French ») ; prod : non vérifié, la ligne de `client.js` qui ajoute la phrase n'est jouée par aucun test ; à relire dans la réponse affichée après une boucle provoquée
 
 #### Scénario : les seuils se règlent dans librechat.yaml
 
@@ -3442,10 +3458,34 @@ Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api
 
 Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« runs every call whose arguments change »)
 
+#### Scénario : un sondage qui attend entre ses lectures n'est pas redirigé
+
+- Étant donné un agent qui relit un état, attend 30 s, et le relit, trois fois « in_progress » puis « finished »
+- Quand il relit l'état
+- Alors l'outil tourne quatre fois, aucune redirection, et le run va au bout
+
+Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« lets a poll that waits between its reads go on until the status changes »)
+
+#### Scénario : l'exécution anticipée des outils reste allumée
+
+- Étant donné un run sans approbation
+- Quand la garde est en place
+- Alors le run ne porte aucun crochet qui change un résultat, et les tests de l'amont qui vérifient l'absence de crochet `PreToolUse` restent tels quels
+
+Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« keeps eager tool execution on: the run carries no result-altering hook »)
+
+#### Scénario : deux appels qui alternent ne sont pas attrapés (limite)
+
+- Étant donné un agent qui alterne deux arguments, chacun rendant toujours le même résultat
+- Quand il fait six appels
+- Alors les six tournent
+
+Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« does not catch two calls that alternate (known limit) »)
+
 #### Scénario : l'empreinte prouve la répétition sans montrer les arguments
 
 - Étant donné le traçage allumé et la boucle du premier scénario
 - Quand les quatre appels sont passés
-- Alors chacun a un span `tool.call` avec la même empreinte d'arguments et son résultat de garde, et aucun attribut ne contient la valeur des arguments
+- Alors chacun a un span `tool.call` avec la même empreinte, qui n'est pas le SHA-256 nu des arguments, et aucun attribut ne contient leur valeur
 
-Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« puts the same argument fingerprint, never the value, on the span of each repeated call »)
+Test : [`packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuard.run.snotra.spec.ts) (« puts the same keyed fingerprint, never the value, on the span of each repeated call »)

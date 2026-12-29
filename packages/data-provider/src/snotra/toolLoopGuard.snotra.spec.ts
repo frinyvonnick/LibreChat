@@ -2,6 +2,7 @@ import {
   toolLoopGuardConfigSchema,
   TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP,
   TOOL_LOOP_DEFAULT_LAST_RESULT_CHARACTERS_MAX,
+  TOOL_LOOP_DEFAULT_REPEAT_WINDOW_MILLISECONDS,
   TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT,
 } from './config';
 import { configSchema } from '../config';
@@ -13,6 +14,7 @@ describe('snotra.toolLoopGuard', () => {
     expect(parsed.snotra?.toolLoopGuard).toEqual({
       identicalResultsBeforeRedirect: TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT,
       identicalCallsBeforeStop: TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP,
+      repeatWindowMilliseconds: TOOL_LOOP_DEFAULT_REPEAT_WINDOW_MILLISECONDS,
       lastResultCharactersMax: TOOL_LOOP_DEFAULT_LAST_RESULT_CHARACTERS_MAX,
     });
   });

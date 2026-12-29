@@ -147,6 +147,14 @@ export const TOOL_LOOP_DEFAULT_IDENTICAL_RESULTS_BEFORE_REDIRECT = 3;
  * nineteenth.
  */
 export const TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP = 5;
+/**
+ * Identical results count as a loop only when each comes less than this after the previous one.
+ * The loop of 29/12 called every 3 s; a poll that waits 20 s or more between reads (a deployment
+ * status) is never redirected.
+ */
+export const TOOL_LOOP_DEFAULT_REPEAT_WINDOW_MILLISECONDS = 20_000;
+/** The longest window an install may set, one hour. */
+const TOOL_LOOP_REPEAT_WINDOW_CEILING_MILLISECONDS = 3_600_000;
 /** Characters of the last result the redirect repeats to the model, at most. */
 export const TOOL_LOOP_DEFAULT_LAST_RESULT_CHARACTERS_MAX = 2_000;
 /** The highest threshold an install may set. */
@@ -172,6 +180,12 @@ export const toolLoopGuardConfigSchema = z
       .min(2)
       .max(TOOL_LOOP_THRESHOLD_CEILING)
       .default(TOOL_LOOP_DEFAULT_IDENTICAL_CALLS_BEFORE_STOP),
+    repeatWindowMilliseconds: z
+      .number()
+      .int()
+      .min(1)
+      .max(TOOL_LOOP_REPEAT_WINDOW_CEILING_MILLISECONDS)
+      .default(TOOL_LOOP_DEFAULT_REPEAT_WINDOW_MILLISECONDS),
     lastResultCharactersMax: z
       .number()
       .int()
