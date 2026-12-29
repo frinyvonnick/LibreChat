@@ -157,6 +157,9 @@ export function createShutdownResumeTasks(deps: ShutdownResumeDepositDeps): {
     const counts = { queued: 0, skipped: 0, failed: 0 };
     await Promise.all(
       jobs.map(async (job) => {
+        if (job.conversationId) {
+          logShutdownResume({ event: 'conversation-cut', conversationId: job.conversationId });
+        }
         const envelope = buildEnvelope(job, cutAt);
         if (envelope == null) {
           counts.skipped += 1;

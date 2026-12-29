@@ -195,7 +195,7 @@ export function createShutdownResumeAdapter(deps: ShutdownResumeAdapterDeps) {
         });
       }
     }
-    logShutdownResume({ event: 'started' });
+    logShutdownResume({ event: 'conversation-resumed', conversationId });
     return { status: 'ready', input: SHUTDOWN_RESUME_INPUT, parentMessageId: resumeFrom.messageId };
   };
 }

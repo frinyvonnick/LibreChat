@@ -78,17 +78,36 @@ describe('the shutdown resume log lines, as the real transports write them', () 
     expectNoIdentity(lines);
   });
 
-  it('writes the count of resumes queued at the shutdown, and a line when a resume starts', async () => {
+  it('writes the count of resumes queued at the shutdown', async () => {
     const deposited = await written({ event: 'deposited', queued: 2, skipped: 1, failed: 0 });
-    const started = await written({ event: 'started' });
 
     for (const line of deposited) {
       expect(line).toContain('[shutdown-resume] deposited queued=2 skipped=1 failed=0');
     }
-    for (const line of started) {
-      expect(line).toContain('[shutdown-resume] started');
+    expectNoIdentity(deposited);
+  });
+
+  it('names the conversation in the two events of a cut and its resume, as text and as a field', async () => {
+    const cut = await written({ event: 'conversation-cut', conversationId: 'conversation-1' });
+    const resumed = await written({
+      event: 'conversation-resumed',
+      conversationId: 'conversation-1',
+    });
+
+    expect(cut.length).toBeGreaterThanOrEqual(2);
+    for (const line of cut) {
+      expect(line).toContain('[shutdown-resume] conversation-cut conversationId=conversation-1');
     }
-    expectNoIdentity([...deposited, ...started]);
+    for (const line of resumed) {
+      expect(line).toContain(
+        '[shutdown-resume] conversation-resumed conversationId=conversation-1',
+      );
+    }
+    /** The JSON line, which the OTLP transport also writes, carries it as its own field, so the
+     *  log sink finds the cut and the resume of a turn by its conversation id. */
+    expect(cut.some((line) => line.includes('"conversationId":"conversation-1"'))).toBe(true);
+    expect(resumed.some((line) => line.includes('"conversationId":"conversation-1"'))).toBe(true);
+    expectNoIdentity([...cut, ...resumed]);
   });
 
   it('keeps nothing but the known fields, whatever the caller passes', async () => {

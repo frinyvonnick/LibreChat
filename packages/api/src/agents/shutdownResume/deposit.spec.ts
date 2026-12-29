@@ -89,6 +89,26 @@ describe('queuing a resume for each generation cut by the shutdown', () => {
     expect(queued.every((envelope) => envelope.mode === 'continue')).toBe(true);
   });
 
+  it('writes one cut conversation event per owned generation that names a conversation', async () => {
+    const { run } = deposit([
+      job(),
+      job({ streamId: 'conversation-2', conversationId: 'conversation-2', agent_id: undefined }),
+      job({ conversationId: undefined }),
+    ]);
+
+    await run();
+
+    const cutEvents = jest
+      .mocked(logShutdownResume)
+      .mock.calls.map(([line]) => line)
+      .filter((line) => line.event === 'conversation-cut');
+    /** A generation the resume cannot address was cut all the same. */
+    expect(cutEvents).toEqual([
+      { event: 'conversation-cut', conversationId: 'conversation-1' },
+      { event: 'conversation-cut', conversationId: 'conversation-2' },
+    ]);
+  });
+
   it('writes the exact message, the expected delivery id and the time of the cut', async () => {
     const { run, queued } = deposit([job()]);
 

@@ -311,12 +311,15 @@ describe('deciding a shutdown resume when its delivery runs', () => {
 describe('what a resume writes in the logs when its delivery runs', () => {
   beforeEach(() => jest.mocked(logShutdownResume).mockClear());
 
-  it('writes a line when the resume starts', async () => {
+  it('writes the resumed conversation event, with its conversation id, when the resume starts', async () => {
     const { prepare } = adapter(cutConversation());
 
     await prepare(envelope(), context);
 
-    expect(logShutdownResume).toHaveBeenCalledWith({ event: 'started' });
+    expect(logShutdownResume).toHaveBeenCalledWith({
+      event: 'conversation-resumed',
+      conversationId,
+    });
   });
 
   it('writes the fixed code of the reason it drops the resume', async () => {

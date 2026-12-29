@@ -7,13 +7,16 @@ export type ShutdownResumeHoldReason = 'GENERATIONS_NOT_DRAINED' | 'RELEASE_FAIL
 /** Why the deposit stopped before queuing every resume. */
 export type ShutdownResumeDepositStop = 'LIST_FAILED' | 'FORCED_EXIT_NEAR';
 
-/** The lines a shutdown resume writes: fixed codes and counts, never an id or any content. */
+/** The lines a shutdown resume writes: fixed codes and counts, never any content. Only the
+ * two conversation events name an id, the conversation's, so the log sink finds the cut and
+ * the resume of a turn by the same key the turn correlation puts on its other lines. */
 export type ShutdownResumeLogLine =
   | { event: 'deposited'; queued: number; skipped: number; failed: number }
   | { event: 'deposit-stopped'; reason: ShutdownResumeDepositStop }
   | { event: 'released'; released: number }
   | { event: 'held'; reason: ShutdownResumeHoldReason }
-  | { event: 'started' }
+  | { event: 'conversation-cut'; conversationId: string }
+  | { event: 'conversation-resumed'; conversationId: string }
   | { event: 'waiting'; reason: 'BACKGROUND_STATE_UNREADABLE' }
   | { event: 'dropped'; reason: ShutdownResumeDropReason };
 
@@ -28,9 +31,17 @@ function fieldsOf(line: ShutdownResumeLogLine): string {
     case 'waiting':
     case 'dropped':
       return ` reason=${line.reason}`;
-    case 'started':
-      return '';
+    case 'conversation-cut':
+    case 'conversation-resumed':
+      return ` conversationId=${line.conversationId}`;
   }
+}
+
+/** The conversation id as its own field too: the OTLP transport makes it an attribute. */
+function metadataOf(line: ShutdownResumeLogLine): { conversationId?: string } {
+  return line.event === 'conversation-cut' || line.event === 'conversation-resumed'
+    ? { conversationId: line.conversationId }
+    : {};
 }
 
 const WARNINGS: ReadonlySet<ShutdownResumeLogLine['event']> = new Set([
@@ -49,5 +60,8 @@ const WARNINGS: ReadonlySet<ShutdownResumeLogLine['event']> = new Set([
 export function logShutdownResume(line: ShutdownResumeLogLine): void {
   const message = `[shutdown-resume] ${line.event}${fieldsOf(line)}`;
   const level = WARNINGS.has(line.event) ? 'warn' : 'info';
-  tenantStorage.run({}, () => withProtectedTelemetryScope(undefined, () => logger[level](message)));
+  const metadata = metadataOf(line);
+  tenantStorage.run({}, () =>
+    withProtectedTelemetryScope(undefined, () => logger[level](message, metadata)),
+  );
 }
