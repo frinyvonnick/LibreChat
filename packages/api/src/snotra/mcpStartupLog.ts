@@ -33,7 +33,8 @@ export function describeMCPStartupCatalog({
   let perPersonToolCount = 0;
   for (const name of serverNames) {
     const config = configs[name];
-    if (config == null) {
+    /** A failed inspection leaves a stub (`addServerStub`), not a missing config. */
+    if (config == null || config.inspectionFailed === true) {
       failed.push(name);
     } else if (canUseAppConnection(config)) {
       continue;

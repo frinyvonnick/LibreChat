@@ -3,6 +3,7 @@ import { registryStatusCache } from '~/mcp/registry/cache/RegistryStatusCache';
 import { MCPServersInitializer } from '~/mcp/registry/MCPServersInitializer';
 import { MCPServerInspector } from '~/mcp/registry/MCPServerInspector';
 import { MCPServersRegistry } from '~/mcp/registry/MCPServersRegistry';
+import { describeMCPStartupCatalog } from '~/snotra/mcpStartupLog';
 import { MCPConnectionFactory } from '~/mcp/MCPConnectionFactory';
 import { MCPConnection } from '~/mcp/connection';
 import { isLeader } from '~/cluster';
@@ -593,6 +594,45 @@ describe('MCPServersInitializer', () => {
       const warnCalls = mockLogger.warn.mock.calls.flat().join(' | ');
       expect(warnCalls).not.toMatch(/OBO is configured/);
       expect(await registry.getServerConfig('obo_server')).toBeDefined();
+    });
+  });
+
+  /** Fork (snotra): the startup log, read as the startup writes it. */
+  describe('the MCP startup log of the fork', () => {
+    it('prints where a server the startup does not inspect lists its tools, never undefined', async () => {
+      await MCPServersInitializer.initialize(testConfigs);
+
+      const lines = mockLogger.info.mock.calls.map(([message]) => String(message));
+      expect(lines).toContain('[MCP][oauth_server] Tools: listed at each person’s connection');
+      expect(lines.filter((line) => line.includes('Tools: undefined'))).toEqual([]);
+    });
+
+    it('names a server whose inspection failed as failed, from the stub the registry keeps', async () => {
+      mockInspect.mockImplementation(async (serverName: string, rawConfig: t.MCPOptions) => {
+        if (serverName === 'file_tools_server' || serverName === 'oauth_server') {
+          throw new Error('Inspection failed');
+        }
+        return {
+          ...rawConfig,
+          ...(testParsedConfigs[serverName] || {}),
+          requiresOAuth: determineRequiresOAuth(rawConfig),
+        } as unknown as t.ParsedServerConfig;
+      });
+
+      await MCPServersInitializer.initialize(testConfigs);
+      const configs: Record<string, t.ParsedServerConfig> = {};
+      for (const name of Object.keys(testConfigs)) {
+        const config = await registry.getServerConfig(name);
+        if (config) configs[name] = config;
+      }
+      const summary = describeMCPStartupCatalog({
+        serverNames: Object.keys(testConfigs),
+        configs,
+        sharedToolCount: 1,
+      });
+
+      expect(summary).toContain('2 servers failed at startup (oauth_server, file_tools_server)');
+      expect(summary).not.toMatch(/person’s connection \([^)]*oauth_server/);
     });
   });
 });

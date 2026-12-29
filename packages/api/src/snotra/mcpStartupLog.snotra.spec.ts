@@ -64,6 +64,29 @@ describe('the summary line of the MCP startup', () => {
     ).toBe('[MCP] Initialized with 1 configured server and 1 tool shared by every user.');
   });
 
+  it('names a server kept as a failed-inspection stub as failed, not as shared or listed later', () => {
+    const stubs = {
+      shared: {
+        ...configs.shared,
+        tools: undefined,
+        toolFunctions: undefined,
+        inspectionFailed: true,
+      },
+      computer: { ...configs.computer, inspectionFailed: true },
+    } as unknown as Record<string, ParsedServerConfig>;
+
+    expect(
+      describeMCPStartupCatalog({
+        serverNames: ['shared', 'computer'],
+        configs: stubs,
+        sharedToolCount: 0,
+      }),
+    ).toBe(
+      '[MCP] Initialized with 2 configured servers and 0 tools shared by every user;' +
+        ' 2 servers failed at startup (shared, computer).',
+    );
+  });
+
   it('says which configured server has no config after the startup, rather than skip it', () => {
     expect(
       describeMCPStartupCatalog({ serverNames: ['shared', 'broken'], configs, sharedToolCount: 1 }),

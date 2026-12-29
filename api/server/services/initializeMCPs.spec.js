@@ -550,6 +550,22 @@ describe('initializeMCPs', () => {
       );
     });
 
+    it('still starts, and says so, when the summary itself throws', async () => {
+      const mcpServers = { 'test-server': { type: 'sse', url: 'http://localhost:3001' } };
+      mockGetAppConfig.mockResolvedValue({ mcpConfig: mcpServers });
+      const failure = new Error('unexpected config shape');
+      mockDescribeMCPStartupCatalog.mockImplementationOnce(() => {
+        throw failure;
+      });
+
+      await expect(initializeMCPs()).resolves.toBeUndefined();
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        '[MCP] Initialized with 1 configured server; the tools could not be counted.',
+        failure,
+      );
+    });
+
     it('still starts, and says so, when the server configs cannot be read for the summary', async () => {
       const mcpServers = { 'test-server': { type: 'sse', url: 'http://localhost:3001' } };
       mockGetAppConfig.mockResolvedValue({ mcpConfig: mcpServers });

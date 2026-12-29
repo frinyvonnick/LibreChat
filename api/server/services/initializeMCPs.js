@@ -59,12 +59,14 @@ async function refreshChangedServerTools({
 /**
  * Fork (snotra): the startup summary counts the tools of per-person servers too, and names the
  * servers that list theirs only at each person's connection (`describeMCPStartupCatalog`). It is
- * only a log line: a registry that cannot be read is said, and the startup goes on.
+ * only a log line: a registry that cannot be read, or a summary that throws, is said, and the
+ * startup goes on.
  */
 async function logStartupCatalog(serverNames, sharedToolCount) {
-  let configs;
+  let summary;
   try {
-    configs = await getMCPServersRegistry().getAllServerConfigs();
+    const configs = await getMCPServersRegistry().getAllServerConfigs();
+    summary = describeMCPStartupCatalog({ serverNames, configs, sharedToolCount });
   } catch (error) {
     const serverCount = serverNames.length;
     logger.warn(
@@ -73,7 +75,7 @@ async function logStartupCatalog(serverNames, sharedToolCount) {
     );
     return;
   }
-  logger.info(describeMCPStartupCatalog({ serverNames, configs, sharedToolCount }));
+  logger.info(summary);
 }
 
 /**
