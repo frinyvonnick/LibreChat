@@ -60,11 +60,13 @@ describe('createRun hands its hook registry to a script tool', () => {
     } as never);
     spy.mockRestore();
     await new Promise((resolve, reject) => {
-      handed?.handle('on_tool_execute', {
-        toolCalls: [{ id: 'outer_1', name: SCRIPT_TOOL, args: { code: 'x' } }],
-        resolve,
-        reject,
-      } as unknown as ToolExecuteBatchRequest);
+      Promise.resolve(
+        handed?.handle('on_tool_execute', {
+          toolCalls: [{ id: 'outer_1', name: SCRIPT_TOOL, args: { code: 'x' } }],
+          resolve,
+          reject,
+        } as unknown as ToolExecuteBatchRequest),
+      ).catch(reject);
     });
     expect(seenRegistry).not.toBe('not-called');
     expect(seenRegistry).not.toBeUndefined();

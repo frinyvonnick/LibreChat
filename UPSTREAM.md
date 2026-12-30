@@ -288,6 +288,8 @@ Pourquoi un patch : le registre naît dans `createRun` et ne sort par aucun poin
 (réglage, crochet du yaml, MCP) ; le trou est dans le chemin de l'hôte lui-même. Candidat à
 l'amont, mais aucune PR n'y part (règle du fork).
 
+Code : [`packages/api/src/snotra/programmaticToolApproval.ts`](packages/api/src/snotra/programmaticToolApproval.ts), branché par un import et un bloc dans `packages/api/src/agents/run.ts` (juste avant `withToolLoopGuard`), et par un import et un appel de `programmaticHookContext` dans `packages/api/src/agents/handlers.ts`.
+
 #### Scénario : un script qui appelle un outil en ask ou en deny ne le fait pas tourner
 
 - Étant donné un tour dont la politique met `delete_agent` en `ask` ou en `deny`, et un agent dont
@@ -301,14 +303,27 @@ Test : [`packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts`](packa
 
 #### Scénario : la garde contre les boucles et l'accord d'un script jouent ensemble
 
-- Étant donné un tour dont `createRun` enveloppe le gestionnaire d'outils de la garde contre les
-  boucles (dehors) et de l'accord des scripts (dedans)
-- Quand un script de `run_tools_with_bash` est appelé trois fois de suite avec les mêmes
-  arguments et rend le même résultat
-- Alors les deux premiers appels tournent et portent le registre du tour jusqu'au pont, et le
-  troisième reçoit la réponse de la garde (« Not run ») sans tourner
+`createRun` pose l'accord des scripts autour du gestionnaire d'outils, puis la garde contre les
+boucles autour des deux. L'ordre n'a pas d'effet observable : l'accord ajoute seulement le
+registre à la configuration de l'événement, et la garde transmet l'événement entier. Les crochets
+d'accord ne tournent que dans le pont, quand l'outil tourne : un appel que la garde coupe ne
+demande donc aucun accord, quel que soit l'ordre.
 
-Test : [`packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts) (« passes the hooks to every script call it runs, and redirects the repeated one »), qui passe par `createRun` et rougit si l'une des deux enveloppes manque.
+- Étant donné un tour dont la politique laisse passer `delete_agent`
+- Quand un script de `run_tools_with_bash` qui appelle `delete_agent` est appelé trois fois de
+  suite avec les mêmes arguments et rend le même résultat
+- Alors les deux premiers appels tournent et portent le registre du tour jusqu'au pont, et le
+  troisième reçoit la réponse de la garde (« Not run ») sans tourner ni demander d'accord
+
+#### Scénario : un script refusé qui revient en boucle finit par arrêter le tour
+
+- Étant donné un tour dont la politique met `delete_agent` en `deny`
+- Quand le même script qui appelle `delete_agent` est appelé six fois de suite
+- Alors les deux premiers appels rendent le même refus, sans faire tourner l'outil ; la garde
+  compte ce refus comme un résultat identique, répond elle-même aux appels 3 à 5 (« Not run »),
+  et arrête le tour au sixième (« Run stopped »)
+
+Test : [`packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts) (« passes the hooks to every script call it runs, and redirects the repeated one », qui passe par `createRun` et rougit si l'une des deux enveloppes manque ; « cuts the repeated call before any approval request » ; « counts a refused script call as a repeated result, then stops the run », qui composent les deux enveloppes comme `createRun` et passent par le vrai pont `executeTools` du SDK).
 
 ### Fonctionnalité : un crochet d'approbation lit ce que la personne a tapé
 
