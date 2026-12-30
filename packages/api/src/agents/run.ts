@@ -221,6 +221,7 @@ import { supportsQueuedCompaction } from '~/agents/queuedCompaction';
 import { giveSelfCopyRunFileTools } from './files/sister-copy-run';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { sendDynamicSystemTailApart } from '~/snotra/systemTail';
+import { collectNonBaseToolNames, sendBaseToolNames } from '~/snotra/baseToolNames'; // Fork (snotra) base-tool-names
 import { streamedFileToolSurface } from '~/snotra/liveFileWrite';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
@@ -3643,6 +3644,11 @@ export async function createRun({
       endpoint: agent.endpoint,
       instructions: systemContent,
     }); // Fork (snotra) dynamic-system-tail.
+    sendBaseToolNames(llmConfig, {
+      provider,
+      endpoint: agent.endpoint,
+      nonBaseToolNames: collectNonBaseToolNames(toolDefinitions, configuredToolState),
+    }); // Fork (snotra) base-tool-names.
     const agentInput: AgentInputs = {
       provider,
       endpoint: agent.endpoint ?? provider,

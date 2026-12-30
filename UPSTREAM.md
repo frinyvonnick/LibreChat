@@ -2550,6 +2550,56 @@ Test : [`api/server/controllers/agents/__tests__/client.systemTail.snotra.spec.j
 
 Test : [`packages/api/src/snotra/systemTail.spec.ts`](packages/api/src/snotra/systemTail.spec.ts) (« sends the request as it is when the system message does not start with the instructions » ; « changes nothing for a native endpoint, or without instructions » ; « changes nothing for a custom endpoint other than the box, whose template may refuse a second system message » ; « leaves the shared configuration of the agent untouched ») ; non vérifié en prod : B4 (« Dis-moi bonjour en une phrase ») sur le compte de test, après la pose du gabarit du boîtier
 
+### Fonctionnalité : le boîtier sait quels outils sont ceux de l'agent
+
+Slug : base-tool-names
+
+Pour l'endpoint du boîtier seulement. Un outil trouvé par `tool_search` reste lié pour toute la
+conversation. Le gabarit de chat de Qwen4 le rend à côté du résultat de `tool_search` qui l'a
+trouvé ; quand ce résultat quitte l'historique (résumé, réécriture), le gabarit le remettait dans
+le bloc d'outils en tête du prompt, et llama-server relisait tout le prompt (journal Snotra du
+30/12, prefills froids). Le fork nomme les outils propres à l'agent dans
+`chat_template_kwargs.base_tool_names` : le gabarit ne garde qu'eux en tête et rend les autres
+après l'historique. Sans la liste, le gabarit rend comme avant.
+
+La liste reprend les `tools` de la requête, sans les outils configurés comme différés (trouvés
+par `tool_search` dans ce tour ou un tour précédent) ni ceux ajoutés après une découverte, triée
+par nom pour ne pas dépendre de l'ordre de liaison. Les `chat_template_kwargs` déjà présents
+(`enable_thinking`) sont gardés. Comme `dynamic-system-tail`, l'ajout se fait sur le corps de la
+requête HTTP, par le `fetch` du client OpenAI de l'agent
+([`packages/api/src/snotra/baseToolNames.ts`](packages/api/src/snotra/baseToolNames.ts), une ligne d'appel et un import dans
+`packages/api/src/agents/run.ts`), et seulement pour les noms de `BOX_ENDPOINTS`, exportée de
+[`packages/api/src/snotra/systemTail.ts`](packages/api/src/snotra/systemTail.ts) : un autre gabarit ignorerait la liste.
+
+Pourquoi un patch : la liste dépend de l'état des outils découverts, calculé dans `createRun` ;
+aucun réglage du `librechat.yaml` (`addParams`) ne peut la porter.
+
+#### Scénario : la requête nomme les outils de l'agent, sans ceux trouvés par tool_search
+
+- Étant donné un agent du boîtier lié à `bash_tool`, `tool_search` et `fetch_page_mcp_web`,
+  ce dernier trouvé par `tool_search`, et une requête qui porte déjà `enable_thinking`
+- Quand la requête part vers le boîtier
+- Alors `chat_template_kwargs` porte `enable_thinking` et
+  `base_tool_names: ["bash_tool", "tool_search"]`
+
+Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« names the bound tools outside the discovered ones, sorted, beside the existing template options » ; « counts the deferred tools and those the conversation discovered or appended, not the others »)
+
+#### Scénario : la liste ne dépend pas de l'ordre des outils
+
+- Étant donné deux requêtes du boîtier avec les mêmes outils dans deux ordres différents
+- Quand elles partent
+- Alors elles portent la même liste
+
+Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« sends the same list whatever the order of the tools »)
+
+#### Scénario : rien ne change hors du boîtier ou sans outil
+
+- Étant donné une requête vers un autre endpoint, ou une requête du boîtier sans outil
+- Quand elle part
+- Alors elle ne porte pas de `chat_template_kwargs`
+
+Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« leaves a request to another endpoint, or without tools, as it is »)
+
 ### Fonctionnalité : la liste et la recherche du PC disent quels dossiers elles ont sautés
 
 Slug : code-skipped-directories

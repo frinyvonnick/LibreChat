@@ -29,7 +29,7 @@ const SYSTEM_PARTS_SEPARATOR = '\n\n';
  * name, and its former name, which conversations and agents already saved still carry. The box's
  * chat template puts the tools between the first two system messages.
  */
-const BOX_ENDPOINTS: ReadonlySet<string> = new Set(['Qwen4-35B-A3B', 'Inkling']);
+export const BOX_ENDPOINTS: ReadonlySet<string> = new Set(['Qwen4-35B-A3B', 'Inkling']);
 
 type Fetch = (input: unknown, init?: RequestInit) => Promise<Response>;
 
