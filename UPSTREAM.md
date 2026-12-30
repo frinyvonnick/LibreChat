@@ -3309,6 +3309,28 @@ Test : [`packages/api/src/snotra/turnCorrelation.snotra.spec.ts`](packages/api/s
 
 Test : [`api/server/controllers/agents/__tests__/request.goal.spec.js`](api/server/controllers/agents/__tests__/request.goal.spec.js) (« runs the generation with the conversation id it made in its trace baggage »)
 
+### Fonctionnalité : le bruit attendu du transport MCP ne marque pas d'erreur
+
+Slug : mcp-transport-status
+
+L'instrumentation undici de l'amont marque ERROR tout appel sortant qui reçoit un 4xx ou qui échoue. Elle ne connaît pas MCP Streamable HTTP : un serveur peut y répondre 405 au GET qui ouvrirait un flux SSE, et le client ferme son flux ouvert en fin de tour. Le 30/12, ces deux cas faisaient l'essentiel des spans en erreur de LibreChat au puits (136 traces de flux abandonnés et environ 120 de 405 sur 24 h) et cachaient les vraies pannes (`read ECONNRESET` vers un serveur qui redémarrait en boucle). Les conventions d'OTel laissent le statut vide pour une annulation voulue. Le fork reconnaît une requête MCP à ses en-têtes (`mcp-protocol-version`, `mcp-session-id`, ou un `accept` qui nomme `text/event-stream`) et, sur ce span seulement, n'enregistre ni l'ERROR d'un 405 au GET ni celle d'un abandon (`AbortError`), ni l'exception de cet abandon. Une connexion coupée, un délai dépassé (`TimeoutError`), un 5xx ou tout autre 4xx restent en erreur. Code : [`packages/api/src/snotra/mcpTransportStatus.ts`](packages/api/src/snotra/mcpTransportStatus.ts), branché par la ligne de `turn-correlation` dans `packages/api/src/telemetry/sdk.ts` (plus un import).
+
+#### Scénario : le 405 permis et le flux fermé par le client restent sans statut
+
+- Étant donné le traçage allumé et un serveur MCP qui répond 405 au GET, ou un flux SSE ouvert
+- Quand LibreChat ouvre ce GET, ou ferme son flux en fin de tour
+- Alors le span de l'appel porte son code HTTP et un statut vide, sans événement d'exception pour l'abandon, et le crochet de l'amont s'applique toujours
+
+Test : [`packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts`](packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts) (« leaves unset a GET that an MCP server answers 405, and keeps the upstream hook » ; « leaves unset, without an exception event, an MCP stream the caller aborts ») ; prod : non vérifié, après la mise en service compter au puits sur 24 h les spans `librechat` en erreur d'`http.response.status_code` 405 et ceux au message « This operation was aborted » (attendu : zéro pour les cibles MCP)
+
+#### Scénario : une vraie panne reste une erreur
+
+- Étant donné un 405 hors MCP, une connexion MCP coupée, un 500 ou un délai dépassé
+- Quand l'appel se termine
+- Alors son span reste en ERROR ; sans export de traces, la configuration du SDK ne change pas
+
+Test : [`packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts`](packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts) (« keeps ERROR on a 405 outside MCP » ; « keeps ERROR on an MCP connection reset, a 500 and a timeout » ; « leaves a configuration that exports no span as it is »)
+
 ### Fonctionnalité : une commande du PC peut durer 30 minutes
 
 Slug : command-timeout-30-minutes
