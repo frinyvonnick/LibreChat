@@ -3510,9 +3510,9 @@ Test : [`scripts/snotra/apiBuildCheck.test.mts`](scripts/snotra/apiBuildCheck.te
 
 - Étant donné un build de l'API qui échoue, comme sur le TS9007 du 30/12
 - Quand le contrôle `api-build` tourne
-- Alors il échoue avec la sortie du build, et il lance le build de l'API après les paquets qu'elle importe
+- Alors il demande le build de l'API et des paquets qu'elle importe, et il échoue avec la sortie du build
 
-Test : [`scripts/snotra/apiBuildCheck.test.mts`](scripts/snotra/apiBuildCheck.test.mts) (« the check runs the API build after the packages it imports » ; « a failed build fails the check with the build output ») ; réel : joué le 30/12 sur la pointe de `snotra` qui cassait la CI, le contrôle tombe sur le TS9007 de la CI en 72 s ; vert sur une pointe corrigée : non vérifié
+Test : [`scripts/snotra/apiBuildCheck.test.mts`](scripts/snotra/apiBuildCheck.test.mts) (« the check asks for the API build and the packages it imports » ; « a failed build fails the check with the build output ») ; l'ordre des builds et l'échec d'un build planifié : [`scripts/static-checks-pool.test.mts`](scripts/static-checks-pool.test.mts) (« runPlannedBuilds deduplicates builds, runs sibling builds in parallel, and isolates failures ») ; le rapport affiche le contrôle à 0,0 s, car les builds tournent dans la phase planifiée, avant les contrôles : son vrai coût va jusqu'à 114 s à froid ; réel : joué le 30/12 sur la pointe de `snotra` qui cassait la CI, le contrôle tombe sur le TS9007 de la CI en 72 s ; joué le même jour sur la pointe corrigée, il passe en 48 s
 
 ### Fonctionnalité : une session OpenID tient au-delà de la session du fournisseur
 

@@ -41,7 +41,11 @@ test('a change outside the API and its packages does not build it', () => {
   assert.equal(apiBuildState('packages/api/README.md'), 'not affected');
 });
 
-test('the check runs the API build after the packages it imports', async () => {
+// The two tests below cover the check's own relay only. The build order and a failed planned build
+// come from runPlannedBuilds, tested in scripts/static-checks-pool.test.mts ("runPlannedBuilds
+// deduplicates builds, runs sibling builds in parallel, and isolates failures").
+
+test('the check asks for the API build and the packages it imports', async () => {
   const requested: string[][] = [];
   const outcome = await runApiBuild(async (scripts) => {
     requested.push(scripts);
@@ -49,7 +53,7 @@ test('the check runs the API build after the packages it imports', async () => {
   });
   assert.deepEqual(outcome, { ok: true });
   assert.deepEqual(requested, [API_BUILDS]);
-  assert.equal(API_BUILDS.at(-1), 'build:api');
+  assert.deepEqual(API_BUILDS, ['build:data-provider', 'build:data-schemas', 'build:api']);
 });
 
 test('a failed build fails the check with the build output', async () => {
