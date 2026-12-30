@@ -3313,7 +3313,7 @@ Test : [`api/server/controllers/agents/__tests__/request.goal.spec.js`](api/serv
 
 Slug : mcp-transport-status
 
-L'instrumentation undici de l'amont marque ERROR tout appel sortant qui reçoit un 4xx ou qui échoue. Elle ne connaît pas MCP Streamable HTTP : un serveur peut y répondre 405 au GET qui ouvrirait un flux SSE, et le client ferme son flux ouvert en fin de tour. Le 30/12, ces deux cas faisaient l'essentiel des spans en erreur de LibreChat au puits (136 traces de flux abandonnés et environ 120 de 405 sur 24 h) et cachaient les vraies pannes (`read ECONNRESET` vers un serveur qui redémarrait en boucle). Les conventions d'OTel laissent le statut vide pour une annulation voulue. Le fork reconnaît une requête MCP à ses en-têtes (`mcp-protocol-version`, `mcp-session-id`, ou un `accept` qui nomme `text/event-stream`) et, sur ce span seulement, n'enregistre ni l'ERROR d'un 405 au GET ni celle d'un abandon (`AbortError`), ni l'exception de cet abandon. Une connexion coupée, un délai dépassé (`TimeoutError`), un 5xx ou tout autre 4xx restent en erreur. Code : [`packages/api/src/snotra/mcpTransportStatus.ts`](packages/api/src/snotra/mcpTransportStatus.ts), branché par la ligne de `turn-correlation` dans `packages/api/src/telemetry/sdk.ts` (plus un import).
+L'instrumentation undici de l'amont marque ERROR tout appel sortant qui reçoit un 4xx ou qui échoue. Elle ne connaît pas MCP Streamable HTTP : un serveur peut y répondre 405 au GET qui ouvrirait un flux SSE, et le client ferme son flux ouvert en fin de tour. Le 30/12, ces deux cas faisaient l'essentiel des spans en erreur de LibreChat au puits (136 traces de flux abandonnés et environ 120 de 405 sur 24 h) et cachaient les vraies pannes (`read ECONNRESET` vers un serveur qui redémarrait en boucle). Les conventions d'OTel laissent le statut vide pour une annulation voulue. Le fork marque (`snotra.http.event_stream_or_mcp`) une requête dont les en-têtes nomment MCP (`mcp-protocol-version`, `mcp-session-id`) ou un flux d'événements (`accept: text/event-stream`) : le transport SSE historique ouvre son flux avant de connaître la version du protocole, et `accept` est alors son seul signe. Tout flux d'événements est donc marqué, MCP ou non ; son abandon voulu n'est pas une erreur non plus. Sur ce span seulement, le fork n'enregistre ni l'ERROR d'un 405 au GET ni celle d'un abandon (`AbortError`), ni l'exception de cet abandon. Une connexion coupée, un délai dépassé (`TimeoutError`), un 5xx, tout autre 4xx, un 405 à un POST et un abandon hors flux restent en erreur. Une requête MCP restée sans réponse ne se voit pas sur le span HTTP (le flux reste ouvert jusqu'à la fermeture du transport) : elle se lit sur le span de l'appel d'outil. Code : [`packages/api/src/snotra/mcpTransportStatus.ts`](packages/api/src/snotra/mcpTransportStatus.ts), branché par la ligne de `turn-correlation` dans `packages/api/src/telemetry/sdk.ts` (plus un import), marquées `Fork (snotra) mcp-transport-status`.
 
 #### Scénario : le 405 permis et le flux fermé par le client restent sans statut
 
@@ -3325,11 +3325,11 @@ Test : [`packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts`](packages/ap
 
 #### Scénario : une vraie panne reste une erreur
 
-- Étant donné un 405 hors MCP, une connexion MCP coupée, un 500 ou un délai dépassé
+- Étant donné un 405 hors MCP, une connexion MCP coupée, un 500, un délai dépassé, un abandon hors flux, un 405 à un POST MCP, ou un 404 ou un 401 à un GET MCP
 - Quand l'appel se termine
-- Alors son span reste en ERROR ; sans export de traces, la configuration du SDK ne change pas
+- Alors son span reste en ERROR ; sans export de traces, la configuration du SDK ne change pas, et un SDK construit deux fois n'enveloppe le crochet qu'une fois
 
-Test : [`packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts`](packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts) (« keeps ERROR on a 405 outside MCP » ; « keeps ERROR on an MCP connection reset, a 500 and a timeout » ; « leaves a configuration that exports no span as it is »)
+Test : [`packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts`](packages/api/src/snotra/mcpTransportStatus.snotra.spec.ts) (« keeps ERROR on a 405 outside MCP » ; « keeps ERROR on an MCP connection reset, a 500 and a timeout » ; « keeps ERROR on an abort outside MCP and an event stream » ; « keeps ERROR on a 405 to an MCP POST, and on a 404 or a 401 to an MCP GET » ; « wraps the upstream hook once, even when the SDK is built twice in a process » ; « leaves a configuration that exports no span as it is »)
 
 ### Fonctionnalité : une commande du PC peut durer 30 minutes
 

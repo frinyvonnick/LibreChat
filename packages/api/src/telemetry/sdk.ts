@@ -14,7 +14,7 @@ import type { RequestOptions } from 'node:http';
 import type { TelemetryConfig, TelemetryStatus } from './config';
 import { isChatTelemetryCandidate, isSearchTelemetryCandidate } from '../protection/telemetry';
 import { withTurnCorrelation } from '~/snotra/turnCorrelation'; // fork (snotra)
-import { withMcpTransportStatus } from '~/snotra/mcpTransportStatus'; // fork (snotra)
+import { withMcpTransportStatus } from '~/snotra/mcpTransportStatus'; // Fork (snotra) mcp-transport-status
 import { deferRequestSpan, setTelemetryRequestSpan } from './requests';
 import { startMemoryTelemetry, stopMemoryTelemetry } from './memory';
 import { emitTelemetryWarning, getErrorMessage } from './warnings';
@@ -365,7 +365,7 @@ function createSdk(config: TelemetryConfig): NodeSDK {
     sdkConfig.logRecordProcessors = [];
   }
 
-  return new NodeSDK(withMcpTransportStatus(withTurnCorrelation(sdkConfig))); // fork (snotra)
+  return new NodeSDK(withMcpTransportStatus(withTurnCorrelation(sdkConfig))); // Fork (snotra) turn-correlation, mcp-transport-status
 }
 
 /**

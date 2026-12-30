@@ -8,10 +8,16 @@
  * protocol allows. These spans made most of LibreChat's errors in the sink (30/12: 136 traces of
  * aborted streams, about 120 of 405s in 24 hours), hiding the real failures.
  *
- * A request is MCP when its headers say so (`mcp-protocol-version`, `mcp-session-id`, or an
- * `accept` that names `text/event-stream`). On such a span, and only for these two cases, the
- * ERROR status (and the exception of an abort) is not recorded. A reset connection, a timeout
- * (`TimeoutError`), a 5xx or any other 4xx stays an error.
+ * A request is marked when its headers name MCP (`mcp-protocol-version`, `mcp-session-id`) or an
+ * event stream (`accept: text/event-stream`): the legacy SSE transport opens its stream before the
+ * protocol version is known, so `accept` is the only sign it gives. Any event stream is therefore
+ * marked, MCP or not; its intentional abort is not an error either. On a marked span, and only for
+ * these two cases, the ERROR status (and the exception of an abort) is not recorded. A reset
+ * connection, a timeout (`TimeoutError`), a 5xx or any other 4xx stays an error.
+ *
+ * An MCP request that never gets its answer does not show on the HTTP span: the stream stays open
+ * until the transport closes, which reads as an intentional abort. That failure is read on the tool
+ * call span.
  */
 import { SpanStatusCode } from '@opentelemetry/api';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
@@ -19,7 +25,7 @@ import type { Context, Exception, SpanStatus, TimeInput } from '@opentelemetry/a
 import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type { Span, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 
-export const MCP_TRANSPORT_ATTRIBUTE = 'snotra.mcp.transport';
+export const EVENT_STREAM_OR_MCP_ATTRIBUTE = 'snotra.http.event_stream_or_mcp';
 
 const MCP_HEADERS = ['mcp-protocol-version', 'mcp-session-id'];
 const EVENT_STREAM = 'text/event-stream';
@@ -46,7 +52,7 @@ function readHeaders(headers: unknown): Map<string, string> {
   return result;
 }
 
-export function isMcpTransportRequest(request: UndiciRequest): boolean {
+export function isEventStreamOrMcpRequest(request: UndiciRequest): boolean {
   const headers = readHeaders(request.headers);
   if (MCP_HEADERS.some((name) => headers.has(name))) return true;
   return (headers.get('accept') ?? '').toLowerCase().includes(EVENT_STREAM);
@@ -67,10 +73,10 @@ function isAllowedMethodNotAllowed(span: Span): boolean {
   );
 }
 
-/** Filters, on MCP transport spans only, the ERROR of an intentional abort or an allowed 405. */
+/** Filters, on marked spans only, the ERROR of an intentional abort or an allowed 405. */
 class McpTransportStatusProcessor implements SpanProcessor {
   onStart(span: Span, _parentContext: Context): void {
-    if (span.attributes[MCP_TRANSPORT_ATTRIBUTE] !== true) return;
+    if (span.attributes[EVENT_STREAM_OR_MCP_ATTRIBUTE] !== true) return;
     const recordException = span.recordException.bind(span);
     const setStatus = span.setStatus.bind(span);
     let aborted = false;
@@ -100,15 +106,20 @@ class McpTransportStatusProcessor implements SpanProcessor {
   }
 }
 
-function markMcpTransport(instrumentation: UndiciInstrumentation): void {
+/** Instances already marked: `createSdk` run twice in a process does not wrap the hook twice. */
+const markedInstrumentations = new WeakSet<UndiciInstrumentation>();
+
+function markEventStreamOrMcp(instrumentation: UndiciInstrumentation): void {
+  if (markedInstrumentations.has(instrumentation)) return;
+  markedInstrumentations.add(instrumentation);
   const current = instrumentation.getConfig();
   const upstreamHook = current.startSpanHook;
   instrumentation.setConfig({
     ...current,
     startSpanHook: (request) => {
       const attributes = upstreamHook?.(request) ?? {};
-      return isMcpTransportRequest(request)
-        ? { ...attributes, [MCP_TRANSPORT_ATTRIBUTE]: true }
+      return isEventStreamOrMcpRequest(request)
+        ? { ...attributes, [EVENT_STREAM_OR_MCP_ATTRIBUTE]: true }
         : attributes;
     },
   });
@@ -123,7 +134,7 @@ export function withMcpTransportStatus(
 ): Partial<NodeSDKConfiguration> {
   if (!config.spanProcessors?.length) return config;
   for (const instrumentation of config.instrumentations?.flat() ?? []) {
-    if (instrumentation instanceof UndiciInstrumentation) markMcpTransport(instrumentation);
+    if (instrumentation instanceof UndiciInstrumentation) markEventStreamOrMcp(instrumentation);
   }
   return {
     ...config,
