@@ -3383,6 +3383,30 @@ Test : [`scripts/snotra/typecheckHeap.test.mts`](scripts/snotra/typecheckHeap.te
 
 Test : [`scripts/snotra/typecheckHeap.test.mts`](scripts/snotra/typecheckHeap.test.mts) (« a heap size set in NODE_OPTIONS wins, in either spelling Node accepts » ; « the typecheck script keeps the heap size NODE_OPTIONS sets »)
 
+### Fonctionnalité : les échecs de l'amont connus sous Windows sont nommés et ignorés en local
+
+Slug : windows-known-failures
+
+Les agents jouent les specs sous Windows ; la prod et la CI du fork tournent sous Linux. Quelques tests de l'amont n'échouent que sous Windows, sans effet en prod. Le fork ne les réécrit pas (coutures d'abord) : il les nomme dans [`scripts/snotra/windowsKnownFailures.mts`](scripts/snotra/windowsKnownFailures.mts), chacun avec sa spec, son nom complet et sa raison, et [`scripts/snotra/jestKnownFailures.mts`](scripts/snotra/jestKnownFailures.mts) lance jest dans un workspace (`node scripts/snotra/jestKnownFailures.mts packages/api <arguments de jest>`) en n'échouant que sur un échec hors liste. Ni le test ni la CI de l'amont ne changent.
+
+Échec connu au 30/12 : `packages/api/src/agents/hitl/hookLoader.spec.ts`, « resolves a ./ relative path to a file:// URL ». Il attend `file:///srv/app/hooks/x.js` et reçoit `file:///C:/srv/app/hooks/x.js` sous Windows, car `path.resolve` met le lecteur courant devant la base `/srv/app` ; le chargeur est juste. La CI ne le voit pas : ses jobs de tests tournent sous Linux, et le job « Backend Windows Tests » de l'amont ne joue qu'une liste de specs, sans celle-ci.
+
+#### Scénario : un échec nommé sous Windows ne fait pas échouer le lancement
+
+- Étant donné un échec sous Windows que la liste nomme (spec et nom complet)
+- Quand le lanceur lit le rapport de jest
+- Alors il l'annonce comme ignoré et rend 0 ; tout autre échec, une spec qui ne tourne pas, ou le même échec hors Windows le font échouer
+
+Test : [`scripts/snotra/windowsKnownFailures.test.mts`](scripts/snotra/windowsKnownFailures.test.mts) (« a named failure is ignored on Windows » ; « any other failure on Windows is unexpected » ; « the list does not apply outside Windows » ; « a spec that did not run is unexpected »)
+
+#### Scénario : la liste ne se périme pas en silence
+
+- Étant donné une entrée de la liste
+- Quand l'amont renomme ou retire le test
+- Alors le test de la liste échoue en nommant l'entrée
+
+Test : [`scripts/snotra/windowsKnownFailures.test.mts`](scripts/snotra/windowsKnownFailures.test.mts) (« every known failure names an existing spec, its test title and a reason »)
+
 ### Fonctionnalité : une session OpenID tient au-delà de la session du fournisseur
 
 Slug : openid-offline-access-consent
