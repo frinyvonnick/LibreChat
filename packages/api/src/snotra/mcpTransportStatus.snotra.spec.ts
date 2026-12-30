@@ -6,10 +6,10 @@
  */
 import http from 'node:http';
 import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
-import { SpanStatusCode } from '@opentelemetry/api';
 import { tracing } from '@opentelemetry/sdk-node';
+import { SpanStatusCode } from '@opentelemetry/api';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
+import type { AddressInfo } from 'node:net';
 import { withMcpTransportStatus } from './mcpTransportStatus';
 
 const EVENT_STREAM = { accept: 'text/event-stream' };

@@ -22,8 +22,8 @@
 import { SpanStatusCode } from '@opentelemetry/api';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import type { Context, Exception, SpanStatus, TimeInput } from '@opentelemetry/api';
-import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type { Span, SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 
 export const EVENT_STREAM_OR_MCP_ATTRIBUTE = 'snotra.http.event_stream_or_mcp';
 

@@ -12,9 +12,9 @@ import type { NodeSDKConfiguration } from '@opentelemetry/sdk-node';
 import type { Span, Attributes } from '@opentelemetry/api';
 import type { RequestOptions } from 'node:http';
 import type { TelemetryConfig, TelemetryStatus } from './config';
+import { withMcpTransportStatus } from '~/snotra/mcpTransportStatus'; // Fork (snotra) mcp-transport-status
 import { isChatTelemetryCandidate, isSearchTelemetryCandidate } from '../protection/telemetry';
 import { withTurnCorrelation } from '~/snotra/turnCorrelation'; // fork (snotra)
-import { withMcpTransportStatus } from '~/snotra/mcpTransportStatus'; // Fork (snotra) mcp-transport-status
 import { deferRequestSpan, setTelemetryRequestSpan } from './requests';
 import { startMemoryTelemetry, stopMemoryTelemetry } from './memory';
 import { emitTelemetryWarning, getErrorMessage } from './warnings';
