@@ -6,8 +6,8 @@ import { tool } from '@langchain/core/tools';
 import { Run, Providers, GraphEvents } from '@librechat/agents';
 import { HumanMessage } from '@librechat/agents/langchain/messages';
 import type { EventHandler, ToolExecuteBatchRequest } from '@librechat/agents';
-import { createToolExecuteHandler } from '~/agents/handlers';
 import type { ToolExecuteOptions } from '~/agents/handlers';
+import { createToolExecuteHandler } from '~/agents/handlers';
 import { createRun } from '~/agents/run';
 
 jest.mock('~/agents/prewarm', () => ({ markSandboxReady: jest.fn() }));
@@ -23,7 +23,11 @@ describe('createRun hands its hook registry to a script tool', () => {
           ?.hookContext?.registry;
         return 'ok';
       },
-      { name: SCRIPT_TOOL, description: 'script', schema: { type: 'object', properties: { code: { type: 'string' } } } },
+      {
+        name: SCRIPT_TOOL,
+        description: 'script',
+        schema: { type: 'object', properties: { code: { type: 'string' } } },
+      },
     );
     const loadTools: ToolExecuteOptions['loadTools'] = jest.fn(async () => ({
       loadedTools: [scriptTool],
@@ -42,8 +46,14 @@ describe('createRun hands its hook registry to a script tool', () => {
       customHandlers: { [GraphEvents.ON_TOOL_EXECUTE]: createToolExecuteHandler({ loadTools }) },
       agents: [
         {
-          id: 'a', name: 'a', description: '', created_at: 0, avatar: null,
-          provider: Providers.OPENAI, endpoint: Providers.OPENAI, model: 'gpt-4o',
+          id: 'a',
+          name: 'a',
+          description: '',
+          created_at: 0,
+          avatar: null,
+          provider: Providers.OPENAI,
+          endpoint: Providers.OPENAI,
+          model: 'gpt-4o',
           model_parameters: { model: 'gpt-4o' },
         } as never,
       ],

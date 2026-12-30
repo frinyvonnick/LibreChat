@@ -10,9 +10,9 @@ import type {
   ToolExecuteResult,
   ToolMap,
 } from '@librechat/agents';
-import { createToolExecuteHandler } from '~/agents/handlers';
 import type { ToolExecuteOptions } from '~/agents/handlers';
 import { withProgrammaticToolApproval } from './programmaticToolApproval';
+import { createToolExecuteHandler } from '~/agents/handlers';
 
 jest.mock('~/agents/prewarm', () => ({ markSandboxReady: jest.fn() }));
 
@@ -23,8 +23,9 @@ const SCRIPT_TOOL = 'run_tools_with_bash';
 function scriptTool() {
   return tool(
     async (_input, config) => {
-      const injected = (config as { toolCall?: { toolMap?: ToolMap; hookContext?: ProgrammaticHookContext } })
-        .toolCall;
+      const injected = (
+        config as { toolCall?: { toolMap?: ToolMap; hookContext?: ProgrammaticHookContext } }
+      ).toolCall;
       const results = await executeTools(
         [{ id: 'call_1', name: GUARDED_TOOL, input: { agent_id: 'agent_1' } }],
         injected?.toolMap ?? new Map(),
@@ -33,7 +34,11 @@ function scriptTool() {
       );
       return JSON.stringify(results);
     },
-    { name: SCRIPT_TOOL, description: 'script', schema: { type: 'object', properties: { code: { type: 'string' } } } },
+    {
+      name: SCRIPT_TOOL,
+      description: 'script',
+      schema: { type: 'object', properties: { code: { type: 'string' } } },
+    },
   );
 }
 
@@ -86,7 +91,10 @@ describe('a script calls a tool through run_tools_with_bash', () => {
 
   it('refuses a tool in deny without running it', async () => {
     const guarded = jest.fn(async () => 'deleted');
-    const handler = withProgrammaticToolApproval(handlerWith(guarded), decide(GUARDED_TOOL, 'deny'));
+    const handler = withProgrammaticToolApproval(
+      handlerWith(guarded),
+      decide(GUARDED_TOOL, 'deny'),
+    );
 
     const [result] = await runScript(handler);
 
@@ -96,7 +104,10 @@ describe('a script calls a tool through run_tools_with_bash', () => {
 
   it('runs a tool the policy lets through', async () => {
     const guarded = jest.fn(async () => 'deleted');
-    const handler = withProgrammaticToolApproval(handlerWith(guarded), decide('another_tool', 'ask'));
+    const handler = withProgrammaticToolApproval(
+      handlerWith(guarded),
+      decide('another_tool', 'ask'),
+    );
 
     await runScript(handler);
 

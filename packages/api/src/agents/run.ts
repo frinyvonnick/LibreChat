@@ -158,6 +158,7 @@ import {
   isSteerPreemptSupported,
   isSteerTerminalContinuationSupported,
 } from '~/agents/steering/runtime';
+import { withProgrammaticToolApproval } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
 import {
   assertCalculatorSurface,
   createCalculatorProtection,
@@ -169,7 +170,6 @@ import {
   exemptAskUserQuestionFromApproval,
 } from '~/agents/hitl/policy';
 import { registerLiveFileWriteForeground } from '~/snotra/liveFileWriteForeground'; // Fork (snotra) live-file-write
-import { withProgrammaticToolApproval } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
 import {
   createSubagentStepBudgetHook,
   createSubagentRecursionLimitResolver,

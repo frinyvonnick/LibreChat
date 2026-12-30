@@ -175,6 +175,7 @@ import {
   contentFilterModelBoundBlockResponse,
   isContentFilterError,
 } from '~/middleware/contentFilter';
+import { programmaticHookContext } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
 import {
   emptyResultSentence,
   skippedDirectoriesNotice,
@@ -191,7 +192,6 @@ import { skillEditTitle, withSkillRevision, storeSkillSuggestion } from '~/skill
 import { runWithDetachedTelemetry, withDetachedTelemetry } from '~/protection/detached';
 import { buildSkillPrimeMessage, isSkillFilePath, SKILL_FILE_PREFIX } from './skills';
 import { settleLiveFileWrite, withStreamedFileContent } from '~/snotra/liveFileWrite';
-import { programmaticHookContext } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
 import { CODE_FILE_CONTEXT_ROOTS, getCodeFileLocation } from '~/files/code/priming';
 import { resolveCallerCapabilityProjectionSnapshot } from './callerCapabilities';
 import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
