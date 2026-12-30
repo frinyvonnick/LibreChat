@@ -164,6 +164,7 @@ import {
   createCalculatorProtection,
   protectCalculatorHandler,
 } from '~/protection/calculator';
+import { collectNonBaseToolNames, sendBaseToolNames } from '~/snotra/baseToolNames'; // Fork (snotra) base-tool-names
 import {
   isHITLEnabled,
   resolveToolApprovalPolicy,
@@ -221,7 +222,6 @@ import { supportsQueuedCompaction } from '~/agents/queuedCompaction';
 import { giveSelfCopyRunFileTools } from './files/sister-copy-run';
 import { prepareQueuedCodeFileContext } from '~/files/code/queued';
 import { sendDynamicSystemTailApart } from '~/snotra/systemTail';
-import { collectNonBaseToolNames, sendBaseToolNames } from '~/snotra/baseToolNames'; // Fork (snotra) base-tool-names
 import { streamedFileToolSurface } from '~/snotra/liveFileWrite';
 import { getProviderConfig } from '~/endpoints/config/providers';
 import { createSafeUser, createSafeAgent } from '~/utils/env';
