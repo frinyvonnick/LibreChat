@@ -59,6 +59,19 @@ const SIGN_IN_PREFIXES = [
   `sign_in_to_server${Constants.mcp_delimiter}`,
 ];
 
+/**
+ * Servers whose tools keep their own judge and never get a card from annotations. `computer`:
+ * the PC pilot's judge already decides which gestures deserve a card, and a card on every click
+ * or keystroke would make the computer unusable (decision of 30/12).
+ */
+const SERVERS_WITH_THEIR_OWN_JUDGE = ['computer'];
+
+function isFromServerWithItsOwnJudge(toolName: string): boolean {
+  return SERVERS_WITH_THEIR_OWN_JUDGE.some((server) =>
+    toolName.endsWith(`${Constants.mcp_delimiter}${server}`),
+  );
+}
+
 let unregister: (() => void) | undefined;
 
 /**
@@ -72,6 +85,9 @@ export function registerMCPToolAnnotationApprovalHook(): void {
     (context): ToolApprovalHook => {
       const allow = context.appConfig?.endpoints?.agents?.toolApproval?.allow;
       return async (input) => {
+        if (isFromServerWithItsOwnJudge(input.toolName)) {
+          return {};
+        }
         const agentId = input.executingAgentId;
         if (agentId != null && agentModeTools.get(agentId)?.has(input.toolName) === true) {
           return {};

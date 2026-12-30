@@ -3674,6 +3674,13 @@ donnée absente ne passe jamais pour un outil sûr : un outil MCP qu'aucun charg
 n'a retenu pour la personne, ou un tour sans personne connue, pose une carte ; seuls les outils
 de connexion (`sign_in_mcp_<serveur>`) restent à la politique du yaml.
 
+**Exception nommée : les serveurs qui ont leur propre juge.** Les outils du serveur `computer`
+(l'ordinateur) ne reçoivent jamais de carte des annotations : le juge du pilote du PC décide déjà
+quels gestes méritent une carte, et une carte à chaque clic ou saisie rendrait l'ordinateur
+inutilisable (décision du 30/12). La liste vit dans
+[`packages/api/src/snotra/annotationApproval.ts`](packages/api/src/snotra/annotationApproval.ts)
+(`SERVERS_WITH_THEIR_OWN_JUDGE`) ; les règles du yaml s'appliquent toujours à ces outils.
+
 **Condition de mise en prod (décision du 28/12).** Ce patch ne part en prod qu'après les
 annotations de nos serveurs (branche Snotra `annotations-mcp-fideles`), et seulement si aucun
 serveur de prod n'est sans annotations, ou si une liste `allow` de transition couvre ceux qui le
@@ -3738,6 +3745,14 @@ Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/ap
 - Alors la règle du yaml décide : l'outil autorisé passe, l'outil demandé pose sa carte
 
 Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« a yaml allow rule wins over a destructive annotation » ; « a yaml ask rule wins over a read-only annotation »)
+
+#### Scénario : les outils de l'ordinateur gardent leur seul juge
+
+- Étant donné un outil du serveur `computer` annoté destructif (un clic), et une écriture de `canvas-drop`
+- Quand l'agent appelle l'un puis l'autre en mode `bypass`
+- Alors le clic passe sans carte des annotations ; l'écriture de `canvas-drop` pose sa carte
+
+Test : [`packages/api/src/snotra/annotationApproval.snotra.spec.ts`](packages/api/src/snotra/annotationApproval.snotra.spec.ts) (« leaves the computer server's tools to their own judge, other servers keep the card »)
 
 #### Scénario : le serveur d'une personne ne décide pas pour une autre
 

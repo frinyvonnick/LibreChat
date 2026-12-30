@@ -205,6 +205,18 @@ describe('approval card derived from MCP tool annotations', () => {
     expect(await decide('delete_user_mcp_logto', { policy, agents })).toBe('deny');
   });
 
+  test("leaves the computer server's tools to their own judge, other servers keep the card", async () => {
+    const activating = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
+    rememberMCPToolAnnotations('user-1', 'desktop_click_mcp_computer', activating);
+    rememberMCPToolAnnotations('user-1', 'write_draft_file_mcp_canvas-drop', {
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+    });
+    expect(await decide('desktop_click_mcp_computer')).toBe('allow');
+    expect(await decide('write_draft_file_mcp_canvas-drop')).toBe('ask');
+  });
+
   test("a yaml ask rule wins over an agent's allow mode", async () => {
     rememberMCPToolAnnotations('user-1', 'list_users_mcp_logto', { readOnlyHint: true });
     const policy: TToolApprovalPolicy = { ...BYPASS, ask: ['mcp:logto:list_users'] };
