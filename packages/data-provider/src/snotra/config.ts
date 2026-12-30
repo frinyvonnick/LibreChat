@@ -110,6 +110,30 @@ export const toolApprovalUserMessagesSchema = z
 
 export type TToolApprovalUserMessages = z.infer<typeof toolApprovalUserMessagesSchema>;
 
+/** Feature tool-approval-auto-mode: how long the SDK waits for the judge before keeping the card. */
+export const TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS = 10_000;
+
+/**
+ * `snotra.toolApprovalAutoMode`: a judge module (`module`, built with `options`) decides each ask
+ * before a card shows (`packages/api/src/snotra/toolApprovalAutoMode.ts`); the `humanOnly`
+ * patterns always keep a card, without the judge.
+ */
+export const toolApprovalAutoModeSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    module: z.string().min(1),
+    options: z.record(z.string(), z.unknown()).optional(),
+    humanOnly: z.array(z.string().min(1)).default([]),
+    arbiterTimeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .default(TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS),
+  })
+  .strict();
+
+export type TToolApprovalAutoMode = z.infer<typeof toolApprovalAutoModeSchema>;
+
 /**
  * `snotra.liveFileWrite`: the agents whose `create_file` fills the file of the attached machine
  * while the model streams it, so the person sees the code arrive in their editor
@@ -219,6 +243,8 @@ export const snotraConfigSchema = z
     shutdownResume: shutdownResumeConfigSchema.optional(),
     /** What a tool-approval hook reads of the user's messages: `toolApprovalUserMessagesSchema`. */
     toolApprovalUserMessages: toolApprovalUserMessagesSchema.optional(),
+    /** A judge decides approval asks before a card: `toolApprovalAutoModeSchema`. */
+    toolApprovalAutoMode: toolApprovalAutoModeSchema.optional(),
     /** The same call again and again: `toolLoopGuardConfigSchema`. */
     toolLoopGuard: toolLoopGuardConfigSchema.optional(),
   })

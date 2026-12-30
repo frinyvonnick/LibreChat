@@ -1,0 +1,205 @@
+/**
+ * Fork (snotra) tool-approval-auto-mode: a judge module named in librechat.yaml decides the asks
+ * before a person sees them, through the SDK's `humanInTheLoop.arbiter`. The judge sees what the
+ * person typed this turn and the call; its verdict becomes `allow` or a card that says why. The
+ * `humanOnly` patterns always keep a card, without the judge. A judge that cannot load, throws or
+ * gives anything else keeps the card. One span per decision, without the arguments nor the reason.
+ */
+import { trace } from '@opentelemetry/api';
+import { tracing } from '@opentelemetry/sdk-node';
+import type { AutoModeJudge, AutoModeJudgeInput } from './toolApprovalAutoMode';
+import {
+  APPROVAL_JUDGE_SPAN,
+  buildToolApprovalArbiter,
+  createHumanOnlyHook,
+  loadToolApprovalAutoMode,
+  resolveToolApprovalAutoMode,
+} from './toolApprovalAutoMode';
+import { buildHITLRunWiring } from '~/agents/hitl/runtime';
+
+const SECRET_ARGUMENT = 'value-that-must-never-leave';
+const JUDGE_REASON = 'reason-that-must-never-leave';
+const PERSON = { openidId: 'abcdefghij12' };
+
+function request(overrides: Record<string, unknown> = {}) {
+  return {
+    toolName: 'manage_env_mcp_coolify',
+    toolUseId: 'call-1',
+    toolInput: { uuid: 'code-relay', key: 'OTEL_SERVICE_NAME', value: SECRET_ARGUMENT },
+    reason: 'mcp:*:manage_env',
+    askedBy: [{ reason: 'mcp:*:manage_env' }],
+    runId: 'run-1',
+    ...overrides,
+  };
+}
+
+const signal = new AbortController().signal;
+
+describe('the auto mode judge decides approval asks (fork snotra)', () => {
+  const exporter = new tracing.InMemorySpanExporter();
+  const provider = new tracing.BasicTracerProvider({
+    spanProcessors: [new tracing.SimpleSpanProcessor(exporter)],
+  });
+
+  beforeAll(() => {
+    trace.setGlobalTracerProvider(provider);
+  });
+
+  afterAll(async () => {
+    await provider.shutdown();
+    trace.disable();
+  });
+
+  beforeEach(() => {
+    exporter.reset();
+  });
+
+  it('gives the judge what the person typed and the call, split into tool and server', async () => {
+    const seen: AutoModeJudgeInput[] = [];
+    const judge: AutoModeJudge = async (input) => {
+      seen.push(input);
+      return { verdict: 'allow', stage: 1, judgeMs: 210 };
+    };
+    const arbiter = buildToolApprovalArbiter(judge, {
+      userMessages: ['Pose OTEL_SERVICE_NAME=code-relay sur code-relay.'],
+      agentName: 'SRE',
+      user: PERSON,
+    });
+
+    const verdict = await arbiter(request(), { signal });
+
+    expect(verdict).toEqual({ decision: 'allow' });
+    expect(seen[0]).toMatchObject({
+      surface: 'librechat',
+      agentName: 'SRE',
+      userMessages: ['Pose OTEL_SERVICE_NAME=code-relay sur code-relay.'],
+      answers: [],
+      earlierUserMessages: [],
+      call: { name: 'manage_env', server: 'coolify' },
+      askedBy: [{ source: 'policy', reason: 'mcp:*:manage_env' }],
+      requiresHuman: false,
+    });
+  });
+
+  it('turns every other verdict into a card that says why', async () => {
+    const cases: Array<[Awaited<ReturnType<AutoModeJudge>>, RegExp]> = [
+      [
+        { verdict: 'ask', rule: 'R01', reason: 'Autre service que celui nommé.' },
+        /Pourquoi cette carte : Autre service que celui nommé\. \(R01\)/,
+      ],
+      [
+        { verdict: 'judge_unavailable', reason: "Le juge n'a pas répondu à temps." },
+        /Le juge n'a pas répondu à temps\./,
+      ],
+      [{ verdict: 'unreadable_request', rule: 'R06', reason: 'Rien de lisible.' }, /R06/],
+    ];
+    for (const [answer, reason] of cases) {
+      const arbiter = buildToolApprovalArbiter(async () => answer, { userMessages: [] });
+      const verdict = await arbiter(request(), { signal });
+      expect(verdict.decision).toBe('ask');
+      expect(verdict.reason).toMatch(reason);
+    }
+  });
+
+  it('keeps the card when the judge throws or answers nonsense', async () => {
+    const judges: AutoModeJudge[] = [
+      async () => {
+        throw new Error('judge down');
+      },
+      (async () => ({ verdict: 'maybe' })) as unknown as AutoModeJudge,
+      (async () => ({ verdict: 'allow', extra: true, rule: 'R01' })) as unknown as AutoModeJudge,
+    ];
+    for (const judge of judges) {
+      const verdict = await buildToolApprovalArbiter(judge, { userMessages: ['x'] })(request(), {
+        signal,
+      });
+      expect(verdict.decision).toBe('ask');
+    }
+  });
+
+  it('leaves one span per decision, without the arguments nor the reason', async () => {
+    const arbiter = buildToolApprovalArbiter(
+      async () => ({ verdict: 'ask', rule: 'R03', reason: JUDGE_REASON, stage: 2, judgeMs: 1234 }),
+      { userMessages: ['x'], user: PERSON },
+    );
+    await arbiter(request(), { signal });
+
+    const spans = exporter.getFinishedSpans().filter((span) => span.name === APPROVAL_JUDGE_SPAN);
+    expect(spans).toHaveLength(1);
+    expect(spans[0].attributes).toMatchObject({
+      'snotra.approval.verdict': 'ask',
+      'snotra.approval.rule': 'R03',
+      'snotra.approval.stage': 2,
+      'snotra.approval.judge_ms': 1234,
+      'snotra.approval.surface': 'librechat',
+      'snotra.approval.asked_by': 'policy',
+      'gen_ai.tool.name': 'manage_env_mcp_coolify',
+      'gen_ai.tool.call.id': 'call-1',
+      'enduser.id': 'abcdefghij12',
+    });
+    const serialized = JSON.stringify(spans[0].attributes);
+    expect(serialized).not.toContain(SECRET_ARGUMENT);
+    expect(serialized).not.toContain(JUDGE_REASON);
+  });
+
+  it('asks with requiresHuman for a humanOnly pattern, and abstains otherwise', async () => {
+    const hook = createHumanOnlyHook(['mcp:*:get_env_values']);
+    const base = {
+      hook_event_name: 'PreToolUse',
+      runId: 'run-1',
+      toolUseId: 'call-1',
+      toolInput: {},
+    };
+    const asked = await hook({ ...base, toolName: 'get_env_values_mcp_coolify' } as never, signal);
+    expect(asked).toMatchObject({ decision: 'ask', requiresHuman: true });
+    expect(await hook({ ...base, toolName: 'get_logs_mcp_coolify' } as never, signal)).toEqual({});
+  });
+
+  it('passes the arbiter to the SDK only when the auto mode is on and its judge loaded', async () => {
+    const judge: AutoModeJudge = async () => ({ verdict: 'allow' });
+    const config = {
+      enabled: true,
+      module: './judge.mjs',
+      humanOnly: ['mcp:*:get_env_values'],
+      arbiterTimeoutMs: 9000,
+    };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => ({ default: () => judge }),
+    });
+
+    const autoMode = resolveToolApprovalAutoMode(config, { userMessages: ['x'] });
+    const policy = { enabled: true, mode: 'bypass' as const };
+    const wiring = buildHITLRunWiring(
+      policy,
+      {},
+      [],
+      [],
+      new Set(),
+      undefined,
+      undefined,
+      autoMode,
+    );
+    expect(typeof wiring?.humanInTheLoop.arbiter).toBe('function');
+    expect(wiring?.humanInTheLoop.arbiterTimeoutMs).toBe(9000);
+
+    expect(
+      resolveToolApprovalAutoMode({ ...config, enabled: false }, { userMessages: [] }),
+    ).toBeUndefined();
+    expect(buildHITLRunWiring(policy, {}, [], [])?.humanInTheLoop).toEqual({ enabled: true });
+  });
+
+  it('leaves no arbiter when the judge module cannot load: the cards stay as they are', async () => {
+    const config = {
+      enabled: true,
+      module: './missing.mjs',
+      humanOnly: [],
+      arbiterTimeoutMs: 9000,
+    };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => {
+        throw new Error('not found');
+      },
+    });
+    expect(resolveToolApprovalAutoMode(config, { userMessages: [] })).toBeUndefined();
+  });
+});

@@ -3992,3 +3992,59 @@ Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages
 - Alors le span ne contient ni les arguments, ni le texte de la raison, ni l'identifiant MongoDB de la personne ; une personne sans `sub` Logto s'écrit `unknown`
 
 Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« never writes the tool arguments, the reason text nor the person's LibreChat id into the span » ; « writes unknown for a person without a Logto sub » ; « leaves the resume alone when the pending action cannot be read »)
+
+### Fonctionnalité : un juge décide une carte avant qu'elle s'affiche
+
+Slug : tool-approval-auto-mode
+
+Le bloc `snotra.toolApprovalAutoMode` du yaml nomme un module, chargé une fois au démarrage comme
+les crochets d'approbation (`api/server/index.js`, `api/server/experimental.js`). Son export par
+défaut reçoit `options` et rend un juge. `buildHITLRunWiring` passe alors au SDK
+`humanInTheLoop.arbiter` (fork du SDK, `v4.2.31-snotra.4`) : chaque appel que les crochets
+mettent sous carte va d'abord au juge, avec ce que la personne a tapé ce tour
+(`userMessages`), l'appel découpé en outil et serveur, et qui a demandé la carte. Un verdict
+`allow` nu laisse passer ; tout autre verdict garde la carte, avec « Pourquoi cette carte : » et
+le motif du juge. Les motifs `humanOnly` gardent toujours leur carte : un crochet les demande avec
+`requiresHuman`, et le SDK ne consulte pas le juge. Couture :
+`packages/api/src/snotra/toolApprovalAutoMode.ts` ; une ligne dans `run.ts`, un paramètre de
+`buildHITLRunWiring`, une ligne au démarrage, la clé du schéma.
+
+Limites voulues : les réponses à `ask_user_question` et les tours précédents ne vont pas encore au
+juge ; une reprise sans texte tapé lui arrive vide, et il garde la carte (R06). Tant que l'image
+porte le SDK `v4.2.31-snotra.3`, le SDK ignore l'arbitre : les cartes restent toutes.
+
+#### Scénario : le juge reçoit ce que la personne a tapé et l'appel
+
+- Étant donné le mode auto allumé et un juge chargé
+- Quand l'agent appelle `manage_env_mcp_coolify`, mis sous carte par la politique
+- Alors le juge reçoit le texte tapé, `manage_env` et `coolify`, la provenance `policy`, et son
+  `allow` laisse passer l'appel
+
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« gives the judge what the person typed and the call, split into tool and server »)
+
+#### Scénario : tout autre verdict, une panne ou une réponse hors contrat gardent la carte
+
+- Étant donné un juge qui rend `ask`, `judge_unavailable`, `unreadable_request`, qui lève, rend un
+  verdict inconnu ou un `allow` qui porte une règle
+- Quand l'arbitre le consulte
+- Alors la carte s'affiche, avec son motif quand le juge en donne un
+
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« turns every other verdict into a card that says why » ; « keeps the card when the judge throws or answers nonsense »)
+
+#### Scénario : un span par décision, sans arguments ni motif
+
+- Étant donné un appel dont un argument porte une valeur, et un juge qui rend un motif
+- Quand le juge décide
+- Alors un span `librechat.approval.judge` porte verdict, règle, étage, durée, provenance, outil et
+  `sub` Logto, jamais l'argument ni le motif
+
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« leaves one span per decision, without the arguments nor the reason »)
+
+#### Scénario : le plancher humain et l'interrupteur
+
+- Étant donné `humanOnly: [mcp:*:get_env_values]`
+- Quand l'agent appelle `get_env_values_mcp_coolify`, puis `get_logs_mcp_coolify`
+- Alors le premier est demandé avec `requiresHuman`, le second laissé aux autres crochets ; éteint,
+  ou sans juge chargé, `buildHITLRunWiring` rend `{ enabled: true }` comme avant
+
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« asks with requiresHuman for a humanOnly pattern, and abstains otherwise » ; « passes the arbiter to the SDK only when the auto mode is on and its judge loaded » ; « leaves no arbiter when the judge module cannot load: the cards stay as they are ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« snotra.toolApprovalAutoMode »).

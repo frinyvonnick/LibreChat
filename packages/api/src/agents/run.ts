@@ -165,6 +165,7 @@ import {
   protectCalculatorHandler,
 } from '~/protection/calculator';
 import { collectNonBaseToolNames, sendBaseToolNames } from '~/snotra/baseToolNames'; // Fork (snotra) base-tool-names
+import { resolveToolApprovalAutoMode } from '~/snotra/toolApprovalAutoMode'; // Fork (snotra) tool-approval-auto-mode
 import {
   isHITLEnabled,
   resolveToolApprovalPolicy,
@@ -3992,6 +3993,12 @@ export async function createRun({
         }
       : undefined,
     (input) => signInTools.covers(input),
+    // Fork (snotra) tool-approval-auto-mode
+    resolveToolApprovalAutoMode(appConfig?.config?.snotra?.toolApprovalAutoMode, {
+      userMessages: userMessages ?? [],
+      agentName: agents[0]?.name ?? undefined,
+      user,
+    }),
   );
   // Fork (snotra) live-file-write: a preview writes only where the real create_file or edit_file
   // would not ask.

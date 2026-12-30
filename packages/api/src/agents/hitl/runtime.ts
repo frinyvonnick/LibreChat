@@ -6,8 +6,10 @@ import {
 import type { TToolApprovalPolicy } from 'librechat-data-provider';
 import type { HookCallback } from '@librechat/agents';
 import type { ResolvedToolApprovalHook, ToolApprovalHookContext } from './hooks';
+import type { ToolApprovalAutoModeWiring } from '~/snotra/toolApprovalAutoMode';
 import type { MCPToolAlias } from '~/tools/classification';
 import { isHITLEnabled, keepOnlyDenials, mapToolApprovalPolicy } from './policy';
+import { createHumanOnlyHook } from '~/snotra/toolApprovalAutoMode';
 import { SEND_MESSAGE, START_SESSION } from '../sessions/contract';
 import { buildToolApprovalHooks } from './hooks';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
@@ -35,7 +37,12 @@ export function buildToolApprovalExecutionConfig(
  * and merged into `graphConfig.compileOptions` at the call site.
  */
 export interface HITLRunWiring {
-  humanInTheLoop: { enabled: true };
+  humanInTheLoop: {
+    enabled: true;
+    /** Fork (snotra) tool-approval-auto-mode: the judge that decides asks before a card. */
+    arbiter?: ToolApprovalAutoModeWiring['arbiter'];
+    arbiterTimeoutMs?: number;
+  };
   hooks: HookRegistry;
   /** Adds aliases discovered while a lazy subagent resolves. */
   addMCPToolAliases: (
@@ -66,6 +73,8 @@ export function buildHITLRunWiring(
   sessionReview?: HookCallback<'PreToolUse'>,
   /** Calls the static policy can deny but never asks about, such as a sign-in tool's. */
   exempt?: (input: Parameters<HookCallback<'PreToolUse'>>[0]) => boolean,
+  /** Fork (snotra) tool-approval-auto-mode of this run, when on and its judge loaded. */
+  autoMode?: ToolApprovalAutoModeWiring,
 ): HITLRunWiring | undefined {
   if (!isHITLEnabled(policy)) {
     return undefined;
@@ -105,6 +114,9 @@ export function buildHITLRunWiring(
       return { ...result, updatedInput };
     };
   const registry = new HookRegistry();
+  if (autoMode != null && autoMode.humanOnly.length > 0) {
+    registry.register('PreToolUse', { hooks: [createHumanOnlyHook(autoMode.humanOnly)] });
+  }
   let activePolicy: TToolApprovalPolicy | undefined = policy;
   const aliases = [...mcpToolAliases];
   const registeredAliases = new Set(
@@ -171,7 +183,10 @@ export function buildHITLRunWiring(
   }
 
   return {
-    humanInTheLoop: { enabled: true },
+    humanInTheLoop:
+      autoMode != null
+        ? { enabled: true, arbiter: autoMode.arbiter, arbiterTimeoutMs: autoMode.arbiterTimeoutMs }
+        : { enabled: true },
     hooks: registry,
     addMCPToolAliases(newAliasCandidates, updatedPolicy) {
       const newAliases = newAliasCandidates.filter(({ name, aliasName }) => {

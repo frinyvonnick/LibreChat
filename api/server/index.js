@@ -56,6 +56,7 @@ const {
   setPluginHookSource,
   loadToolApprovalHooks,
   registerMCPToolAnnotationApprovalHook, // Fork (snotra) mcp-annotation-approval-card
+  loadToolApprovalAutoMode, // Fork (snotra) tool-approval-auto-mode
   maybeInjectQueryDevtoolsBootstrap,
   injectConfiguredFooterBootstrap,
   injectSidebarBootstrap,
@@ -405,6 +406,10 @@ const startServer = async () => {
     basePath: path.resolve(__dirname, '../..'),
   });
   registerMCPToolAnnotationApprovalHook(); // Fork (snotra) mcp-annotation-approval-card
+  // Fork (snotra) tool-approval-auto-mode
+  await loadToolApprovalAutoMode(appConfig?.config?.snotra?.toolApprovalAutoMode, {
+    basePath: path.resolve(__dirname, '../..'),
+  });
   await runAsSystem(async () => {
     await performStartupChecks(appConfig);
     await updateInterfacePermissions({

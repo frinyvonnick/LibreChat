@@ -47,6 +47,7 @@ const {
   initializeFileStorage,
   loadToolApprovalHooks,
   registerMCPToolAnnotationApprovalHook, // Fork (snotra) mcp-annotation-approval-card
+  loadToolApprovalAutoMode, // Fork (snotra) tool-approval-auto-mode
   maybeInjectQueryDevtoolsBootstrap,
   injectConfiguredFooterBootstrap,
   injectSidebarBootstrap,
@@ -639,6 +640,10 @@ if (cluster.isMaster) {
       basePath: path.resolve(__dirname, '../..'),
     });
     registerMCPToolAnnotationApprovalHook(); // Fork (snotra) mcp-annotation-approval-card
+    // Fork (snotra) tool-approval-auto-mode
+    await loadToolApprovalAutoMode(appConfig?.config?.snotra?.toolApprovalAutoMode, {
+      basePath: path.resolve(__dirname, '../..'),
+    });
     expiredFileSweep.configure({ appConfig, loadAppConfig: getAppConfig });
     await runAsSystem(async () => {
       await performStartupChecks(appConfig);

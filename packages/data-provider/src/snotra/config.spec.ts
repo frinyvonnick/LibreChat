@@ -7,6 +7,7 @@ import {
   RUN_FILE_READ_DEFAULT_MAX_OUTPUT_CHARS,
   toolApprovalUserMessagesSchema,
   TOOL_APPROVAL_USER_MESSAGE_DEFAULT_CHARACTERS_MAX,
+  TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS,
 } from './config';
 import { configSchema } from '../config';
 
@@ -131,5 +132,44 @@ describe('snotra.liveGestures', () => {
     expect(snotraConfigSchema.safeParse({ liveGestures: { ...valid, extra: 1 } }).success).toBe(
       false,
     );
+  });
+});
+
+/** The judge that decides approval asks before a card (feature tool-approval-auto-mode). */
+describe('snotra.toolApprovalAutoMode', () => {
+  const base = { version: '1.3.19' };
+
+  it('stays off with no human-only pattern and the named timeout when only the module is set', () => {
+    const parsed = configSchema.parse({
+      ...base,
+      snotra: { toolApprovalAutoMode: { module: './auto-mode/arbiter.mjs' } },
+    });
+    expect(parsed.snotra?.toolApprovalAutoMode).toEqual({
+      enabled: false,
+      module: './auto-mode/arbiter.mjs',
+      humanOnly: [],
+      arbiterTimeoutMs: TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS,
+    });
+  });
+
+  it('keeps the switch, the judge options and the human-only patterns', () => {
+    const parsed = snotraConfigSchema.parse({
+      toolApprovalAutoMode: {
+        enabled: true,
+        module: './auto-mode/arbiter.mjs',
+        options: { url: 'http://box:8080' },
+        humanOnly: ['mcp:*:get_env_values'],
+        arbiterTimeoutMs: 9000,
+      },
+    });
+    expect(parsed.toolApprovalAutoMode?.humanOnly).toEqual(['mcp:*:get_env_values']);
+    expect(parsed.toolApprovalAutoMode?.options).toEqual({ url: 'http://box:8080' });
+  });
+
+  it('refuses an unknown key or a missing module', () => {
+    expect(() =>
+      snotraConfigSchema.parse({ toolApprovalAutoMode: { module: 'x', judge: 'y' } }),
+    ).toThrow();
+    expect(() => snotraConfigSchema.parse({ toolApprovalAutoMode: { enabled: true } })).toThrow();
   });
 });
