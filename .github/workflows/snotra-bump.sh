@@ -73,10 +73,11 @@ load_target() {
       line_pattern='^(ARG[[:space:]]+LIBRECHAT_IMAGE_TAG=)([^[:space:]]+)([[:space:]]*)$'
       # <upstream base>-snotra-<sha>: a v* tag, or main-<date>-<sha> (see snotra-image.yml).
       tag_pattern='^(v[0-9]+\.[0-9]+\.[0-9]+|main-[0-9]{8}-[0-9a-f]{9})-snotra-([0-9a-f]{12})$'
+      # Snotra names each test file after its level since ffc5ffb08 (29/12).
       guarding_tests=(
-        librechat/librechat-base-image.test.mjs
-        librechat/librechat-base-image-published.test.mjs
-        scripts/check-served-versions.test.ts
+        librechat/librechat-base-image.unit.test.mjs
+        librechat/librechat-base-image-published.integration.test.mjs
+        scripts/check-served-versions.unit.test.ts
       )
       ;;
     canvas-drop)
@@ -84,8 +85,8 @@ load_target() {
       line_pattern='^(FROM[[:space:]]+ghcr\.io/frinyvonnick/canvas-drop:)([^[:space:]]+)([[:space:]]*)$'
       tag_pattern='^snotra-([0-9a-f]{12})$'
       guarding_tests=(
-        librechat/librechat-base-image-published.test.mjs
-        scripts/check-served-versions.test.ts
+        librechat/librechat-base-image-published.integration.test.mjs
+        scripts/check-served-versions.unit.test.ts
       )
       ;;
     *) fail "SNOTRA_TARGET must be librechat or canvas-drop: $SNOTRA_TARGET" ;;

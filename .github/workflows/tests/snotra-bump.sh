@@ -74,8 +74,9 @@ make_snotra() {
   printf '%s\n' '# FROM ghcr.io/frinyvonnick/canvas-drop:snotra-000000000000 in a comment' \
     "FROM ghcr.io/frinyvonnick/canvas-drop:snotra-$old_commit" 'HEALTHCHECK NONE' \
     > "$seed/canvas-drop/Dockerfile"
-  for test_file in librechat/librechat-base-image.test.mjs librechat/librechat-base-image-published.test.mjs \
-    scripts/check-served-versions.test.ts; do
+  # The names Snotra gives these tests since ffc5ffb08 (29/12): each test file names its level.
+  for test_file in librechat/librechat-base-image.unit.test.mjs \
+    librechat/librechat-base-image-published.integration.test.mjs scripts/check-served-versions.unit.test.ts; do
     printf '%s\n' "import { test } from 'node:test';" "import assert from 'node:assert/strict';" \
       "test('guard', () => assert.notEqual(process.env.FAKE_SNOTRA_TESTS, 'red'));" > "$seed/$test_file"
   done
