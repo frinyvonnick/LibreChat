@@ -18,9 +18,9 @@
 import { logger } from '@librechat/data-schemas';
 import { DynamicStructuredTool, tool } from '@langchain/core/tools';
 import { Constants, createToolSearch, extractMcpServerName } from '@librechat/agents';
-import { logToolSearchResult } from './toolSearchTelemetry';
 import type { LCTool, LCToolRegistry, ToolSearchParams } from '@librechat/agents';
 import type { RunnableConfig } from '@langchain/core/runnables';
+import { logToolSearchResult } from './toolSearchTelemetry';
 
 export const ALREADY_LOADED_NOTE = 'already available: call it directly';
 /** The SDK's diagnosis of a server whose tools are all loaded: wrong once they are listed. */

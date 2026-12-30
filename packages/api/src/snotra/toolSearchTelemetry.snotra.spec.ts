@@ -5,12 +5,12 @@
  * the searches came back empty. Tool execution lines also carry the user's Logto `sub` as
  * `user.id`, the one user identifier shared by every service (decision of 30/12).
  */
-import { logger } from '@librechat/data-schemas';
 import { Constants } from '@librechat/agents';
+import { logger } from '@librechat/data-schemas';
 import type { ToolMessage } from '@librechat/agents/langchain/messages';
 import type { LCTool, LCToolRegistry } from '@librechat/agents';
-import { createDiscoveredAwareToolSearch } from './toolSearchDiscovered';
 import { resolveLogtoSubject, TOOL_SEARCH_RESULT_EVENT } from './toolSearchTelemetry';
+import { createDiscoveredAwareToolSearch } from './toolSearchDiscovered';
 
 const MANAGE_SERVICE = `manage_service${Constants.MCP_DELIMITER}coolify`;
 const GET_LOGS = `get_logs${Constants.MCP_DELIMITER}coolify`;

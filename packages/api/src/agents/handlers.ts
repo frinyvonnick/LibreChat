@@ -197,6 +197,7 @@ import { resolveCallerCapabilityProjectionSnapshot } from './callerCapabilities'
 import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
 import { getProvisionedCodeFileNotice } from '~/files/provision/callback';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from './invocation';
+import { resolveLogtoSubject } from '~/snotra/toolSearchTelemetry';
 import { bindCalculatorLoader } from '~/protection/calculator';
 import { mergeCodeFilesIntoContext } from './codeFilesSession';
 import { toolValidationFeedback } from './validationFeedback';
@@ -207,7 +208,6 @@ import { unknownArgumentsMessage } from '~/code/arguments';
 import { createSkillContentDigest } from './compatibility';
 import { isMissingSandboxPathError } from '~/files/code';
 import { observeToolExecution } from '~/telemetry/tools';
-import { resolveLogtoSubject } from '~/snotra/toolSearchTelemetry';
 import { applyHostTextEdits } from './files/processing';
 import { deleteSkillWithRetry } from '~/skills/cleanup';
 import { checkBackgroundTask } from './backgroundWait';
