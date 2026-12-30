@@ -12,11 +12,11 @@ import {
   isUserSourced,
   isToolAllowed,
 } from '~/mcp/utils';
+import { keepToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import { isMCPDomainAllowed, extractMCPServerDomain } from '~/auth/domain';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from '~/mcp/zod';
 import { isDirectOpenIDBearerRecoveryEnabled } from '~/mcp/openid';
 import { MCPConnectionFactory } from '~/mcp/MCPConnectionFactory';
-import { keepToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import { MCPDomainNotAllowedError } from '~/mcp/errors';
 import { detectOAuthRequirement } from '~/mcp/oauth';
 import { isToolHiddenFromModel } from '~/mcp/apps';

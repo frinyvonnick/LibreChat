@@ -14,11 +14,11 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolFilter } from 'librechat-data-provider';
 import type { LCAvailableTools, LCFunctionTool, ParsedServerConfig } from './types';
 import type { MCPClientCapabilityProfile } from './capabilities';
+import { keepToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import { canUseAppConnection, isToolAllowed, requiresEphemeralUserConnection } from './utils';
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
-import { keepToolAnnotations } from '~/snotra/toolAnnotations'; // Fork (snotra) mcp-annotation-approval-card
 import { getMCPToolCatalogGeneration } from './toolsChanged';
 import { isMCPToolResultError } from './status';
 import { isToolHiddenFromModel } from './apps';
