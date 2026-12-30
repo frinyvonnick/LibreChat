@@ -11,3 +11,4 @@ export * from './toolLoopGuard';
 export * from './mcpStartupLog';
 export * from './toolAnnotations';
 export * from './annotationApproval';
+export * from './approvalCardTelemetry';

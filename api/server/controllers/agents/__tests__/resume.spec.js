@@ -4014,6 +4014,44 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
   });
 
   describe('happy path: approve -> reconstruct -> resume -> finalize', () => {
+    it('leaves a span of the answered card in the sink (fork snotra)', async () => {
+      const { trace } = require('@opentelemetry/api');
+      const { tracing } = require('@opentelemetry/sdk-node');
+      const exporter = new tracing.InMemorySpanExporter();
+      const provider = new tracing.BasicTracerProvider({
+        spanProcessors: [new tracing.SimpleSpanProcessor(exporter)],
+      });
+      trace.setGlobalTracerProvider(provider);
+      try {
+        const shownAt = Date.now() - 2_000;
+        const job = makeToolApprovalJob({
+          metadata: { pendingAction: { createdAt: shownAt, conversationId: CONVO_ID } },
+        });
+        job.metadata.pendingAction.payload.action_requests[0].name = 'bash_tool';
+        mockGenerationJobManager.getJob.mockResolvedValue(job);
+        mockInitializeClient.mockResolvedValue({ client: makeClient(), userMCPAuthMap: {} });
+
+        const res = await post(approveBody());
+        expect(res.status).toBe(200);
+        await settled;
+
+        const cards = exporter
+          .getFinishedSpans()
+          .filter((span) => span.name === 'librechat.approval.card');
+        expect(cards).toHaveLength(1);
+        expect(cards[0].attributes).toMatchObject({
+          'snotra.approval.kind': 'card',
+          'gen_ai.tool.name': 'bash_tool',
+          'snotra.approval.decision': 'accept',
+          'librechat.conversation.id': CONVO_ID,
+        });
+        expect(cards[0].attributes['snotra.approval.response_ms']).toBeGreaterThanOrEqual(2_000);
+      } finally {
+        await provider.shutdown();
+        trace.disable();
+      }
+    });
+
     it('persists the length finish reason of a resumed answer cut off at the output limit', async () => {
       mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
       mockInitializeClient.mockResolvedValue({

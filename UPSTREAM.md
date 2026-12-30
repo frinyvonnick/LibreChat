@@ -3908,3 +3908,72 @@ activé en prod). Sur un déploiement avec Redis, un catalogue mis en cache avan
 pas d'annotations et pose une carte à chaque outil jusqu'à son renouvellement (la prod n'a pas
 de Redis).
 
+
+### Fonctionnalité : chaque carte répondue laisse un span dans le puits
+
+Slug : approval-card-telemetry
+
+Le 30/12, le puits OTel ne pouvait compter ni les cartes d'accord, ni leurs décisions, ni le
+délai de réponse, ni distinguer une carte d'une question `ask_user_question` : seule la route de
+reprise était tracée (journal Snotra `2026-12-30-mode-auto-tranche-0-mesures-avant.md`). Il faut
+cette mesure avant de brancher le juge du mode auto, pour comparer avant et après. L'amont ne
+trace pas les cartes.
+
+Quand une personne répond à une pause, chaque carte de cette pause laisse un span
+`librechat.approval.card`. Il commence à l'affichage de la carte (`pendingAction.createdAt`) et
+finit à la réponse : l'heure de chacun est à la milliseconde, en UTC, dans les bornes du span.
+Il porte l'outil (`gen_ai.tool.name`, `gen_ai.tool.call.id`), la décision
+(`snotra.approval.decision` : `accept`, `refuse`, `edit`, `respond`, ou `answered` pour une
+question), le délai (`snotra.approval.response_ms`), le nombre de cartes de la pause
+(`snotra.approval.batch_size`), le `sub` Logto de la personne (`user.id`, `unknown` sans `sub`
+valide) et la conversation. `snotra.approval.kind` vaut `card` pour une carte et `question` pour
+une réponse à `ask_user_question`.
+
+La provenance de la carte se dit sans son texte, qui peut recopier une commande :
+`snotra.approval.reason_source` vaut `annotation` pour une raison du crochet des annotations MCP,
+`hook` pour toute autre raison écrite (un crochet, une règle du yaml avec `reason`), `unstated`
+pour une carte sans raison (une règle `ask` du yaml sans `reason`). Une empreinte courte de la
+raison (`snotra.approval.reason_fingerprint`) regroupe les raisons identiques. Aucun argument
+d'outil, aucune question ni réponse, aucun texte de raison, aucun identifiant LibreChat ne quitte
+le processus.
+
+Une carte expirée ou remplacée sans réponse ne laisse pas de span : la route de reprise ne la
+voit pas. Le span s'écrit dès que la réponse est lue et valide, avant la reprise du run ; une
+erreur de la télémétrie ne change rien à la reprise.
+
+Code : [`packages/api/src/snotra/approvalCardTelemetry.ts`](packages/api/src/snotra/approvalCardTelemetry.ts),
+branché par un appel dans `api/server/controllers/agents/resume.js`. Le crochet des annotations
+exporte ses raisons (`ANNOTATION_APPROVAL_REASONS`, dans
+[`packages/api/src/snotra/annotationApproval.ts`](packages/api/src/snotra/annotationApproval.ts)).
+
+#### Scénario : une carte acceptée laisse son outil, sa provenance, sa décision et son délai
+
+- Étant donné une carte affichée pour `manage_env` par le crochet des annotations
+- Quand la personne l'accepte 4,567 s plus tard
+- Alors un span `librechat.approval.card` porte l'outil, `annotation`, `accept`, 4567 ms et le `sub` Logto, de l'heure d'affichage à l'heure de la réponse
+
+Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« records the tool, the source, the decision, the delay and the Logto sub of an accepted card ») ; [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« leaves a span of the answered card in the sink (fork snotra) ») ; prod : non vérifié, après la mise en service lire dans le puits le span d'une carte acceptée
+
+#### Scénario : une pause de plusieurs cartes laisse un span par carte
+
+- Étant donné une pause qui demande l'accord pour deux outils
+- Quand la personne accepte l'un et refuse l'autre
+- Alors deux spans portent chacun sa décision, sa provenance et une taille de pause de 2
+
+Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« records one span per card of a batch, each with its own decision »)
+
+#### Scénario : une réponse à une question n'est pas une carte
+
+- Étant donné une question `ask_user_question` en attente
+- Quand la personne y répond
+- Alors le span porte `question` et `answered`, jamais la question ni la réponse
+
+Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« marks an ask_user_question answer as a question, not a card »)
+
+#### Scénario : ni argument, ni texte de raison, ni identifiant LibreChat dans le span
+
+- Étant donné une carte dont les arguments portent un nom de clé et une valeur
+- Quand la personne l'accepte
+- Alors le span ne contient ni les arguments, ni le texte de la raison, ni l'identifiant MongoDB de la personne ; une personne sans `sub` Logto s'écrit `unknown`
+
+Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« never writes the tool arguments, the reason text nor a LibreChat id into the span » ; « writes unknown for a person without a Logto sub » ; « leaves the resume alone when the pending action cannot be read »)

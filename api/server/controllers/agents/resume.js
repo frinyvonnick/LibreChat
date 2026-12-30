@@ -43,6 +43,7 @@ const {
   reportLocatorTraversalFailure,
   getResumeProvenance,
   stampApprovalDecisions,
+  recordApprovalCardOutcome,
   getUserFacingResumeError,
   decrementPendingRequest,
   checkAndIncrementPendingRequest,
@@ -1051,6 +1052,13 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       generationProtocolVersion,
     );
   }
+  /** Fork (snotra) approval-card-telemetry: one span per answered card, never throws. */
+  recordApprovalCardOutcome({
+    pendingAction,
+    decisions: req.body?.decisions,
+    user: req.user,
+    answeredAt: Date.now(),
+  });
   let resolvedAskContentIndex;
   let resolvedAskContentMissing = false;
   if (pendingAction.payload.type === 'ask_user_question' && !pendingAction.payload.tool_call_id) {

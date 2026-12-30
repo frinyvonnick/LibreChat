@@ -17,11 +17,13 @@ import { registerToolApprovalHook } from '~/agents/hitl/hooks';
  * the user, or a run without a user, asks like a tool without annotations. Only the synthetic
  * sign-in tools (`~/mcp/signin`) are left to the configured policy.
  */
-const REASON = {
+/** The card reasons this hook writes; approval-card telemetry tells them from a hook's own. */
+export const ANNOTATION_APPROVAL_REASONS = {
   destructive: 'This tool may change or delete data.',
   openWorld: 'This tool may reach outside services.',
   unannotated: 'This tool does not say whether it is safe to run.',
-};
+} as const;
+const REASON = ANNOTATION_APPROVAL_REASONS;
 
 function reasonFor(annotations: MCPToolAnnotations | null): string {
   if (hasNoHint(annotations)) {
