@@ -299,6 +299,17 @@ l'amont, mais aucune PR n'y part (règle du fork).
 
 Test : [`packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts`](packages/api/src/snotra/programmaticToolApproval.snotra.spec.ts) (« refuses a tool in ask without running it » ; « refuses a tool in deny without running it » ; « runs a tool the policy lets through »), qui passe par `createToolExecuteHandler` et le vrai pont `executeTools` du SDK ; [`packages/api/src/snotra/programmaticToolApprovalRun.snotra.spec.ts`](packages/api/src/snotra/programmaticToolApprovalRun.snotra.spec.ts) (« the bridge receives a registry through the handler given to Run.create »), qui rougit si `run.ts` ne passe plus le registre. Non vérifié : le parcours réel avec l'exécuteur gVisor ; jouer la passe de QA de la spec des outils programmatiques, dans le dépôt Snotra, après la mise en prod.
 
+#### Scénario : la garde contre les boucles et l'accord d'un script jouent ensemble
+
+- Étant donné un tour dont `createRun` enveloppe le gestionnaire d'outils de la garde contre les
+  boucles (dehors) et de l'accord des scripts (dedans)
+- Quand un script de `run_tools_with_bash` est appelé trois fois de suite avec les mêmes
+  arguments et rend le même résultat
+- Alors les deux premiers appels tournent et portent le registre du tour jusqu'au pont, et le
+  troisième reçoit la réponse de la garde (« Not run ») sans tourner
+
+Test : [`packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts) (« passes the hooks to every script call it runs, and redirects the repeated one »), qui passe par `createRun` et rougit si l'une des deux enveloppes manque.
+
 ### Fonctionnalité : un crochet d'approbation lit ce que la personne a tapé
 
 Slug : hook-user-messages
