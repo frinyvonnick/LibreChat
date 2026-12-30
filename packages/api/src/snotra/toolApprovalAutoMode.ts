@@ -29,7 +29,9 @@ import {
   TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS,
 } from 'librechat-data-provider';
 import type { HookCallback, PreToolUseHookOutput } from '@librechat/agents';
+import type { MCPToolAlias } from '~/tools/classification';
 import { matchesToolApprovalPatterns } from '~/agents/hitl/policy';
+import { getEquivalentToolNames } from '~/agents/hitl/allow';
 import { resolveLogtoSubject } from './toolSearchTelemetry';
 
 export const APPROVAL_JUDGE_SPAN = 'librechat.approval.judge';
@@ -44,6 +46,8 @@ const JUDGE_VERDICTS = new Set([
   'judge_unavailable',
 ]);
 const ALLOW_KEYS = new Set(['verdict', 'stage', 'judgeMs', 'stageMs']);
+/** A rule the judge cites (`R01`…): anything else is outside its contract and keeps the card. */
+const RULE_PATTERN = /^R\d{2}$/;
 
 /** `snotra.toolApprovalAutoMode` of librechat.yaml (`toolApprovalAutoModeSchema`, defaults optional). */
 export interface ToolApprovalAutoModeConfig {
@@ -176,7 +180,7 @@ function isVerdict(value: unknown): value is AutoModeJudgeVerdict {
   return (
     typeof verdict === 'string' &&
     JUDGE_VERDICTS.has(verdict) &&
-    (rule === undefined || typeof rule === 'string') &&
+    (rule === undefined || (typeof rule === 'string' && RULE_PATTERN.test(rule))) &&
     (reason === undefined || typeof reason === 'string')
   );
 }
@@ -257,10 +261,18 @@ export function buildToolApprovalArbiter(
   };
 }
 
-/** A hook that keeps a card for the `humanOnly` patterns: the SDK never asks the arbiter then. */
-export function createHumanOnlyHook(patterns: readonly string[]): HookCallback<'PreToolUse'> {
+/**
+ * A hook that keeps a card for the `humanOnly` patterns: the SDK never asks the arbiter then.
+ * Every spelling of the tool counts, its MCP aliases included, as for the static policy; the
+ * alias list is read at each call, so aliases a lazy subagent adds later count too.
+ */
+export function createHumanOnlyHook(
+  patterns: readonly string[],
+  aliases: readonly MCPToolAlias[] = [],
+): HookCallback<'PreToolUse'> {
   return async (input) => {
-    if (!matchesToolApprovalPatterns(patterns, input.toolName)) return {};
+    const names = getEquivalentToolNames(input.toolName, aliases);
+    if (!names.some((name) => matchesToolApprovalPatterns(patterns, name))) return {};
     const output: PreToolUseHookOutput & { requiresHuman: true } = {
       decision: 'ask',
       reason: HUMAN_ONLY_REASON,

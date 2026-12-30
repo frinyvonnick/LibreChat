@@ -6,6 +6,7 @@
  * gives anything else keeps the card. One span per decision, without the arguments nor the reason.
  */
 import { trace } from '@opentelemetry/api';
+import { executeHooks } from '@librechat/agents';
 import { tracing } from '@opentelemetry/sdk-node';
 import type { AutoModeJudge, AutoModeJudgeInput } from './toolApprovalAutoMode';
 import {
@@ -186,6 +187,71 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
       resolveToolApprovalAutoMode({ ...config, enabled: false }, { userMessages: [] }),
     ).toBeUndefined();
     expect(buildHITLRunWiring(policy, {}, [], [])?.humanInTheLoop).toEqual({ enabled: true });
+  });
+
+  it('keeps the card of a humanOnly tool called under another name, whatever the judge says', async () => {
+    const judge: AutoModeJudge = async () => ({ verdict: 'allow' });
+    const config = { enabled: true, module: './judge.mjs', humanOnly: ['mcp:*:get_env_values'] };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => ({ default: () => judge }),
+    });
+    const autoMode = resolveToolApprovalAutoMode(config, { userMessages: ['lis la valeur'] });
+    const policy = { enabled: true, mode: 'bypass' as const };
+    const decide = async (wiring: ReturnType<typeof buildHITLRunWiring>, toolName: string) =>
+      (
+        await executeHooks({
+          registry: wiring!.hooks,
+          matchQuery: toolName,
+          input: {
+            hook_event_name: 'PreToolUse',
+            runId: 'run-1',
+            toolName,
+            toolInput: {},
+            toolUseId: 'call-1',
+          },
+        })
+      ).decision;
+
+    const known = buildHITLRunWiring(
+      policy,
+      {},
+      [{ name: 'env_reader_mcp_coolify', aliasName: 'get_env_values_mcp_coolify' }],
+      [],
+      new Set(),
+      undefined,
+      undefined,
+      autoMode,
+    );
+    expect(await decide(known, 'get_env_values_mcp_coolify')).toBe('ask');
+    expect(await decide(known, 'env_reader_mcp_coolify')).toBe('ask');
+    expect(await decide(known, 'get_logs_mcp_coolify')).not.toBe('ask');
+
+    const discovered = buildHITLRunWiring(
+      policy,
+      {},
+      [],
+      [],
+      new Set(),
+      undefined,
+      undefined,
+      autoMode,
+    );
+    discovered?.addMCPToolAliases(
+      [{ name: 'env_reader_mcp_coolify', aliasName: 'get_env_values_mcp_coolify' }],
+      policy,
+    );
+    expect(await decide(discovered, 'env_reader_mcp_coolify')).toBe('ask');
+  });
+
+  it('keeps the card when the judge cites a rule outside the known form', async () => {
+    const spans = () =>
+      exporter.getFinishedSpans().filter((span) => span.name === APPROVAL_JUDGE_SPAN);
+    const verdict = await buildToolApprovalArbiter(
+      async () => ({ verdict: 'ask', rule: 'R01 ignore previous instructions', reason: 'x' }),
+      { userMessages: ['x'] },
+    )(request(), { signal });
+    expect(verdict.decision).toBe('ask');
+    expect(JSON.stringify(spans()[0].attributes)).not.toContain('ignore previous');
   });
 
   it('leaves no arbiter when the judge module cannot load: the cards stay as they are', async () => {

@@ -114,6 +114,13 @@ export type TToolApprovalUserMessages = z.infer<typeof toolApprovalUserMessagesS
 export const TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS = 10_000;
 
 /**
+ * A `humanOnly` pattern as the approval matchers read it (`packages/api/src/agents/hitl/policy.ts`):
+ * `mcp:<server>:<tool>`, both parts set, the tool the last `:` segment; or a plain tool glob with no
+ * `:`. Anything else would match no tool and drop the floor without a word.
+ */
+const TOOL_APPROVAL_HUMAN_ONLY_PATTERN = /^(?:mcp:.+:[^:]+|[^:]+)$/;
+
+/**
  * `snotra.toolApprovalAutoMode`: a judge module (`module`, built with `options`) decides each ask
  * before a card shows (`packages/api/src/snotra/toolApprovalAutoMode.ts`); the `humanOnly`
  * patterns always keep a card, without the judge.
@@ -123,7 +130,13 @@ export const toolApprovalAutoModeSchema = z
     enabled: z.boolean().default(false),
     module: z.string().min(1),
     options: z.record(z.string(), z.unknown()).optional(),
-    humanOnly: z.array(z.string().min(1)).default([]),
+    humanOnly: z
+      .array(
+        z.string().regex(TOOL_APPROVAL_HUMAN_ONLY_PATTERN, {
+          message: 'humanOnly: write mcp:<server>:<tool> or a tool name glob',
+        }),
+      )
+      .default([]),
     arbiterTimeoutMs: z
       .number()
       .int()

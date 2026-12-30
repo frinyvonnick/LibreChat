@@ -4027,9 +4027,10 @@ Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/
 - Étant donné un juge qui rend `ask`, `judge_unavailable`, `unreadable_request`, qui lève, rend un
   verdict inconnu ou un `allow` qui porte une règle
 - Quand l'arbitre le consulte
-- Alors la carte s'affiche, avec son motif quand le juge en donne un
+- Alors la carte s'affiche, avec son motif quand le juge en donne un ; une règle hors de la forme
+  `R` suivi de deux chiffres est hors contrat, et ne va jamais dans le span
 
-Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« turns every other verdict into a card that says why » ; « keeps the card when the judge throws or answers nonsense »)
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« turns every other verdict into a card that says why » ; « keeps the card when the judge throws or answers nonsense » ; « keeps the card when the judge cites a rule outside the known form »)
 
 #### Scénario : un span par décision, sans arguments ni motif
 
@@ -4040,11 +4041,22 @@ Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/
 
 Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« leaves one span per decision, without the arguments nor the reason »)
 
-#### Scénario : le plancher humain et l'interrupteur
+#### Scénario : le plancher humain tient sous tous les noms de l'outil
 
-- Étant donné `humanOnly: [mcp:*:get_env_values]`
-- Quand l'agent appelle `get_env_values_mcp_coolify`, puis `get_logs_mcp_coolify`
-- Alors le premier est demandé avec `requiresHuman`, le second laissé aux autres crochets ; éteint,
-  ou sans juge chargé, `buildHITLRunWiring` rend `{ enabled: true }` comme avant
+- Étant donné `humanOnly: [mcp:*:get_env_values]`, une politique qui laisse tout passer et un juge
+  qui rend `allow`
+- Quand l'agent appelle `get_env_values_mcp_coolify`, ou la même instance sous un autre nom
+  (`env_reader_mcp_coolify`, alias connu au départ ou ajouté par `addMCPToolAliases`)
+- Alors les crochets de `buildHITLRunWiring` demandent l'accord, et `get_logs_mcp_coolify` non ;
+  le crochet pose `requiresHuman`, et le SDK ne consulte pas le juge
 
-Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« asks with requiresHuman for a humanOnly pattern, and abstains otherwise » ; « passes the arbiter to the SDK only when the auto mode is on and its judge loaded » ; « leaves no arbiter when the judge module cannot load: the cards stay as they are ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« snotra.toolApprovalAutoMode »).
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« keeps the card of a humanOnly tool called under another name, whatever the judge says », qui rougit sans l'enregistrement du crochet dans `runtime.ts` ; « asks with requiresHuman for a humanOnly pattern, and abstains otherwise »)
+
+#### Scénario : l'interrupteur et la configuration
+
+- Étant donné le mode auto éteint, un juge qui ne se charge pas, ou un motif `humanOnly` mal écrit
+- Quand LibreChat démarre puis lance un tour
+- Alors `buildHITLRunWiring` rend `{ enabled: true }` comme avant ; un motif mal écrit
+  (`mcp:get_env_values`) est refusé au chargement du yaml
+
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« passes the arbiter to the SDK only when the auto mode is on and its judge loaded » ; « leaves no arbiter when the judge module cannot load: the cards stay as they are ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« refuses a humanOnly pattern that would match nothing »)

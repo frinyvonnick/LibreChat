@@ -166,6 +166,24 @@ describe('snotra.toolApprovalAutoMode', () => {
     expect(parsed.toolApprovalAutoMode?.options).toEqual({ url: 'http://box:8080' });
   });
 
+  it('refuses a humanOnly pattern that would match nothing', () => {
+    for (const pattern of [
+      'mcp:get_env_values',
+      'mcp::get_env_values',
+      'mcp:coolify:',
+      'coolify:get_env_values',
+    ]) {
+      expect(() =>
+        snotraConfigSchema.parse({ toolApprovalAutoMode: { module: 'x', humanOnly: [pattern] } }),
+      ).toThrow();
+    }
+    expect(
+      snotraConfigSchema.parse({
+        toolApprovalAutoMode: { module: 'x', humanOnly: ['mcp:*:get_env_values', 'bash_tool'] },
+      }).toolApprovalAutoMode?.humanOnly,
+    ).toEqual(['mcp:*:get_env_values', 'bash_tool']);
+  });
+
   it('refuses an unknown key or a missing module', () => {
     expect(() =>
       snotraConfigSchema.parse({ toolApprovalAutoMode: { module: 'x', judge: 'y' } }),

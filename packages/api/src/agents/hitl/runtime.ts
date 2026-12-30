@@ -114,11 +114,12 @@ export function buildHITLRunWiring(
       return { ...result, updatedInput };
     };
   const registry = new HookRegistry();
-  if (autoMode != null && autoMode.humanOnly.length > 0) {
-    registry.register('PreToolUse', { hooks: [createHumanOnlyHook(autoMode.humanOnly)] });
-  }
   let activePolicy: TToolApprovalPolicy | undefined = policy;
   const aliases = [...mcpToolAliases];
+  if (autoMode != null && autoMode.humanOnly.length > 0) {
+    // `aliases` grows with addMCPToolAliases: the hook reads the live list.
+    registry.register('PreToolUse', { hooks: [createHumanOnlyHook(autoMode.humanOnly, aliases)] });
+  }
   const registeredAliases = new Set(
     aliases.map(({ name, aliasName }) => `${name}\u0000${aliasName}`),
   );
