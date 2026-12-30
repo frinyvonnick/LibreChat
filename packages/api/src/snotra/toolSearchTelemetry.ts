@@ -3,8 +3,10 @@
  * line by `gen_ai.tool.call.id`: the length of the query and the number of tools named, never
  * the query (model text drawn from the conversation, which may name a person) nor the result.
  * `resolveLogtoSubject` gives the user's Logto `sub`, the user identifier shared by every service
- * (decision of 30/12), or `unknown`. A Logto sub is 12 to 21 lowercase letters and digits, the
- * pattern the box relay checks too: a LibreChat id (24 hex digits), a name or an address is refused.
+ * (decision of 30/12), or `unknown`. A Logto sub is taken as 12 to 21 lowercase letters and
+ * digits: the two known subs have 12 characters, and 21 is the size of Logto's long ids, not
+ * checked here. The Snotra box relay uses the same pattern on its branch `m39-relais-front-inconnu`,
+ * not yet merged. A LibreChat id (24 hex digits), a name or an address is refused.
  */
 import { logger } from '@librechat/data-schemas';
 
