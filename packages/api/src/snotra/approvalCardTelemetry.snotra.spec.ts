@@ -151,7 +151,7 @@ describe('a span for every answered approval card (fork snotra)', () => {
     });
   });
 
-  it('never writes the tool arguments, the reason text nor a LibreChat id into the span', () => {
+  it("never writes the tool arguments, the reason text nor the person's LibreChat id into the span", () => {
     recordApprovalCardOutcome({
       pendingAction: toolApprovalAction([
         { name: 'bash_tool', tool_call_id: 'call-1', description: HOOK_REASON },

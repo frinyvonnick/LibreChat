@@ -3938,8 +3938,15 @@ d'outil, aucune question ni réponse, aucun texte de raison, aucun identifiant L
 le processus.
 
 Une carte expirée ou remplacée sans réponse ne laisse pas de span : la route de reprise ne la
-voit pas. Le span s'écrit dès que la réponse est lue et valide, avant la reprise du run ; une
-erreur de la télémétrie ne change rien à la reprise.
+voit pas, et un compte des cartes affichées par jour en manquera donc quelques-unes (l'expiration,
+`expireApproval`, n'est pas couverte). Le span s'écrit une fois la reprise gagnée (le claim de
+l'action), avant la reprise du run : un double clic, deux onglets ou un nouvel essai après un
+refus ne comptent la carte qu'une fois. L'heure de la réponse est celle de la lecture de la
+réponse. Une erreur de la télémétrie ne change rien à la reprise.
+
+Une carte répondue depuis le pilote du PC laisse aussi `pilot.approval.wait` côté pilote : un
+tableau de bord qui compte les deux surfaces joint `gen_ai.tool.call.id` du fork au
+`tool_call_id` du pilote, sans additionner.
 
 Code : [`packages/api/src/snotra/approvalCardTelemetry.ts`](packages/api/src/snotra/approvalCardTelemetry.ts),
 branché par un appel dans `api/server/controllers/agents/resume.js`. Le crochet des annotations
@@ -3962,6 +3969,14 @@ Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages
 
 Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« records one span per card of a batch, each with its own decision »)
 
+#### Scénario : une carte cliquée deux fois ne compte qu'une fois
+
+- Étant donné une carte dont un premier envoi a déjà gagné la reprise
+- Quand un second envoi de la même carte arrive (double clic, second onglet)
+- Alors ce second envoi est refusé (409) et ne laisse aucun span
+
+Test : [`api/server/controllers/agents/__tests__/resume.spec.js`](api/server/controllers/agents/__tests__/resume.spec.js) (« counts a double-clicked card once: the submit that loses the claim leaves no span (fork snotra) »)
+
 #### Scénario : une réponse à une question n'est pas une carte
 
 - Étant donné une question `ask_user_question` en attente
@@ -3976,4 +3991,4 @@ Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages
 - Quand la personne l'accepte
 - Alors le span ne contient ni les arguments, ni le texte de la raison, ni l'identifiant MongoDB de la personne ; une personne sans `sub` Logto s'écrit `unknown`
 
-Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« never writes the tool arguments, the reason text nor a LibreChat id into the span » ; « writes unknown for a person without a Logto sub » ; « leaves the resume alone when the pending action cannot be read »)
+Test : [`packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts`](packages/api/src/snotra/approvalCardTelemetry.snotra.spec.ts) (« never writes the tool arguments, the reason text nor the person's LibreChat id into the span » ; « writes unknown for a person without a Logto sub » ; « leaves the resume alone when the pending action cannot be read »)

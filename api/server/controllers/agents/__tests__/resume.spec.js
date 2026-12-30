@@ -4052,6 +4052,34 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       }
     });
 
+    it('counts a double-clicked card once: the submit that loses the claim leaves no span (fork snotra)', async () => {
+      const { trace } = require('@opentelemetry/api');
+      const { tracing } = require('@opentelemetry/sdk-node');
+      const exporter = new tracing.InMemorySpanExporter();
+      const provider = new tracing.BasicTracerProvider({
+        spanProcessors: [new tracing.SimpleSpanProcessor(exporter)],
+      });
+      trace.setGlobalTracerProvider(provider);
+      try {
+        const job = makeToolApprovalJob({
+          metadata: { pendingAction: { createdAt: Date.now() - 1_000, conversationId: CONVO_ID } },
+        });
+        job.metadata.pendingAction.payload.action_requests[0].name = 'bash_tool';
+        mockGenerationJobManager.getJob.mockResolvedValue(job);
+        mockGenerationJobManager.approvals.resolve.mockResolvedValue(false);
+
+        const lost = await post(approveBody());
+        expect(lost.status).toBe(409);
+
+        expect(
+          exporter.getFinishedSpans().filter((span) => span.name === 'librechat.approval.card'),
+        ).toHaveLength(0);
+      } finally {
+        await provider.shutdown();
+        trace.disable();
+      }
+    });
+
     it('persists the length finish reason of a resumed answer cut off at the output limit', async () => {
       mockGenerationJobManager.getJob.mockResolvedValue(makeToolApprovalJob());
       mockInitializeClient.mockResolvedValue({

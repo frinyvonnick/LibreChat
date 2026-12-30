@@ -1052,13 +1052,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       generationProtocolVersion,
     );
   }
-  /** Fork (snotra) approval-card-telemetry: one span per answered card, never throws. */
-  recordApprovalCardOutcome({
-    pendingAction,
-    decisions: req.body?.decisions,
-    user: req.user,
-    answeredAt: Date.now(),
-  });
+  /** Fork (snotra) approval-card-telemetry: the answer time, recorded once the claim is won. */
+  const cardAnsweredAt = Date.now();
   let resolvedAskContentIndex;
   let resolvedAskContentMissing = false;
   if (pendingAction.payload.type === 'ask_user_question' && !pendingAction.payload.tool_call_id) {
@@ -1759,6 +1754,14 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         generationProtocolVersion,
       );
     }
+    /** Fork (snotra) approval-card-telemetry: only the submit that won the claim counts the
+     * card, so a double click or a retry after a refusal leaves one span. Never throws. */
+    recordApprovalCardOutcome({
+      pendingAction,
+      decisions: req.body?.decisions,
+      user: req.user,
+      answeredAt: cardAnsweredAt,
+    });
     let client = null;
     /** Re-pause progress failures use the action/epoch-scoped terminal CAS. The
      * generic resume catch must not subsequently call completeJob, because the
