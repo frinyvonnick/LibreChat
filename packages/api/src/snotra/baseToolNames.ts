@@ -55,7 +55,10 @@ function toolName(tool: unknown): string | undefined {
 }
 
 /** The request body with `base_tool_names`, or undefined to send it as it is. */
-function withBaseToolNames(body: string, nonBaseToolNames: ReadonlySet<string>): string | undefined {
+function withBaseToolNames(
+  body: string,
+  nonBaseToolNames: ReadonlySet<string>,
+): string | undefined {
   let parsed: { tools?: unknown; chat_template_kwargs?: unknown };
   try {
     parsed = JSON.parse(body);

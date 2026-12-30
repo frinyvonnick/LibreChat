@@ -13,7 +13,10 @@ function recordingFetch() {
 }
 
 function functionTool(name: string) {
-  return { type: 'function', function: { name, description: name, parameters: { type: 'object' } } };
+  return {
+    type: 'function',
+    function: { name, description: name, parameters: { type: 'object' } },
+  };
 }
 
 function chatBody(toolNames: string[], extra: Record<string, unknown> = {}) {
@@ -33,7 +36,10 @@ function customEndpointConfig(fetch: unknown) {
 }
 
 async function send(config: { configuration: { fetch?: unknown } }, body: string) {
-  const fetch = config.configuration.fetch as (input: string, init: RequestInit) => Promise<Response>;
+  const fetch = config.configuration.fetch as (
+    input: string,
+    init: RequestInit,
+  ) => Promise<Response>;
   await fetch('http://llama-server.invalid/v1/chat/completions', {
     method: 'POST',
     body,
