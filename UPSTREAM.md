@@ -315,6 +315,8 @@ demande donc aucun accord, quel que soit l'ordre.
 - Alors les deux premiers appels tournent et portent le registre du tour jusqu'au pont, et le
   troisième reçoit la réponse de la garde (« Not run ») sans tourner ni demander d'accord
 
+Test : [`packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts) (« passes the hooks to every script call it runs, and redirects the repeated one », qui passe par `createRun` et rougit si l'une des deux enveloppes manque ; « cuts the repeated call before any approval request », qui compose les deux enveloppes comme `createRun` et passe par le vrai pont `executeTools` du SDK).
+
 #### Scénario : un script refusé qui revient en boucle finit par arrêter le tour
 
 - Étant donné un tour dont la politique met `delete_agent` en `deny`
@@ -323,7 +325,7 @@ demande donc aucun accord, quel que soit l'ordre.
   compte ce refus comme un résultat identique, répond elle-même aux appels 3 à 5 (« Not run »),
   et arrête le tour au sixième (« Run stopped »)
 
-Test : [`packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts) (« passes the hooks to every script call it runs, and redirects the repeated one », qui passe par `createRun` et rougit si l'une des deux enveloppes manque ; « cuts the repeated call before any approval request » ; « counts a refused script call as a repeated result, then stops the run », qui composent les deux enveloppes comme `createRun` et passent par le vrai pont `executeTools` du SDK).
+Test : [`packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts`](packages/api/src/snotra/toolLoopGuardProgrammaticApproval.run.snotra.spec.ts) (« counts a refused script call as a repeated result, then stops the run »), qui compose les deux enveloppes comme `createRun` et passe par le vrai pont `executeTools` du SDK.
 
 ### Fonctionnalité : un crochet d'approbation lit ce que la personne a tapé
 
