@@ -3574,3 +3574,25 @@ Test : [`packages/api/src/snotra/mcpStartupLog.snotra.spec.ts`](packages/api/src
 - Alors la ligne « Tools: » dit qu'ils se listent à la connexion de chacun
 
 Test : [`packages/api/src/snotra/mcpStartupLog.snotra.spec.ts`](packages/api/src/snotra/mcpStartupLog.snotra.spec.ts) (« says a tool list waits for the person’s connection instead of printing undefined » ; « prints the inspected names, or none for an empty list ») ; [`packages/api/src/mcp/registry/__tests__/MCPServersInitializer.test.ts`](packages/api/src/mcp/registry/__tests__/MCPServersInitializer.test.ts) (« prints where a server the startup does not inspect lists its tools, never undefined », sur la ligne que l'initialiseur écrit)
+
+### Fonctionnalité : une ligne d'erreur MCP nomme son serveur et sa conversation
+
+Slug : mcp-error-lines
+
+La ligne qui journalise l'échec d'un appel d'outil MCP nommait le serveur, l'outil et la personne,
+pas la conversation. L'agent SRE et le puits OTel ne pouvaient rattacher l'erreur à un tour qu'à
+l'heure près. La ligne porte désormais `[Conversation: <conversationId>]`, lu dans
+`metadata.thread_id` de l'appel, comme sa jumelle au niveau debug (appel annulé par un Stop).
+
+Pourquoi un patch : la ligne est écrite dans le chemin de l'hôte (`createMCPTool`) ; aucun réglage
+ni crochet n'en change le texte.
+
+Code : deux lignes dans `api/server/services/MCP.js`, marquées `Fork (snotra) mcp-error-lines`.
+
+#### Scénario : un appel d'outil MCP qui échoue nomme son serveur et sa conversation
+
+- Étant donné un outil du serveur `coolify` dont l'appel échoue (erreur 503 de l'amont)
+- Quand un agent l'appelle dans la conversation `conversation-7f3c`
+- Alors la ligne d'erreur porte `[coolify]` et `[Conversation: conversation-7f3c]`
+
+Test : [`api/server/services/MCP.errorLines.snotra.spec.js`](api/server/services/MCP.errorLines.snotra.spec.js) (« names the server and the conversation of a failed tool call »)

@@ -1240,12 +1240,12 @@ function createToolInstance({
         (isAbortError(error) || error === config.signal.reason)
       ) {
         logger.debug(
-          `[MCP][${serverName}][${toolName}][User: ${userId}] Tool call cancelled by user abort`,
+          `[MCP][${serverName}][${toolName}][User: ${userId}][Conversation: ${config?.metadata?.thread_id}] Tool call cancelled by user abort`, // Fork (snotra) mcp-error-lines
         );
         throw error;
       } else {
         logger.error(
-          `[MCP][${serverName}][${toolName}][User: ${userId}] Error calling MCP tool:`,
+          `[MCP][${serverName}][${toolName}][User: ${userId}][Conversation: ${config?.metadata?.thread_id}] Error calling MCP tool:`, // Fork (snotra) mcp-error-lines
           error,
         );
       }
