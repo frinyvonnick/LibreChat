@@ -19,6 +19,7 @@ import { tool } from '@langchain/core/tools';
 import { logger } from '@librechat/data-schemas';
 import { Constants, createToolSearch, extractMcpServerName } from '@librechat/agents';
 import type { LCTool, LCToolRegistry, ToolSearchParams } from '@librechat/agents';
+import type { DynamicStructuredTool } from '@langchain/core/tools';
 import type { RunnableConfig } from '@langchain/core/runnables';
 
 export const ALREADY_LOADED_NOTE = 'already available: call it directly';
@@ -122,7 +123,9 @@ function merge(upstream: unknown, loaded: unknown): unknown {
   return JSON.stringify(output, null, 2);
 }
 
-export function createDiscoveredAwareToolSearch(params: ToolSearchParams = {}) {
+export function createDiscoveredAwareToolSearch(
+  params: ToolSearchParams = {},
+): DynamicStructuredTool {
   const search = createToolSearch(params);
   if (params.onlyDeferred === false) {
     return search;
