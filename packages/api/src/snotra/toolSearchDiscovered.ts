@@ -131,7 +131,11 @@ export function createDiscoveredAwareToolSearch(
     return search;
   }
 
-  return tool(
+  /**
+   * `tool()` types a broad schema as structured or not; `search.schema` comes from a
+   * `DynamicStructuredTool`, so the result is always structured.
+   */
+  const discoveredAware = tool(
     async (input: unknown, runtime: RunnableConfig) => {
       const config = runtime as ToolCallConfig;
       const registry = config.toolCall?.toolRegistry ?? params.toolRegistry;
@@ -156,6 +160,7 @@ export function createDiscoveredAwareToolSearch(
       responseFormat: 'content_and_artifact',
     },
   );
+  return discoveredAware as DynamicStructuredTool;
 }
 
 /**
