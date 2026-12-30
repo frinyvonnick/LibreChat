@@ -25,7 +25,6 @@ import type { OpenAI } from 'openai';
 import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent';
 import type { OpenAIConfiguration, AzureOptions } from '~/types';
 import { clearToolApprovalHooks, registerToolApprovalHook } from '~/agents/hitl/hooks';
-import { unwrapProgrammaticToolApproval } from '~/snotra/programmaticToolApproval';
 import { createRun, isAskUserQuestionAdminDisabled } from '~/agents/run';
 import { executionFixture } from '~/agents/authority/execution.helper';
 import { initializeOpenAI } from '~/endpoints/openai/initialize';
@@ -6927,10 +6926,21 @@ describe('steering provider capabilities', () => {
     expect(disable).toHaveBeenCalledTimes(1);
     const config = jest.mocked(Run.create).mock.calls[0]?.[0];
     expect(config?.preemption).toBeUndefined();
-    /** Fork (snotra) tool-loop-guard and programmatic-tool-approval wrap every tool handler. */
-    expect(
-      unwrapProgrammaticToolApproval(unwrapToolLoopGuard(config?.customHandlers?.on_tool_execute)),
-    ).toBe(handler);
+    /**
+     * Fork (snotra) tool-loop-guard and programmatic-tool-approval wrap every tool handler: the
+     * handler under the guard still hands each batch to the original one.
+     */
+    const batch = { toolCalls: [{ id: 'call_1', name: 'any_tool', args: {} }] };
+    await unwrapToolLoopGuard(config?.customHandlers?.on_tool_execute)?.handle(
+      'on_tool_execute',
+      batch as never,
+    );
+    expect(handler.handle).toHaveBeenCalledWith(
+      'on_tool_execute',
+      expect.objectContaining(batch),
+      undefined,
+      undefined,
+    );
   });
 
   it('keeps interruption for host-executed tools', async () => {

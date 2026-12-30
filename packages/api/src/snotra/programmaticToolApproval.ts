@@ -18,16 +18,13 @@ import type {
 /** The configurable key the turn's hook registry travels under, from the run to the handler. */
 const APPROVAL_HOOKS_KEY = 'snotraProgrammaticApprovalHooks';
 
-/** Each approval wrapper and the handler it wraps. */
-const approvalWrappedHandlers = new WeakMap<EventHandler, EventHandler>();
-
 /** Hands the turn's hook registry to the tool handler, on every batch it receives. */
 export function withProgrammaticToolApproval(
   handler: EventHandler,
   hooks: HookRegistry | undefined,
 ): EventHandler {
   if (hooks == null) return handler;
-  const wrapped: EventHandler = {
+  return {
     handle: (event, data, metadata, graph) => {
       const batch = data as ToolExecuteBatchRequest;
       return handler.handle(
@@ -38,15 +35,6 @@ export function withProgrammaticToolApproval(
       );
     },
   };
-  approvalWrappedHandlers.set(wrapped, handler);
-  return wrapped;
-}
-
-/** The handler under the approval wrapper, for a test that checks what the run would have had. */
-export function unwrapProgrammaticToolApproval(
-  handler: EventHandler | undefined,
-): EventHandler | undefined {
-  return handler == null ? handler : (approvalWrappedHandlers.get(handler) ?? handler);
 }
 
 /** The bridge's hook context for a script call, or nothing when the turn has no registry. */
