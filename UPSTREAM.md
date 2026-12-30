@@ -2565,14 +2565,19 @@ après l'historique. Sans la liste, le gabarit rend comme avant.
 La liste reprend les `tools` de la requête, sans les outils configurés comme différés (trouvés
 par `tool_search` dans ce tour ou un tour précédent) ni ceux ajoutés après une découverte, triée
 par nom pour ne pas dépendre de l'ordre de liaison. Les `chat_template_kwargs` déjà présents
-(`enable_thinking`) sont gardés. Comme `dynamic-system-tail`, l'ajout se fait sur le corps de la
+(`enable_thinking`) sont gardés ; une liste vide ne part pas, elle mettrait tous les outils après
+l'historique, loin du format d'appel. Comme `dynamic-system-tail`, l'ajout se fait sur le corps de la
 requête HTTP, par le `fetch` du client OpenAI de l'agent
-([`packages/api/src/snotra/baseToolNames.ts`](packages/api/src/snotra/baseToolNames.ts), une ligne d'appel et un import dans
+([`packages/api/src/snotra/baseToolNames.ts`](packages/api/src/snotra/baseToolNames.ts), un appel de cinq lignes et un import dans
 `packages/api/src/agents/run.ts`), et seulement pour les noms de `BOX_ENDPOINTS`, exportée de
 [`packages/api/src/snotra/systemTail.ts`](packages/api/src/snotra/systemTail.ts) : un autre gabarit ignorerait la liste.
 
 Pourquoi un patch : la liste dépend de l'état des outils découverts, calculé dans `createRun` ;
 aucun réglage du `librechat.yaml` (`addParams`) ne peut la porter.
+
+Limite : un sous-agent ne reçoit pas l'état des découvertes de son parent (`configuredToolState`
+reste vide pour lui dans `createRun`). Un outil que le parent a trouvé compte donc chez l'enfant
+comme un des siens, et reste en tête, comme avant ce patch.
 
 #### Scénario : la requête nomme les outils de l'agent, sans ceux trouvés par tool_search
 
@@ -2582,7 +2587,7 @@ aucun réglage du `librechat.yaml` (`addParams`) ne peut la porter.
 - Alors `chat_template_kwargs` porte `enable_thinking` et
   `base_tool_names: ["bash_tool", "tool_search"]`
 
-Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« names the bound tools outside the discovered ones, sorted, beside the existing template options » ; « counts the deferred tools and those the conversation discovered or appended, not the others »)
+Test : [`packages/api/src/snotra/baseToolNames.run.snotra.spec.ts`](packages/api/src/snotra/baseToolNames.run.snotra.spec.ts) (« sends the agent’s own tools to the box, without the one discovered in an earlier turn » ; « sends no template options to another endpoint ») : le vrai `createRun`, un outil découvert au tour précédent, la requête envoyée par le `fetch` qu'il donne au client ; [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« names the bound tools outside the discovered ones, sorted, beside the existing template options » ; « counts the deferred tools and those the conversation discovered or appended, not the others »)
 
 #### Scénario : la liste ne dépend pas de l'ordre des outils
 
@@ -2599,6 +2604,14 @@ Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra
 - Alors elle ne porte pas de `chat_template_kwargs`
 
 Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« leaves a request to another endpoint, or without tools, as it is »)
+
+#### Scénario : aucune liste quand aucun outil n'est propre à l'agent
+
+- Étant donné une requête du boîtier dont tous les outils ont été trouvés par `tool_search`
+- Quand elle part
+- Alors `chat_template_kwargs` ne porte pas `base_tool_names`, et le gabarit rend comme avant
+
+Test : [`packages/api/src/snotra/baseToolNames.spec.ts`](packages/api/src/snotra/baseToolNames.spec.ts) (« sends no list when none of the tools is the agent’s own »)
 
 ### Fonctionnalité : la liste et la recherche du PC disent quels dossiers elles ont sautés
 

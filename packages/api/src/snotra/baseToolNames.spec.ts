@@ -112,6 +112,22 @@ describe('sendBaseToolNames (fork snotra): the box hears which tools are the age
     await send(boxConfig, chatBody([]));
     expect(box.sent[0].body).not.toHaveProperty('chat_template_kwargs');
   });
+  it('sends no list when none of the tools is the agent’s own', async () => {
+    const endpoint = recordingFetch();
+    const config = customEndpointConfig(endpoint.fetch);
+    sendBaseToolNames(config, {
+      provider: Providers.OPENAI,
+      endpoint: 'Qwen4-35B-A3B',
+      nonBaseToolNames: discovered,
+    });
+
+    await send(
+      config,
+      chatBody(['fetch_page_mcp_web'], { chat_template_kwargs: { enable_thinking: false } }),
+    );
+
+    expect(endpoint.sent[0].body.chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
 });
 
 describe('collectNonBaseToolNames (fork snotra)', () => {

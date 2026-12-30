@@ -11,7 +11,9 @@
  *
  * The list is the request's own `tools`, without the tools configured as deferred (found by
  * `tool_search`, now or in an earlier turn) or appended after a discovery, sorted by name so it
- * does not depend on the binding order. Done on the request body, at the HTTP boundary, like
+ * does not depend on the binding order; an empty list is not sent. A subagent child gets no
+ * discovery state (`configuredToolState` stays empty in `createRun`): a tool its parent discovered
+ * counts there as one of its own, as before this patch. Done on the request body, at the HTTP boundary, like
  * `systemTail.ts`. Only for the box (`BOX_ENDPOINTS`): another endpoint's template ignores it.
  */
 import { Providers } from '@librechat/agents';
@@ -72,6 +74,10 @@ function withBaseToolNames(
     .map(toolName)
     .filter((name): name is string => name !== undefined && !nonBaseToolNames.has(name))
     .sort();
+  /** An empty list would send every tool after the history, away from the call format. */
+  if (baseToolNames.length === 0) {
+    return undefined;
+  }
   const existing =
     parsed.chat_template_kwargs != null && typeof parsed.chat_template_kwargs === 'object'
       ? parsed.chat_template_kwargs
