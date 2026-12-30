@@ -3492,6 +3492,28 @@ Test : [`scripts/snotra/windowsKnownFailures.test.mts`](scripts/snotra/windowsKn
 
 Test : [`scripts/snotra/windowsKnownFailures.test.mts`](scripts/snotra/windowsKnownFailures.test.mts) (« every known failure names an existing spec, its test title and a reason »)
 
+### Fonctionnalité : le pre-push construit l'API comme la CI
+
+Slug : pre-push-api-build
+
+Le `pre-push` joue les contrôles statiques sans les tests de migration de configuration (`--skip config-tests`), le seul contrôle qui construisait `packages/api`. Il ne lançait donc jamais `tsdown`, dont la configuration `dts: { oxc: true }` refuse une déclaration que les déclarations isolées ne savent pas inférer (TS9007 et ses voisins), alors que `tsc` l'accepte. Le 30/12, la CI du fork a cassé sur un TS9007 que le `pre-push` avait laissé passer. Un contrôle du palier lent, `api-build`, construit maintenant `data-provider`, `data-schemas` puis l'API, dès qu'un changement touche l'un de ces paquets, les manifestes racine ou le workflow des tests du backend. Code : [`scripts/snotra/apiBuildCheck.mts`](scripts/snotra/apiBuildCheck.mts), branché dans `scripts/static-checks.mts` par un import, un filtre, une entrée de contrôle et son build planifié.
+
+#### Scénario : un changement de l'API la construit au pre-push
+
+- Étant donné un changement sous `packages/api`, ou sous `packages/data-provider` qu'elle importe
+- Quand les contrôles statiques tournent avec les arguments du `pre-push`
+- Alors le contrôle `api-build` tourne, et un changement hors de ces paquets ou dans un markdown ne le lance pas
+
+Test : [`scripts/snotra/apiBuildCheck.test.mts`](scripts/snotra/apiBuildCheck.test.mts) (« with the pre-push arguments, a change under packages/api builds the API » ; « with the pre-push arguments, a change to data-provider builds the API that consumes it » ; « a change outside the API and its packages does not build it »)
+
+#### Scénario : un build de l'API raté fait tomber le pre-push
+
+- Étant donné un build de l'API qui échoue, comme sur le TS9007 du 30/12
+- Quand le contrôle `api-build` tourne
+- Alors il échoue avec la sortie du build, et il lance le build de l'API après les paquets qu'elle importe
+
+Test : [`scripts/snotra/apiBuildCheck.test.mts`](scripts/snotra/apiBuildCheck.test.mts) (« the check runs the API build after the packages it imports » ; « a failed build fails the check with the build output ») ; réel : joué le 30/12 sur la pointe de `snotra` qui cassait la CI, le contrôle tombe sur le TS9007 de la CI en 72 s ; vert sur une pointe corrigée : non vérifié
+
 ### Fonctionnalité : une session OpenID tient au-delà de la session du fournisseur
 
 Slug : openid-offline-access-consent

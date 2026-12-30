@@ -63,6 +63,7 @@ import { introducedViolations, isDesignRule } from './diagnostics.mts';
 import { findCasingCollisions, trackedPaths } from './casing.mts';
 import { importedPackages } from './imports.mts';
 import type { BuildResult } from './static-checks-pool.mts';
+import { API_BUILDS, API_BUILD_PATHS, runApiBuild } from './snotra/apiBuildCheck.mts';
 import {
   ConcurrencyLimiter,
   parseConcurrency,
@@ -205,6 +206,8 @@ const FILTERS = {
     '.github/workflows/static-checks.yml',
     '!**.md',
   ],
+  // Fork (snotra) pre-push-api-build.
+  api_build: API_BUILD_PATHS,
 } as const;
 
 type FilterName = keyof typeof FILTERS;
@@ -2433,6 +2436,14 @@ const CHECKS: Check[] = [
     group: 'typecheck',
     run: runTypecheck,
   },
+  // Fork (snotra) pre-push-api-build.
+  {
+    id: 'api-build',
+    title: 'API build (tsdown)',
+    tier: 'slow',
+    group: 'api_build',
+    run: () => runApiBuild(buildWorkspaces),
+  },
   {
     id: 'config-tests',
     title: 'Config migration tests',
@@ -2572,6 +2583,10 @@ async function main(): Promise<void> {
   const activeIds = new Set(activeChecks.map((entry) => entry.check.id));
   if (activeIds.has('config-tests')) {
     requiredBuilds.push(...CONFIG_TEST_BUILDS);
+  }
+  // Fork (snotra) pre-push-api-build.
+  if (activeIds.has('api-build')) {
+    requiredBuilds.push(...API_BUILDS);
   }
   if (activeIds.has('typecheck')) {
     const selectedProjects = TYPECHECK_PROJECTS.filter((entry) =>
