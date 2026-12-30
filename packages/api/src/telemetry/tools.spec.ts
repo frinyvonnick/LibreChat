@@ -51,6 +51,20 @@ describe('tool execution logs', () => {
     expect(JSON.stringify(info.mock.calls)).not.toContain('canary');
   });
 
+  it('carries the Logto sub as user.id on both lines (fork snotra, tool-search-telemetry)', async () => {
+    await observeToolExecution({ ...identity, logtoSubject: 'k3x9q2m7v1ab' }, async () => 'ok');
+    expect(info).toHaveBeenNthCalledWith(
+      1,
+      'librechat.tool.execution.started',
+      expect.objectContaining({ 'user.id': 'k3x9q2m7v1ab', 'enduser.id': 'user-1' }),
+    );
+    expect(info).toHaveBeenNthCalledWith(
+      2,
+      'librechat.tool.execution.completed',
+      expect.objectContaining({ 'user.id': 'k3x9q2m7v1ab' }),
+    );
+  });
+
   it.each([{ status: 'error' }, { isError: true }])(
     'recognizes a returned failure: %p',
     async (result) => {

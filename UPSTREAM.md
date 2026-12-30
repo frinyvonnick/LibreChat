@@ -3467,6 +3467,36 @@ Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/
 
 Test : [`packages/api/src/snotra/toolSearchDiscoveredSchema.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscoveredSchema.snotra.spec.ts) (« refuses a search whose schema would make it unstructured »)
 
+### Fonctionnalité : chaque `tool_search` dit combien d'outils il a trouvés, et chaque appel d'outil porte le `sub` Logto
+
+Slug : tool-search-telemetry
+
+Le 30/12, l'agent SRE a appelé `tool_search` 14 fois de suite (run `70648248`), et le puits OTel ne pouvait pas dire si les recherches revenaient vides : les lignes d'exécution d'outil ne gardent ni arguments ni résultat. Chaque recherche laisse maintenant une ligne `librechat.tool_search.result`, liée à sa ligne d'exécution par `gen_ai.tool.call.id` : la longueur de la requête, le nombre d'outils nommés et la forme de la réponse (`json`, ou `text` quand le SDK n'a rien trouvé). La requête elle-même n'est pas gardée : c'est un texte du modèle tiré de la conversation, qui peut nommer une personne. Les lignes d'exécution d'outil portent aussi `user.id`, le `sub` Logto de l'utilisateur, l'identifiant commun à tous les services (décision du 30/12) ; un `sub` absent ou hors de sa forme (12 à 21 minuscules et chiffres, comme le vérifie le relais du boîtier) s'écrit `unknown`, et l'identifiant MongoDB reste dans `enduser.id`. Code : [`packages/api/src/snotra/toolSearchTelemetry.ts`](packages/api/src/snotra/toolSearchTelemetry.ts), branché par un import et un appel dans `packages/api/src/snotra/toolSearchDiscovered.ts` et dans `packages/api/src/agents/handlers.ts`, et par un champ et un attribut dans `packages/api/src/telemetry/tools.ts`.
+
+#### Scénario : une recherche laisse ses comptes, jamais sa requête
+
+- Étant donné un agent dont les outils Coolify sont différés
+- Quand le modèle cherche « restart service for claire-canary »
+- Alors une ligne `librechat.tool_search.result` porte l'identifiant de l'appel, la longueur de la requête et le nombre d'outils nommés, sans la requête ni un nom d'outil
+
+Test : [`packages/api/src/snotra/toolSearchTelemetry.snotra.spec.ts`](packages/api/src/snotra/toolSearchTelemetry.snotra.spec.ts) (« counts the tools named and measures the query, without the query or the result ») ; prod : non vérifié, après la mise en service lire dans le puits la ligne d'une recherche de l'agent SRE
+
+#### Scénario : une recherche vide dit zéro
+
+- Étant donné le même agent
+- Quand le modèle cherche un mot qu'aucun outil ne porte
+- Alors la ligne dit zéro outil
+
+Test : [`packages/api/src/snotra/toolSearchTelemetry.snotra.spec.ts`](packages/api/src/snotra/toolSearchTelemetry.snotra.spec.ts) (« says an empty search returned nothing »)
+
+#### Scénario : l'appel d'outil porte le `sub` Logto, jamais l'identifiant LibreChat
+
+- Étant donné un utilisateur connecté par Logto
+- Quand un de ses outils s'exécute
+- Alors les lignes de début et de fin portent `user.id` égal à son `sub` ; un identifiant MongoDB, une adresse ou un `sub` absent donnent `unknown`
+
+Test : [`packages/api/src/telemetry/tools.spec.ts`](packages/api/src/telemetry/tools.spec.ts) (« carries the Logto sub as user.id on both lines ») ; [`packages/api/src/snotra/toolSearchTelemetry.snotra.spec.ts`](packages/api/src/snotra/toolSearchTelemetry.snotra.spec.ts) (« writes unknown without a valid sub ») ; prod : non vérifié, après la mise en service lire `user_id` sur une fin d'appel de l'agent SRE
+
 ### Fonctionnalité : un outil rappelé en boucle avec les mêmes arguments est arrêté
 
 Slug : tool-loop-guard

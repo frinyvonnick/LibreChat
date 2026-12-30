@@ -18,6 +18,7 @@
 import { logger } from '@librechat/data-schemas';
 import { DynamicStructuredTool, tool } from '@langchain/core/tools';
 import { Constants, createToolSearch, extractMcpServerName } from '@librechat/agents';
+import { logToolSearchResult } from './toolSearchTelemetry';
 import type { LCTool, LCToolRegistry, ToolSearchParams } from '@librechat/agents';
 import type { RunnableConfig } from '@langchain/core/runnables';
 
@@ -34,7 +35,9 @@ type SearchOutput = {
   total_tools?: number;
   tools_by_server?: Record<string, ListedTool[]>;
 };
-type ToolCallConfig = RunnableConfig & { toolCall?: { toolRegistry?: LCToolRegistry } };
+type ToolCallConfig = RunnableConfig & {
+  toolCall?: { id?: unknown; toolRegistry?: LCToolRegistry };
+};
 
 function allowsDirectCall(def: LCTool): boolean {
   return (def.allowed_callers ?? ['direct']).includes('direct');
@@ -144,13 +147,16 @@ export function createDiscoveredAwareToolSearch(
       ];
       const view = registry == null ? undefined : loadedOnly(registry);
       if (view == null || view.size === 0) {
+        logToolSearchResult(config.toolCall?.id, input, content);
         return [content, artifact];
       }
       const [loadedContent] = (await search.func(input as never, undefined, {
         ...config,
         toolCall: { ...config.toolCall, toolRegistry: view },
       } as RunnableConfig)) as [unknown, unknown];
-      return [merge(content, loadedContent), artifact];
+      const merged = merge(content, loadedContent);
+      logToolSearchResult(config.toolCall?.id, input, merged);
+      return [merged, artifact];
     },
     {
       name: search.name,

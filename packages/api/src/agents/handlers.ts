@@ -207,6 +207,7 @@ import { unknownArgumentsMessage } from '~/code/arguments';
 import { createSkillContentDigest } from './compatibility';
 import { isMissingSandboxPathError } from '~/files/code';
 import { observeToolExecution } from '~/telemetry/tools';
+import { resolveLogtoSubject } from '~/snotra/toolSearchTelemetry';
 import { applyHostTextEdits } from './files/processing';
 import { deleteSkillWithRetry } from '~/skills/cleanup';
 import { checkBackgroundTask } from './backgroundWait';
@@ -6375,6 +6376,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
               conversationId:
                 typeof telemetryConversationId === 'string' ? telemetryConversationId : undefined,
               userId: resolveBackgroundUserId(mergedConfigurable),
+              logtoSubject: resolveLogtoSubject(telemetryReq?.user),
               tenantId: telemetryReq?.user?.tenantId,
               rootRunId: executionContext?.rootRunId,
               parentRunId: telemetryAncestry?.parentRunId,

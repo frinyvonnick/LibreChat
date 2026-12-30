@@ -10,6 +10,8 @@ export interface ToolExecutionIdentity {
   runId?: string;
   conversationId?: string;
   userId?: string;
+  /** Fork (snotra) tool-search-telemetry: the user's Logto sub, or `unknown`. */
+  logtoSubject?: string;
   tenantId?: string;
   parentToolCallId?: string;
   backgroundTaskId?: string;
@@ -54,6 +56,7 @@ export async function observeToolExecution<T>(
     'librechat.run.id': identity.runId,
     'librechat.conversation.id': identity.conversationId,
     'enduser.id': identity.userId,
+    'user.id': identity.logtoSubject,
     'librechat.tenant.id': identity.tenantId,
     'librechat.tool.parent_call.id': identity.parentToolCallId,
     'librechat.tool.background_task.id': identity.backgroundTaskId,
