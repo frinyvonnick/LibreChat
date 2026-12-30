@@ -3,8 +3,8 @@ import { logger } from '@librechat/data-schemas';
 import type * as t from '~/mcp/types';
 import { registryStatusCache as statusCache } from './cache/RegistryStatusCache';
 import { resolveServerInstructions, sanitizeUrlForLogging } from '~/mcp/utils';
-import { MCPServersRegistry } from './MCPServersRegistry';
 import { formatInspectedTools } from '~/snotra/mcpStartupLog';
+import { MCPServersRegistry } from './MCPServersRegistry';
 import { withTimeout } from '~/utils';
 import { isLeader } from '~/cluster';
 
