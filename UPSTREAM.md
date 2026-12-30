@@ -3459,6 +3459,14 @@ Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/
 
 Test : [`packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscovered.snotra.spec.ts) (« leaves a log line with its name and its server »)
 
+#### Scénario : une recherche du SDK qui deviendrait non structurée est refusée
+
+- Étant donné une recherche du SDK dont le schéma n'accepterait que des chaînes
+- Quand la recherche consciente des outils découverts se construit
+- Alors elle lève une erreur qui le dit, au lieu de passer un outil non structuré pour structuré
+
+Test : [`packages/api/src/snotra/toolSearchDiscoveredSchema.snotra.spec.ts`](packages/api/src/snotra/toolSearchDiscoveredSchema.snotra.spec.ts) (« refuses a search whose schema would make it unstructured »)
+
 ### Fonctionnalité : un outil rappelé en boucle avec les mêmes arguments est arrêté
 
 Slug : tool-loop-guard

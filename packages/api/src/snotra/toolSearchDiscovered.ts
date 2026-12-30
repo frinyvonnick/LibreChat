@@ -15,11 +15,10 @@
  * both appears once. A loaded tool that a capability guard of `loadToolsForExecution` refuses
  * later would still be announced, as the SDK already did for an exact-name query.
  */
-import { tool } from '@langchain/core/tools';
 import { logger } from '@librechat/data-schemas';
+import { DynamicStructuredTool, tool } from '@langchain/core/tools';
 import { Constants, createToolSearch, extractMcpServerName } from '@librechat/agents';
 import type { LCTool, LCToolRegistry, ToolSearchParams } from '@librechat/agents';
-import type { DynamicStructuredTool } from '@langchain/core/tools';
 import type { RunnableConfig } from '@langchain/core/runnables';
 
 export const ALREADY_LOADED_NOTE = 'already available: call it directly';
@@ -132,8 +131,8 @@ export function createDiscoveredAwareToolSearch(
   }
 
   /**
-   * `tool()` types a broad schema as structured or not; `search.schema` comes from a
-   * `DynamicStructuredTool`, so the result is always structured.
+   * `tool()` builds an unstructured tool when the schema accepts strings only. The SDK's search
+   * takes an object today; checked below rather than assumed.
    */
   const discoveredAware = tool(
     async (input: unknown, runtime: RunnableConfig) => {
@@ -160,7 +159,10 @@ export function createDiscoveredAwareToolSearch(
       responseFormat: 'content_and_artifact',
     },
   );
-  return discoveredAware as DynamicStructuredTool;
+  if (!(discoveredAware instanceof DynamicStructuredTool)) {
+    throw new Error(`${search.name}: the discovered-aware search is not a structured tool`);
+  }
+  return discoveredAware;
 }
 
 /**
