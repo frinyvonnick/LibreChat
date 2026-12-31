@@ -225,7 +225,7 @@ Le travail est coupé en deux. Le refus au chargement vit ici. Le refus au momen
 dans le fork du SDK (`frinyvonnick/agents`, scénario « A PreToolUse hook that fails denies the
 call » de son `UPSTREAM.md`, étiquette `v4.2.31-snotra.3`) ; il agit dans LibreChat parce que
 `overrides["@librechat/agents"]` du `package.json` racine pointe sur le tarball
-`v4.2.31-snotra.4`, épinglé par `package-lock.json`. Avec une version antérieure à
+`v4.2.31-snotra.5`, épinglé par `package-lock.json`. Avec une version antérieure à
 `v4.2.31-snotra.3`, un crochet chargé qui plante laisse encore passer l'appel.
 
 Changements de comportement voulus :
