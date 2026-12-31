@@ -4220,3 +4220,23 @@ ne peut pas recevoir d'autorisation d'exécution sans personne (`consent_unavail
 Test : [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« sends a code relay status request without an account token when none can be signed, never failing it ») ; [`packages/api/src/code/capabilities.owner.snotra.spec.ts`](packages/api/src/code/capabilities.owner.snotra.spec.ts) (« keeps the status probe working without an account token when Code API signing is off »)
 
 Non vérifié : le parcours complet avec les relais de Snotra et deux comptes réels, à jouer dans la recette de SnotraDev sur VM.
+
+### Fonctionnalité : le `bash_tool` d'un projet attaché dit qu'il n'expose aucun outil de l'agent
+
+Slug : attached-bash-no-agent-tools
+
+Le 31/12/2026, l'agent SRE a lancé un outil de l'agent comme une commande shell dans `bash_tool`
+et a reçu « command not found ». Le fork du SDK le dit dans la description de `bash_tool`, mais
+LibreChat écrit lui-même celle d'un projet attaché : elle reprend la phrase ici.
+
+Limite assumée : la phrase va dans la description du champ `command`, pas dans celle de l'outil,
+qui touche déjà la longueur indicative de 1024 caractères gardée par `tools.spec.ts`.
+
+#### Scénario : le champ `command` d'un projet attaché nomme `run_tools_with_bash`
+
+- Étant donné un agent avec un projet attaché, avec ou sans worktrees liés
+- Quand le modèle reçoit le schéma de `bash_tool`
+- Alors la description de `command` dit que l'outil n'expose aucun outil de l'agent, et que pour
+  appeler des outils depuis un script, il faut `run_tools_with_bash` quand il est proposé
+
+Test : [`packages/api/src/snotra/attachedBashNoAgentTools.snotra.spec.ts`](packages/api/src/snotra/attachedBashNoAgentTools.snotra.spec.ts) (« the command description names run_tools_with_bash for scripts that call tools »)

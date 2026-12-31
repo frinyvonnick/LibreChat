@@ -32,6 +32,7 @@ import {
   capForegroundCommandTimeout,
   foregroundTimeoutAdvice,
 } from '~/snotra/foregroundCommandTimeout';
+import { ATTACHED_BASH_NO_AGENT_TOOLS } from '~/snotra/attachedBashNoAgentTools';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from '~/agents/invocation';
 import { unknownArguments, unknownArgumentsMessage } from './arguments';
 import { formatDuration, formatMemory } from './resources';
@@ -111,7 +112,8 @@ const attachedCommandSchema: NonNullable<LCTool['parameters']> = {
   ...bashSchema.properties?.command,
   type: 'string',
   description:
-    'The bash command or script to execute. It starts in cwd, or in the workspace root when cwd is omitted. Only files written inside the workspace persist between calls. Each call starts a fresh process; $HOME, temporary files, shell state, global installs, and background processes are not durable.',
+    'The bash command or script to execute. It starts in cwd, or in the workspace root when cwd is omitted. Only files written inside the workspace persist between calls. Each call starts a fresh process; $HOME, temporary files, shell state, global installs, and background processes are not durable. ' +
+    ATTACHED_BASH_NO_AGENT_TOOLS,
 };
 
 /** `maxLength` is valid JSON Schema, but the SDK's schema type omits it. */
