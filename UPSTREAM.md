@@ -4152,6 +4152,14 @@ Test : [`packages/api/src/mcp/__tests__/request.snotra.spec.ts`](packages/api/sr
 
 Test : [`packages/api/src/code/bridge.snotra.spec.ts`](packages/api/src/code/bridge.snotra.spec.ts) (« joins the signed account token in x-code-owner-token, never the account in clear, so the relay answers with that account’s machines only » ; « never serves one account the cached status of another ») ; [`packages/api/src/code/capabilities.owner.snotra.spec.ts`](packages/api/src/code/capabilities.owner.snotra.spec.ts) (« asks the relay for the calling account’s machines, and keeps that account on the context for later probes ») ; [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« signs the Logto account of an OpenID user as logto_subject in the Code API token, so the code relay routes to that account only »)
 
+#### Scénario : seuls les serveurs du yaml qui écrivent le gabarit reçoivent le jeton
+
+- Étant donné un serveur MCP créé par une personne (rangé en base) ou apporté par un Agent Plugin, dont un en-tête vaut `{{LIBRECHAT_ACCOUNT_TOKEN}}`
+- Quand l'appel part
+- Alors l'en-tête garde le gabarit tel quel : aucun jeton n'est signé pour lui
+
+Test : [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/src/utils/env.accountToken.snotra.spec.ts) (« never signs a relay account token for a user-created MCP server » ; « never signs a relay account token for a server stored in the database or brought by an Agent Plugin »)
+
 #### Scénario : le jeton de compte ne part que dans un en-tête
 
 - Étant donné un serveur du yaml qui écrit `{{LIBRECHAT_ACCOUNT_TOKEN}}` dans son `url`, ses `args`, son `env`, son `oauth` ou ses `oauth_headers`
@@ -4167,5 +4175,15 @@ Test : [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/s
 - Alors elle vaut la même chose : le jeton de compte, neuf à chaque appel, est masqué comme un porteur renouvelable ; une autre personne obtient une autre autorité, et le calcul ne signe rien, même signature du Code API éteinte
 
 Test : [`packages/api/src/mcp/approval.accountToken.snotra.spec.ts`](packages/api/src/mcp/approval.accountToken.snotra.spec.ts) (« gives the same authority on two successive computations, whatever the account token » ; « still binds the account: another person gets another authority » ; « computes the authority without signing, so it holds when Code API signing is off »)
+
+Limites. Le jeton part vers tout serveur du yaml dont un en-tête écrit
+`{{LIBRECHAT_ACCOUNT_TOKEN}}`, et il ouvre, cinq minutes, les machines de la personne auprès de
+tout service qui accepte l'audience `snotra-relay-account` : ce gabarit ne s'écrit que sur un
+relais d'appareils de Snotra. Aucune liste de serveurs autorisés ne le garde ; le yaml est écrit
+par l'administrateur, et la prod a deux utilisateurs. Effet de bord sur l'amont : pour tout
+serveur du yaml et dans tous ses champs, un gabarit `{{LIBRECHAT_USER_*}}` que la personne ne
+remplit pas devient vide au lieu de partir tel quel. Un serveur dont un en-tête porte le gabarit
+ne peut pas recevoir d'autorisation d'exécution sans personne (`consent_unavailable`, lu dans
+`agents/authority/configuration.ts`, non joué) : une tâche planifiée n'atteint pas les machines.
 
 Non vérifié : le parcours complet avec les relais de Snotra et deux comptes réels, à jouer dans la recette de SnotraDev sur VM.

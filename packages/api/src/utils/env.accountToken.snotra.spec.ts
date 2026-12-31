@@ -140,6 +140,18 @@ describe('Snotra: account of a device relay call', () => {
     expect(headersOf(resolved)['x-librechat-account-token']).toBe('{{LIBRECHAT_ACCOUNT_TOKEN}}');
   });
 
+  it('never signs a relay account token for a server stored in the database or brought by an Agent Plugin', () => {
+    const header = { 'x-librechat-account-token': '{{LIBRECHAT_ACCOUNT_TOKEN}}' };
+    for (const extra of [{ dbId: 'server-id' }, { source: 'plugin' }]) {
+      const resolved = processMCPEnv({
+        options: deviceRelay(header, extra),
+        user: openidUser,
+        body,
+      });
+      expect(headersOf(resolved)['x-librechat-account-token']).toBe('{{LIBRECHAT_ACCOUNT_TOKEN}}');
+    }
+  });
+
   it('leaves both placeholders for a later pass when no user is known yet', () => {
     const resolved = processMCPEnv({
       options: deviceRelay({
