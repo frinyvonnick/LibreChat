@@ -15,14 +15,8 @@ export type KnownFailure = {
   reason: string;
 };
 
-export const WINDOWS_KNOWN_FAILURES: readonly KnownFailure[] = [
-  {
-    spec: 'packages/api/src/agents/hitl/hookLoader.spec.ts',
-    test: 'loadToolApprovalHooks module specifier resolution resolves a ./ relative path to a file:// URL',
-    reason:
-      'path.resolve puts the current drive before the base /srv/app; the expected URL assumes Linux, where production runs',
-  },
-];
+// hookLoader.spec.ts, the only entry until 31/12, now builds its expected URL with pathToFileURL.
+export const WINDOWS_KNOWN_FAILURES: readonly KnownFailure[] = [];
 
 type JestAssertion = { fullName: string; status: string };
 type JestFileResult = {
