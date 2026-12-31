@@ -2,6 +2,7 @@ import { SYSTEM_TENANT_ID, getTenantId } from '@librechat/data-schemas';
 import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'crypto';
 import type { KeyObject, JsonWebKey } from 'crypto';
 import type { TurnCaller } from '~/agents/scope';
+// Snotra: not `~/utils`, whose barrel loads `utils/env`, which loads `snotra/deviceAccounts`, which loads this file.
 import { isEnabled } from '~/utils/common';
 
 type CodeApiJwtAlg = 'EdDSA' | 'RS256';
@@ -44,6 +45,17 @@ interface CodeApiClaims {
   /** Snotra: the Logto account (`openidId`) whose devices the code relay may reach. */
   logto_subject?: string;
   auth_context_hash: string;
+}
+
+/** Snotra: the registered claims of any token signed with the Code API key. */
+interface SignedJwtClaims {
+  iss: string;
+  aud: string;
+  sub: string;
+  iat: number;
+  nbf: number;
+  exp: number;
+  jti: string;
 }
 
 interface SigningConfig {
@@ -350,7 +362,7 @@ function buildClaims(
   };
 }
 
-function signJwt(config: SigningConfig, claims: object): string {
+function signJwt(config: SigningConfig, claims: SignedJwtClaims): string {
   const header = {
     alg: config.alg,
     typ: 'JWT',
@@ -434,8 +446,8 @@ export async function mintCodeApiToken(req: TurnCaller, codeWorkerId?: string): 
  * Snotra: signs extra claims with the Code API key, for the account token of
  * `snotra/deviceAccounts.ts`. Signing that is off is a refusal, never an empty token.
  */
-export function signWithCodeApiKey(
-  buildClaims: (config: { issuer: string; ttlSeconds: number }) => object,
+export function signWithCodeApiKey<Claims extends SignedJwtClaims>(
+  buildClaims: (config: { issuer: string; ttlSeconds: number }) => Claims,
 ): string {
   if (!isCodeApiJwtAuthEnabled()) {
     throw new Error('Code API JWT signing is not enabled');

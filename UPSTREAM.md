@@ -4089,7 +4089,7 @@ Slug : devices-per-account
 Décision d'Yvonnick (28/12) : chaque personne connecte ses machines aux relais de Snotra avec son
 compte Logto, plusieurs machines nommées par compte, jamais la machine d'un autre compte. Le
 relais tire le compte d'un appel d'un jeton que LibreChat signe, jamais d'un en-tête en clair : le
-jeton de compte, signé avec la clé du Code API, lie la personne (`sub`) et son compte Logto
+jeton de compte, signé avec la clé du Code API, lie la personne (`sub`, son identifiant LibreChat) et son compte Logto
 (`logto_subject`) à l'audience des relais (`snotra-relay-account`, réglable par
 `RELAY_ACCOUNT_JWT_AUDIENCE`), distincte de celle du Code API, pour la durée de vie du Code API au
 plus. LibreChat d'origine ne connaît ni compte d'appareil ni nom de machine (relevé du 28/12).
