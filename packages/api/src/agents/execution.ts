@@ -52,6 +52,10 @@ export interface CodeExecutionContext {
   environmentId?: string;
   environmentType?: CodeEnvironmentConfig['type'];
   bridgeWorkerId?: string;
+  /** Snotra: the Logto account whose machines the code relay describes and routes to. */
+  ownerSubject?: string;
+  /** Snotra: the LibreChat user of that account, for the signed account token of a status request. */
+  ownerUserId?: string;
   codeEnvironmentConfigSchema?: CodeEnvironmentUserConfigSchema;
   codeEnvironmentSettings?: CodeEnvironmentUserSettings;
   /** Server-derived conversation identity, activated only after worker capability negotiation. */

@@ -1907,6 +1907,7 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         createMCPRuntimeRequestBody({
           messageId: job.metadata.responseMessageId,
           conversationId,
+          deviceName: req.body.deviceName,
           codeEnvironmentMode:
             req.body.codeEnvironmentMode ?? req.resolvedConversation?.codeEnvironmentMode,
           codeWorkspaces: req.body.codeWorkspaces ?? req.resolvedConversation?.codeWorkspaces,

@@ -2,7 +2,7 @@ import { SYSTEM_TENANT_ID, getTenantId } from '@librechat/data-schemas';
 import { createHash, createPrivateKey, randomUUID, sign as cryptoSign } from 'crypto';
 import type { KeyObject, JsonWebKey } from 'crypto';
 import type { TurnCaller } from '~/agents/scope';
-import { isEnabled } from '~/utils';
+import { isEnabled } from '~/utils/common';
 
 type CodeApiJwtAlg = 'EdDSA' | 'RS256';
 type PrincipalSource = 'librechat_jwt' | 'openid_reuse';
@@ -17,6 +17,8 @@ interface CodeApiUserContext {
   serviceId?: string;
   chcUserId?: string;
   idOnTheSource?: string;
+  /** Snotra: the Logto account of an OpenID user, signed as `logto_subject` for the code relay. */
+  openidId?: string;
   planId?: string;
   subscription?: {
     planId?: string;
@@ -39,6 +41,8 @@ interface CodeApiClaims {
   chc_user_id?: string;
   plan_id?: string;
   code_worker_id?: string;
+  /** Snotra: the Logto account (`openidId`) whose devices the code relay may reach. */
+  logto_subject?: string;
   auth_context_hash: string;
 }
 
@@ -314,6 +318,7 @@ function buildClaims(
   const serviceId = stringifyClaimValue(user.serviceId);
   const chcUserId = stringifyClaimValue(user.chcUserId) ?? stringifyClaimValue(user.idOnTheSource);
   const planId = stringifyClaimValue(user.planId) ?? stringifyClaimValue(user.subscription?.planId);
+  const logtoSubject = stringifyClaimValue(user.openidId);
   const authContextHash = canonicalContextHash({
     userId,
     tenantId,
@@ -340,11 +345,12 @@ function buildClaims(
     ...(chcUserId ? { chc_user_id: chcUserId } : {}),
     ...(planId ? { plan_id: planId } : {}),
     ...(codeWorkerId != null && codeWorkerId !== '' ? { code_worker_id: codeWorkerId } : {}),
+    ...(logtoSubject ? { logto_subject: logtoSubject } : {}),
     auth_context_hash: authContextHash,
   };
 }
 
-function signJwt(config: SigningConfig, claims: CodeApiClaims): string {
+function signJwt(config: SigningConfig, claims: object): string {
   const header = {
     alg: config.alg,
     typ: 'JWT',
@@ -372,6 +378,7 @@ function cacheKey(config: SigningConfig, claims: CodeApiClaims): string {
     claims.chc_user_id ?? '',
     claims.plan_id ?? '',
     claims.code_worker_id ?? '',
+    claims.logto_subject ?? '',
     claims.auth_context_hash,
   ]);
 }
@@ -421,6 +428,20 @@ export async function mintCodeApiToken(req: TurnCaller, codeWorkerId?: string): 
     ),
   });
   return token;
+}
+
+/**
+ * Snotra: signs extra claims with the Code API key, for the account token of
+ * `snotra/deviceAccounts.ts`. Signing that is off is a refusal, never an empty token.
+ */
+export function signWithCodeApiKey(
+  buildClaims: (config: { issuer: string; ttlSeconds: number }) => object,
+): string {
+  if (!isCodeApiJwtAuthEnabled()) {
+    throw new Error('Code API JWT signing is not enabled');
+  }
+  const config = getSigningConfig();
+  return signJwt(config, buildClaims(config));
 }
 
 export async function getCodeApiAuthHeaders(

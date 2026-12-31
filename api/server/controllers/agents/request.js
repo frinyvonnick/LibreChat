@@ -1842,6 +1842,7 @@ async function continueRequest({
     const mcpRequestBody = createMCPRuntimeRequestBody({
       messageId: preallocatedResponseMessageId,
       conversationId: effectiveConversationId,
+      deviceName: req.body.deviceName,
       codeEnvironmentMode: req.body.codeEnvironmentMode,
       codeWorkspaces: resolveRunCodeWorkspaces({
         conversationId: effectiveConversationId,
@@ -2337,6 +2338,7 @@ async function continueRequest({
     const normalizedMCPRequestBody = createMCPRuntimeRequestBody({
       messageId: mcpRequestBody.messageId,
       conversationId: mcpRequestBody.conversationId,
+      deviceName: mcpRequestBody.deviceName,
       codeEnvironmentMode: req.body.codeEnvironmentMode,
       codeWorkspaces: req.body.codeWorkspaces,
       ...(Object.prototype.hasOwnProperty.call(mcpRequestBody, 'parentMessageId') && {

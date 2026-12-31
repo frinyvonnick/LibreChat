@@ -133,6 +133,10 @@ export function createCodeBridgeStatusPoller({
   baseURL: string;
   token: string;
   workerId: string;
+  /** Snotra: the Logto account whose machines the relay describes; part of the cache key. */
+  ownerSubject?: string;
+  /** Snotra: the signed account token naming that account to the relay (`x-code-owner-token`); never part of the key. */
+  ownerToken?: string;
   /** Force a new upstream request, bypassing cached results and older in-flight polls. */
   bypassCache?: boolean;
 }) => Promise<CodeBridgeWorkerStatus> {
@@ -166,7 +170,7 @@ export function createCodeBridgeStatusPoller({
   };
 
   const fetchStatus = async (
-    params: { baseURL: string; token: string; workerId: string },
+    params: { baseURL: string; token: string; workerId: string; ownerToken?: string },
     key: string,
   ): Promise<CodeBridgeWorkerStatus> => {
     const startedAt = Date.now();
@@ -182,7 +186,7 @@ export function createCodeBridgeStatusPoller({
 
   /** Polls again a worker that went offline while ready; a transport failure meanwhile counts as no answer. */
   const awaitReturn = async (
-    params: { baseURL: string; token: string; workerId: string },
+    params: { baseURL: string; token: string; workerId: string; ownerToken?: string },
     key: string,
     offline: CodeBridgeWorkerStatus,
   ): Promise<CodeBridgeWorkerStatus> => {
@@ -204,7 +208,7 @@ export function createCodeBridgeStatusPoller({
   };
 
   const observe = async (
-    params: { baseURL: string; token: string; workerId: string },
+    params: { baseURL: string; token: string; workerId: string; ownerToken?: string },
     key: string,
   ): Promise<CodeBridgeWorkerStatus> => {
     const wasReady = recall(key) != null;
@@ -230,7 +234,7 @@ export function createCodeBridgeStatusPoller({
   return (params) => {
     const credentialId = createHash('sha256').update(params.token).digest('base64url');
     const normalizedBaseURL = params.baseURL.trim().replace(/\/+$/, '');
-    const key = `${normalizedBaseURL}\u0000${params.workerId}\u0000${credentialId}`;
+    const key = `${normalizedBaseURL}\u0000${params.workerId}\u0000${credentialId}\u0000${params.ownerSubject ?? ''}`;
     if (params.bypassCache) {
       if (active >= maxConcurrent) return Promise.reject(new CodeBridgeStatusError('busy'));
       active += 1;
@@ -462,18 +466,24 @@ export async function getCodeBridgeWorkerStatus({
   baseURL,
   token,
   workerId,
+  ownerToken,
   fetchImpl = fetch,
 }: {
   baseURL: string;
   token: string;
   workerId: string;
+  /** Snotra: the signed account token naming the Logto account whose machines the relay describes. */
+  ownerToken?: string;
   fetchImpl?: CodeBridgeFetch;
 }): Promise<CodeBridgeWorkerStatus> {
   try {
     const response = await fetchImpl(
       `${baseURL.trim().replace(/\/+$/, '')}/bridge/workers/${encodeURIComponent(workerId)}/status`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(ownerToken ? { 'x-code-owner-token': ownerToken } : {}),
+        },
         redirect: 'error',
         signal: AbortSignal.timeout(CODE_BRIDGE_REQUEST_TIMEOUT_MS),
       },

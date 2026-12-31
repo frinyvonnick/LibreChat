@@ -4081,3 +4081,75 @@ Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/
   (`mcp:get_env_values`) est refusé au chargement du yaml
 
 Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« passes the arbiter to the SDK only when the auto mode is on and its judge loaded » ; « leaves no arbiter when the judge module cannot load: the cards stay as they are ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« refuses a humanOnly pattern that would match nothing »)
+
+### Fonctionnalité : chaque personne n'atteint que les machines de son compte
+
+Slug : devices-per-account
+
+Décision d'Yvonnick (28/12) : chaque personne connecte ses machines aux relais de Snotra avec son
+compte Logto, plusieurs machines nommées par compte, jamais la machine d'un autre compte. Le
+relais tire le compte d'un appel d'un jeton que LibreChat signe, jamais d'un en-tête en clair : le
+jeton de compte, signé avec la clé du Code API, lie la personne (`sub`) et son compte Logto
+(`logto_subject`) à l'audience des relais (`snotra-relay-account`, réglable par
+`RELAY_ACCOUNT_JWT_AUDIENCE`), distincte de celle du Code API, pour la durée de vie du Code API au
+plus. LibreChat d'origine ne connaît ni compte d'appareil ni nom de machine (relevé du 28/12).
+Aucun réglage ni point d'extension ne suffisait : un en-tête du yaml ne sait ni signer un compte
+ni le joindre à la demande d'état d'un environnement de code.
+
+Le code vit dans [`packages/api/src/snotra/deviceAccounts.ts`](packages/api/src/snotra/deviceAccounts.ts)
+(jeton de compte, résolution des gabarits, compte d'une demande d'état, nom de machine). Les
+fichiers d'origine reçoivent des lignes d'appel : le jeton du Code API porte `logto_subject` et
+prête sa clé ([`packages/api/src/auth/codeapi.ts`](packages/api/src/auth/codeapi.ts)), les
+en-têtes MCP du yaml résolvent `{{LIBRECHAT_ACCOUNT_TOKEN}}` et `{{LIBRECHAT_BODY_DEVICENAME}}`
+([`packages/api/src/utils/env.ts`](packages/api/src/utils/env.ts)), le corps d'un tour garde le nom de
+machine ([`packages/api/src/mcp/request.ts`](packages/api/src/mcp/request.ts),
+[`api/server/controllers/agents/request.js`](api/server/controllers/agents/request.js),
+[`api/server/controllers/agents/resume.js`](api/server/controllers/agents/resume.js)), et la
+demande d'état d'un environnement attaché joint le jeton de compte
+([`packages/api/src/code/bridge.ts`](packages/api/src/code/bridge.ts),
+[`packages/api/src/code/capabilities.ts`](packages/api/src/code/capabilities.ts),
+[`packages/api/src/code/http.ts`](packages/api/src/code/http.ts),
+[`api/server/services/ToolService.js`](api/server/services/ToolService.js),
+[`packages/api/src/agents/chat/subagents.ts`](packages/api/src/agents/chat/subagents.ts)).
+
+#### Scénario : un appel à un relais d'appareils porte le compte signé de la personne
+
+- Étant donné un serveur MCP du yaml dont un en-tête vaut `{{LIBRECHAT_ACCOUNT_TOKEN}}`, et une personne connectée par Logto
+- Quand un outil de ce serveur est appelé
+- Alors l'en-tête porte un jeton signé pour l'audience des relais, avec l'identifiant de la personne et son compte Logto, valable cinq minutes au plus
+
+Test : [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/src/utils/env.accountToken.snotra.spec.ts) (« resolves {{LIBRECHAT_ACCOUNT_TOKEN}} to a relay account token signed for the user and their Logto account ») ; [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« signs a short-lived relay account token binding the user and Logto account to the relay audience »)
+
+#### Scénario : aucun jeton pour un compte vide, mal formé ou sans signature
+
+- Étant donné une personne sans compte Logto, un compte qui n'a pas la forme d'un sujet Logto, ou la signature du Code API éteinte
+- Quand un en-tête demande son jeton de compte
+- Alors l'appel est refusé avec une erreur nommée, jamais un jeton vide ni un compte partagé
+
+Test : [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« refuses, by name, a relay account token for a user without a Logto account or with a malformed one » ; « refuses a relay account token when Code API JWT signing is off, never an empty token ») ; [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/src/utils/env.accountToken.snotra.spec.ts) (« refuses by name a relay account token for a user without a Logto account »)
+
+#### Scénario : un gabarit de personne jamais envoyé tel quel
+
+- Étant donné un en-tête `{{LIBRECHAT_USER_OPENIDID}}` et une personne locale sans compte OpenID
+- Quand l'appel part
+- Alors l'en-tête est vide, jamais le gabarit littéral, qui mettrait en commun tous les comptes locaux ; un serveur MCP créé par une personne ne reçoit jamais de jeton de compte
+
+Test : [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/src/utils/env.accountToken.snotra.spec.ts) (« never sends an unfilled user placeholder as its literal template for a known user » ; « never signs a relay account token for a user-created MCP server » ; « leaves both placeholders for a later pass when no user is known yet »)
+
+#### Scénario : le panneau d'une machine nomme la machine du geste
+
+- Étant donné un tour envoyé par le panneau de la machine `mac`
+- Quand le tour arrive et quand il reprend
+- Alors le corps MCP du tour et sa reprise portent `deviceName: mac`, que l'en-tête `{{LIBRECHAT_BODY_DEVICENAME}}` transmet ; un nom hors de la forme des machines du relais (deux-points, vide, plus de 32 caractères, autre chose qu'un texte) est écarté
+
+Test : [`packages/api/src/mcp/__tests__/request.snotra.spec.ts`](packages/api/src/mcp/__tests__/request.snotra.spec.ts) (« carries the machine the panel names, so a device relay can route the gesture to it » ; « drops a machine name outside the device pattern ») ; [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/src/utils/env.accountToken.snotra.spec.ts) (« resolves the machine named by the panel through LIBRECHAT_BODY_DEVICENAME ») ; [`api/server/controllers/agents/__tests__/request.resumeMetadata.spec.js`](api/server/controllers/agents/__tests__/request.resumeMetadata.spec.js) (« carries the panel machine from /api/agents/chat/agents into the MCP runtime body and the resume metadata ») : ce test reste dans le fichier de l'amont, dont le harnais de simulations ne se recopie pas
+
+#### Scénario : l'état d'un environnement attaché ne montre que les machines du compte
+
+- Étant donné deux personnes connectées par Logto, chacune avec ses machines derrière le même relais de code
+- Quand LibreChat demande l'état de l'environnement attaché pour chacune
+- Alors la demande joint le jeton de compte en `x-code-owner-token`, jamais le compte en clair, et le cache d'état ne sert jamais à une personne l'état d'une autre ; le Code API signe aussi `logto_subject`
+
+Test : [`packages/api/src/code/bridge.snotra.spec.ts`](packages/api/src/code/bridge.snotra.spec.ts) (« joins the signed account token in x-code-owner-token, never the account in clear, so the relay answers with that account’s machines only » ; « never serves one account the cached status of another ») ; [`packages/api/src/code/capabilities.owner.snotra.spec.ts`](packages/api/src/code/capabilities.owner.snotra.spec.ts) (« asks the relay for the calling account’s machines, and keeps that account on the context for later probes ») ; [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« signs the Logto account of an OpenID user as logto_subject in the Code API token, so the code relay routes to that account only »)
+
+Non vérifié : le parcours complet avec les relais de Snotra et deux comptes réels, à jouer dans la recette de SnotraDev sur VM.

@@ -25,6 +25,7 @@ import {
   filterUserApiKeyHeaders,
   isGeneratedUserApiKeyVariable,
 } from '~/mcp/headers';
+import { resolveMcpUserValue } from '~/snotra/deviceAccounts';
 
 /**
  * Provenance marker for MCP servers contributed by an Agent Plugins package.
@@ -163,7 +164,13 @@ export function createSafeUser(
  * List of allowed request body fields that can be used in header placeholders.
  * These are common fields from the request body that are safe to expose in headers.
  */
-export const ALLOWED_BODY_FIELDS = ['conversationId', 'parentMessageId', 'messageId'] as const;
+export const ALLOWED_BODY_FIELDS = [
+  'conversationId',
+  'parentMessageId',
+  'messageId',
+  /** Snotra: the machine whose pilot panel sent the turn, for a device relay (`x-device-name`). */
+  'deviceName',
+] as const;
 
 /**
  * List of allowed agent fields that can be used in header placeholders. Kept to
@@ -395,6 +402,7 @@ function processSingleValue({
   isHeader = false,
   dbSourced = false,
   beforeCredentialResolution,
+  mcpUserResolution = false,
 }: {
   originalValue: string;
   customUserVars?: Record<string, string>;
@@ -405,6 +413,8 @@ function processSingleValue({
   /** When true, only resolve customUserVars — skip env vars, user/OpenID/body placeholders */
   dbSourced?: boolean;
   beforeCredentialResolution?: (value: string) => string;
+  /** Snotra: MCP resolution of a yaml server, see `resolveMcpUserValue`. */
+  mcpUserResolution?: boolean;
 }): string {
   // Type guard: ensure we're working with a string
   if (typeof originalValue !== 'string') {
@@ -441,6 +451,9 @@ function processSingleValue({
   }
 
   value = processUserPlaceholders(value, user, isHeader);
+  if (mcpUserResolution && user) {
+    value = resolveMcpUserValue(value, user, ALLOWED_USER_FIELDS);
+  }
 
   value = beforeCredentialResolution?.(value) ?? value;
   const openidTokenInfo = extractOpenIDTokenInfo(user);
@@ -571,6 +584,7 @@ export function processMCPEnv(params: {
     const processedEnv: Record<string, string> = {};
     for (const [key, originalValue] of Object.entries(newObj.env)) {
       processedEnv[key] = processSingleValue({
+        mcpUserResolution: true,
         agent,
         user,
         body,
@@ -588,6 +602,7 @@ export function processMCPEnv(params: {
     for (const originalValue of newObj.args) {
       processedArgs.push(
         processSingleValue({
+          mcpUserResolution: true,
           agent,
           originalValue,
           customUserVars,
@@ -615,6 +630,7 @@ export function processMCPEnv(params: {
         continue;
       }
       processedHeaders[key] = processSingleValue({
+        mcpUserResolution: true,
         agent,
         user,
         body,
@@ -633,6 +649,7 @@ export function processMCPEnv(params: {
     const processedOAuthHeaders: Record<string, string> = {};
     for (const [key, originalValue] of Object.entries(newObj.oauth_headers)) {
       processedOAuthHeaders[key] = processSingleValue({
+        mcpUserResolution: true,
         agent,
         user,
         body,
@@ -649,6 +666,7 @@ export function processMCPEnv(params: {
   // Process URL if it exists (for WebSocket, SSE, StreamableHTTP types)
   if ('url' in newObj && newObj.url) {
     newObj.url = processSingleValue({
+      mcpUserResolution: true,
       agent,
       user,
       body,
@@ -672,6 +690,7 @@ export function processMCPEnv(params: {
       // token_exchange_method is an enum and shouldn't be processed
       if (typeof originalValue === 'string') {
         processedOAuth[key] = processSingleValue({
+          mcpUserResolution: true,
           agent,
           user,
           body,

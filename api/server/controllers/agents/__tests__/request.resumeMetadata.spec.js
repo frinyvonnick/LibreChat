@@ -468,12 +468,14 @@ jest.mock('@librechat/api', () => ({
     parentMessageId,
     codeEnvironmentMode,
     codeWorkspaces,
+    deviceName,
   }) => ({
     messageId,
     conversationId,
     parentMessageId,
     ...(codeEnvironmentMode !== undefined ? { codeEnvironmentMode } : {}),
     ...(codeWorkspaces !== undefined ? { codeWorkspaces } : {}),
+    ...(deviceName !== undefined ? { deviceName } : {}),
   }),
 }));
 
@@ -6810,6 +6812,31 @@ describe('ResumableAgentController resume metadata', () => {
       );
     },
   );
+
+  it('carries the panel machine from /api/agents/chat/agents into the MCP runtime body and the resume metadata', async () => {
+    mockGenerationJobManager.claimGeneration.mockResolvedValue(wonGenerationClaim());
+    const initializeClient = jest.fn().mockRejectedValue(new Error('stop before tool loading'));
+    const req = {
+      user: { id: 'user-123' },
+      body: {
+        deviceName: 'mac',
+        text: 'Ouvre le terminal.',
+        messageId: 'user-msg',
+        clientRequestId: 'req-abc',
+        conversationId: 'conversation-123',
+        endpointOption: { endpoint: 'agents', modelOptions: { model: 'gpt-4.1' } },
+      },
+      config: {},
+    };
+    const res = { headersSent: true, json: jest.fn(), status: jest.fn(() => res), set: jest.fn() };
+
+    await AgentController(req, res, jest.fn(), initializeClient, null);
+
+    expect(initializeClient.mock.calls[0][0].requestBody.deviceName).toBe('mac');
+    expect(
+      mockGenerationJobManager.createJob.mock.calls[0][3].initialMetadata.mcpRequestBody.deviceName,
+    ).toBe('mac');
+  });
 
   it('retains terminal metadata for the first event in an empty bound actor thread', async () => {
     const expiredAt = new Date(Date.now() + 60_000);

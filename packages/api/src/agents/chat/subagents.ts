@@ -458,6 +458,8 @@ export async function prepareSubagents<TToolContext extends WorkspaceAttachmentT
           persistedSelections: admittedConversation?.codeWorkspaces,
           environments: params.environments,
           getAppConfig,
+          ownerSubject: req.user?.openidId,
+          ownerUserId: req.user?.id,
         });
       },
     });

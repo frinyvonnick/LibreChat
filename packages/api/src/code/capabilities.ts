@@ -14,6 +14,7 @@ import { resolveCodeExecutionContext } from '~/agents/execution';
 export type { CodeWorkspaceSelectionErrorReason } from 'librechat-data-provider';
 export { CodeWorkspaceSelectionError } from './errors';
 import { CodeWorkspaceSelectionError } from './errors';
+import { codeOwnerOf } from '~/snotra/deviceAccounts';
 import {
   CodeBridgeStatusError,
   createCodeBridgeStatusPoller,
@@ -100,6 +101,7 @@ async function readAuthorizedAttachedWorkerStatus(
     workerId: context.bridgeWorkerId,
     token,
     bypassCache,
+    ...codeOwnerOf({ id: context.ownerUserId, openidId: context.ownerSubject }),
   });
 }
 
@@ -112,8 +114,14 @@ export async function resolveCodeExecutionWorkspaceContext({
   verifyAllRoots = false,
   environments,
   getAppConfig,
+  ownerSubject,
+  ownerUserId,
 }: {
   context: CodeExecutionContext;
+  /** Snotra: the caller's Logto account (`openidId`); the relay then lists that account's machines only. */
+  ownerSubject?: string;
+  /** Snotra: the caller's LibreChat id, signed with that account in the status request's account token. */
+  ownerUserId?: string;
   requestedSelections?: unknown;
   persistedSelections?: unknown;
   /** Only host-side execution batches may skip discovery; initialization requires it. */
@@ -124,6 +132,7 @@ export async function resolveCodeExecutionWorkspaceContext({
   getAppConfig?: CodeCapabilityConfigLoader;
 }): Promise<CodeExecutionContext> {
   if (context.environmentType !== 'attached') return context;
+  if (ownerSubject) context = { ...context, ownerSubject, ...(ownerUserId ? { ownerUserId } : {}) };
   if (
     persistedSelections !== undefined &&
     requestedSelections !== undefined &&

@@ -3,6 +3,7 @@ import { Constants } from 'librechat-data-provider';
 
 import type { MCPRuntimeRequestBody, RequestScopedMCPConnectionStore } from './types';
 import type { RequestBody } from '~/types';
+import { deviceNameOf } from '~/snotra/deviceAccounts';
 
 export type { MCPRuntimeRequestBody } from './types';
 
@@ -26,16 +27,20 @@ export function createMCPRuntimeRequestBody({
   parentMessageId,
   codeEnvironmentMode,
   codeWorkspaces,
+  deviceName,
 }: {
   messageId: string;
   conversationId: string;
   parentMessageId?: string | null;
   codeEnvironmentMode?: MCPRuntimeRequestBody['codeEnvironmentMode'];
   codeWorkspaces?: MCPRuntimeRequestBody['codeWorkspaces'];
+  /** Browser input: kept only when it matches the device pattern, else dropped. */
+  deviceName?: unknown;
 }): MCPRuntimeRequestBody {
   return {
     messageId,
     conversationId,
+    ...(deviceNameOf(deviceName) !== undefined && { deviceName: deviceNameOf(deviceName) }),
     ...(codeEnvironmentMode !== undefined && { codeEnvironmentMode }),
     ...(codeWorkspaces !== undefined && { codeWorkspaces }),
     ...(parentMessageId !== undefined && {

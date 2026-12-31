@@ -497,6 +497,8 @@ async function loadToolDefinitionsWrapper({
     persistedSelections: req.resolvedConversation?.codeWorkspaces,
     environments: req.config?.endpoints?.agents?.statefulCodeSessions?.environments,
     getAppConfig,
+    ownerSubject: req.user?.openidId,
+    ownerUserId: req.user?.id,
   });
   const repositoryInstructionSource = prefetchRepositoryInstructions({
     loader: repositoryInstructionLoader,
@@ -1447,6 +1449,8 @@ async function loadAgentTools({
     persistedSelections: req.resolvedConversation?.codeWorkspaces,
     environments: req.config?.endpoints?.agents?.statefulCodeSessions?.environments,
     getAppConfig,
+    ownerSubject: req.user?.openidId,
+    ownerUserId: req.user?.id,
   });
 
   const repositoryInstructionSource = prefetchRepositoryInstructions({
@@ -1892,6 +1896,8 @@ async function loadToolsForExecution({
     persistedSelections: req.resolvedConversation?.codeWorkspaces,
     environments: req.config?.endpoints?.agents?.statefulCodeSessions?.environments,
     getAppConfig,
+    ownerSubject: req.user?.openidId,
+    ownerUserId: req.user?.id,
   });
   Object.assign(
     codeExecutionContext,

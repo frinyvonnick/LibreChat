@@ -21,6 +21,8 @@ import type { HistoryBranch } from '../messages/history';
  * (have to use type alias because you can't extend indexed access types like Request['body'])
  */
 export type RequestBody = {
+  /** Snotra: the machine whose pilot panel sent the turn; only a name matching the device pattern is kept. */
+  deviceName?: string;
   /** Server-assigned MCP tool owner; overwrite browser input at tool construction and invocation. */
   agentId?: string;
   messageId?: string;

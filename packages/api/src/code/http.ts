@@ -48,6 +48,7 @@ import { resolveConversationCodeEnvironmentMove } from './decision';
 import { resolveCodeWorkerEnrollmentLimit } from './enrollment';
 import { CodeWorkspaceSelectionError } from './capabilities';
 import { getAppConfigOptionsFromUser } from '~/app/service';
+import { codeOwnerOf } from '~/snotra/deviceAccounts';
 
 type Registry = {
   register: (params: {
@@ -334,6 +335,8 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
     policy: WorkerPolicy,
     selection: CodeWorkspaceSelection,
     previous?: CodeWorkspaceSelection,
+    /** Snotra: the caller; the relay lists that account's machines only. */
+    owner?: unknown,
   ): Promise<void> {
     const target = selectWorkerTarget(policy, selection.environmentId);
     if (target == null) {
@@ -350,6 +353,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
         token,
         workerId: target.workerId,
         bypassCache: true,
+        ...codeOwnerOf(owner),
       });
     } catch (error) {
       if (error instanceof CodeBridgeStatusError) {
@@ -496,6 +500,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
             conversation.codeWorkspaces?.find(
               ({ environmentId }) => environmentId === selection.environmentId,
             ),
+            req.user,
           ),
         ),
       );
@@ -1012,6 +1017,7 @@ export function createCodeEnvironmentHttpHandlers(deps: CodeEnvironmentHttpDeps)
         baseURL: target.controlPlane.baseURL,
         token,
         workerId: target.workerId,
+        ...codeOwnerOf(req.user),
       });
       return res.status(200).json({ environmentId, ...currentStatus });
     } catch (error) {
