@@ -130,6 +130,11 @@ export class ToolApprovalAskSources {
     this.#byCall.set(toolUseId, entries);
   }
 
+  /** Forgets every call: the run stopped, and calls the judge never saw leave nothing behind. */
+  clear(): void {
+    this.#byCall.clear();
+  }
+
   /** The sources of one call, in fold order; forgets them. */
   take(toolUseId: string): string[] {
     const entries = this.#byCall.get(toolUseId) ?? [];
@@ -246,6 +251,22 @@ function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
+/** The conversation, or nothing once the call is aborted: a slow read never holds the card back. */
+function untilAborted(
+  read: Promise<ToolApprovalConversation>,
+  signal: AbortSignal,
+): Promise<ToolApprovalConversation> {
+  if (signal.aborted) return Promise.resolve(EMPTY_TOOL_APPROVAL_CONVERSATION);
+  return new Promise((resolve) => {
+    const onAbort = () => resolve(EMPTY_TOOL_APPROVAL_CONVERSATION);
+    signal.addEventListener('abort', onAbort, { once: true });
+    void read.then((conversation) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(conversation);
+    });
+  });
+}
+
 /** The conversation as the judge's contract types it; anything else is dropped. */
 async function readConversation(
   conversation: ToolApprovalAutoModeContext['conversation'],
@@ -300,6 +321,8 @@ export function buildToolApprovalArbiter(
   judge: AutoModeJudge,
   context: ToolApprovalAutoModeContext,
 ): ToolApprovalArbiter {
+  /** Read once per run: the stored branch does not change while the run asks. */
+  let conversationRead: Promise<ToolApprovalConversation> | undefined;
   return async (request, { signal }) => {
     const startedAt = Date.now();
     const [name, server] = splitMCPToolKey(request.toolName);
@@ -307,7 +330,8 @@ export function buildToolApprovalArbiter(
       request.askedBy,
       context.askSources?.take(request.toolUseId) ?? [],
     );
-    const { answers, earlierUserMessages } = await readConversation(context.conversation);
+    conversationRead ??= readConversation(context.conversation);
+    const { answers, earlierUserMessages } = await untilAborted(conversationRead, signal);
     const input: AutoModeJudgeInput = {
       surface: 'librechat',
       ...(context.agentName ? { agentName: context.agentName } : {}),

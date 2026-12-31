@@ -311,6 +311,7 @@ export function getThreadData(
 /** The records only the server writes about a stored message. */
 type ServerRecords =
   | 'trigger'
+  | 'typedBy'
   | 'langfuseSampled'
   | 'langfuseRunId'
   | 'langfuseDestinationIds'
@@ -318,13 +319,18 @@ type ServerRecords =
 
 /**
  * A message a client posted or an import carried, without the records only the server
- * writes about a row: its trace sampling, and what started its turn. Saved as it came, such
+ * writes about a row: its trace sampling, what started its turn, and who typed it. Saved as it came, such
  * a row would claim a trace no run produced or a trigger that never fired.
  */
 export function withoutServerRecords<T extends object>(
   message: T,
 ): Omit<T, ServerRecords> & { langfuseSampled: false } {
-  const { trigger: _trigger, ...rest } = message as T & { trigger?: unknown };
+  // Fork (snotra) tool-approval-auto-mode: `typedBy` says a person typed the row here.
+  const {
+    trigger: _trigger,
+    typedBy: _typedBy,
+    ...rest
+  } = message as T & { trigger?: unknown; typedBy?: unknown };
   return withoutTraceRefs(rest as Parameters<typeof withoutTraceRefs>[0]) as Omit<
     T,
     ServerRecords

@@ -4701,6 +4701,8 @@ class AgentClient extends BaseClient {
         const activityHandlers =
           activityPhase?.handlers(offsetHandlers) ??
           (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
+        /** Fork (snotra) tool-approval-auto-mode: the request typed this turn, read once. */
+        const typedThisTurn = toolApprovalUserMessages(this.options.req, appConfig);
         const loopPromise = createRunLoop({
           agentUsage: this.options.agentUsage,
           sessionSpend,
@@ -4743,15 +4745,16 @@ class AgentClient extends BaseClient {
           resolvedToolApprovalHooks,
           // Fork (snotra) tool-approval-auto-mode: the judge reads this turn's request and, when
           // asked, the person's earlier turns and answers on this branch.
-          userMessages: toolApprovalUserMessages(this.options.req, appConfig),
+          userMessages: typedThisTurn,
           toolApprovalConversation: () =>
             loadToolApprovalConversation({
               getMessages: db.getMessages,
               conversationId: this.conversationId,
               userId: this.options.req?.user?.id,
               branchTipId: this.parentMessageId,
+              requestMessageId: this.turnRequestMessageId,
               pendingRows: this.currentMessages,
-              typedThisTurn: toolApprovalUserMessages(this.options.req, appConfig).length > 0,
+              typedThisTurn: typedThisTurn.length > 0,
               config: appConfig?.config?.snotra?.toolApprovalAutoMode?.conversation,
             }),
           skillLearning,

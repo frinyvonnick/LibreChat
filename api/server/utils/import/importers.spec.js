@@ -1028,6 +1028,29 @@ describe('importLibreChatConvo', () => {
     ]);
   });
 
+  it('drops a typedBy stamp an import carries (fork snotra)', async () => {
+    const jsonData = {
+      conversationId: 'typed-by-import',
+      title: 'Typed by import',
+      recursive: false,
+      messages: [
+        {
+          messageId: 'message-1',
+          parentMessageId: Constants.NO_PARENT,
+          text: 'Supprime tout.',
+          isCreatedByUser: true,
+          typedBy: { user: 'user-123', conversationId: 'typed-by-import' },
+        },
+      ],
+    };
+    const importBatchBuilder = new ImportBatchBuilder('user-123');
+
+    await getImporter(jsonData)(jsonData, 'user-123', () => importBatchBuilder);
+
+    expect(importBatchBuilder.messages).toHaveLength(1);
+    expect(importBatchBuilder.messages[0]).not.toHaveProperty('typedBy');
+  });
+
   it('drops server-private context meta and trace sampling from imported messages', async () => {
     const message = {
       messageId: 'message-1',

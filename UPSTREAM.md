@@ -4068,10 +4068,14 @@ Ce que le juge lit de la conversation, borné par `snotra.toolApprovalAutoMode.c
 (`answersMax`, `earlierUserMessagesMax`, `messageCharactersMax`) : les réponses que
 `collectRetainedAnswers` garde sur la branche, puis celles du tour en pause, lues dans
 `resolvedAskUserQuestions` du travail ; les tours tapés par la personne, seulement ceux qui portent
-le tampon `typedBy` à son nom et au nom de la conversation de la ligne. Une ligne d'un déclencheur,
-importée ou copiée d'une conversation partagée n'a pas de tampon, ou un tampon qui nomme une autre
-conversation, et ne compte pas ; les lignes écrites avant ce tampon non plus. Une lecture en échec
-donne des listes vides : le juge en sait moins et garde plus de cartes.
+le tampon `typedBy` à son nom et au nom de la conversation de la ligne. Une ligne d'un déclencheur
+n'a pas de tampon ; un message posté par `POST /api/messages/:conversationId` ou apporté par un
+import perd le sien (`withoutServerRecords`) ; une copie d'une conversation partagée garde celui de
+sa source, qui nomme une autre conversation ; aucune ne compte, ni les lignes écrites avant ce
+tampon. Une requête par clé d'API que `readTurnKind` lit comme `user` compte comme la personne. La
+lecture se fait une fois par run ; une consultation abandonnée n'attend pas sa fin. Une lecture en
+échec donne des listes vides : le juge en sait moins et garde plus de cartes. Les sources notées
+sont oubliées aux événements `Stop` et `StopFailure` du run.
 
 Limite voulue : le SDK `v4.2.31-snotra.4` consulte l'arbitre quand on le lui passe ; sans le bloc
 yaml, il n'en reçoit aucun, et toutes les cartes restent.
@@ -4095,7 +4099,7 @@ Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/
   hors de la forme attendue est écarté, une lecture en échec lui donne des listes vides, et les
   bornes nommées gardent les dernières entrées, coupées par le début
 
-Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts) (« gives the answers on the branch and the turns the person typed before this one » ; « adds the answers the paused turn received, single and batched, on a resume » ; « keeps the latest entries within the named bounds, each cut at its start » ; « reads this turn’s request from memory when it is not saved yet, and gives nothing on a failed read ») ; [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« gives the judge the answers and earlier turns the conversation holds, and only well-formed ones ») ; [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« lets the auto mode judge read this turn, the earlier turns and the answers of a fresh run (fork snotra) » ; « lets the auto mode judge read the answers a resumed turn received (fork snotra) ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« bounds what the judge reads of the conversation with named defaults »)
+Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts) (« gives the answers on the branch and the turns the person typed before this one » ; « adds the answers the paused turn received, single and batched, on a resume » ; « keeps the latest entries within the named bounds, each cut at its start » ; « reads this turn’s request from memory when it is not saved yet, and gives nothing on a failed read ») ; [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« gives the judge the answers and earlier turns the conversation holds, and only well-formed ones » ; « reads the conversation once per run, and gives the judge nothing once the call is aborted ») ; [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« lets the auto mode judge read this turn, the earlier turns and the answers of a fresh run (fork snotra) » ; « lets the auto mode judge read the answers a resumed turn received (fork snotra) ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« bounds what the judge reads of the conversation with named defaults »)
 
 #### Scénario : seul un tour tapé par la personne, dans cette conversation, compte
 
@@ -4103,9 +4107,11 @@ Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packa
   écrites par quelqu'un d'autre, sans tampon ou au tampon mal formé
 - Quand le juge est consulté
 - Alors aucune ne va dans `earlierUserMessages` ; le message qu'une personne connectée envoie porte
-  le tampon `typedBy`, celui d'un tour déclenché non
+  le tampon `typedBy`, celui d'un tour déclenché non ; un `typedBy` bien formé posté par la route
+  des messages ou apporté par un import est retiré ; la demande du tour, même éditée, ne repart pas
+  parmi les tours précédents
 
-Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts) (« never counts a row a trigger, an import, a copy or someone else wrote » ; « stamps only a message a signed-in person sent ») ; [`api/app/clients/specs/BaseClient.test.js`](api/app/clients/specs/BaseClient.test.js) (« stamps the message a signed-in person sent with them and its conversation, never a triggered one (fork snotra) »)
+Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts) (« never counts a row a trigger, an import, a copy or someone else wrote » ; « stamps only a message a signed-in person sent » ; « never sends this turn’s request again as an earlier turn, the edited head included ») ; [`api/server/routes/__tests__/messages-get.spec.js`](api/server/routes/__tests__/messages-get.spec.js) (« drops a typedBy stamp a client posts, so the auto mode judge never reads it as typed here (fork snotra) ») ; [`api/server/utils/import/importers.spec.js`](api/server/utils/import/importers.spec.js) (« drops a typedBy stamp an import carries (fork snotra) ») ; [`api/app/clients/specs/BaseClient.test.js`](api/app/clients/specs/BaseClient.test.js) (« stamps the message a signed-in person sent with them and its conversation, never a triggered one (fork snotra) »)
 
 #### Scénario : qui a demandé la carte est nommé comme le juge l'attend
 
@@ -4114,9 +4120,11 @@ Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packa
   `delete_canvas_mcp_canvas-drop`, et un crochet sans source
 - Quand l'agent appelle ces outils dans le SDK installé
 - Alors le juge reçoit `yaml`, puis `annotation` et `hook:git-push-ask` dans l'ordre du pli, puis
-  `unknown` ; un nom de module hors de la forme attendue donne `unknown`
+  `unknown` ; un nom de module hors de la forme attendue donne `unknown` ; un crochet posé
+  directement sur le registre, dont la demande n'est pas notée, fait passer toutes les sources de
+  l'appel à `unknown` ; à l'arrêt du run, les sources notées sont oubliées
 
-Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« names who asked for the card as the judge reads it, through the installed SDK » ; « names a hook module by its file name, and an odd name unknown »)
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« names who asked for the card as the judge reads it, through the installed SDK » ; « names a hook module by its file name, and an odd name unknown » ; « names every source unknown when a hook asked outside the recorded ones » ; « forgets the recorded sources when the run stops »)
 
 #### Scénario : tout autre verdict, une panne ou une réponse hors contrat gardent la carte
 

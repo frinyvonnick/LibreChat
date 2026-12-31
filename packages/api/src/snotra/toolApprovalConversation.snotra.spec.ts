@@ -70,6 +70,7 @@ describe('the auto mode judge reads the conversation (fork snotra)', () => {
       conversationId: CONVERSATION,
       userId: PERSON,
       branchTipId: 'u2',
+      requestMessageId: 'u2',
       typedThisTurn: true,
     });
 
@@ -137,6 +138,7 @@ describe('the auto mode judge reads the conversation (fork snotra)', () => {
       conversationId: CONVERSATION,
       userId: PERSON,
       branchTipId: 'u2',
+      requestMessageId: 'u2',
       typedThisTurn: true,
     });
 
@@ -176,6 +178,7 @@ describe('the auto mode judge reads the conversation (fork snotra)', () => {
       userId: PERSON,
       branchTipId: 'u2',
       pendingRows: [typed('u2', 'u1', 'maintenant')],
+      requestMessageId: 'u2',
       typedThisTurn: true,
     });
     expect(conversation.earlierUserMessages).toEqual(['avant']);
@@ -189,6 +192,34 @@ describe('the auto mode judge reads the conversation (fork snotra)', () => {
       branchTipId: 'u1',
     });
     expect(failed).toEqual({ answers: [], earlierUserMessages: [] });
+  });
+
+  it('never sends this turn’s request again as an earlier turn, the edited head included', async () => {
+    const stored = [
+      typed('u1', '00000000-0000-0000-0000-000000000000', 'avant'),
+      {
+        messageId: 'r1',
+        parentMessageId: 'u1',
+        conversationId: CONVERSATION,
+        isCreatedByUser: false,
+      },
+      typed('u2', 'r1', 'requête éditée'),
+      {
+        messageId: 'r2',
+        parentMessageId: 'u2',
+        conversationId: CONVERSATION,
+        isCreatedByUser: false,
+      },
+    ];
+    const conversation = await loadToolApprovalConversation({
+      getMessages: rows(stored),
+      conversationId: CONVERSATION,
+      userId: PERSON,
+      branchTipId: 'r2',
+      requestMessageId: 'u2',
+      typedThisTurn: true,
+    });
+    expect(conversation.earlierUserMessages).toEqual(['avant']);
   });
 
   it('stamps only a message a signed-in person sent', () => {

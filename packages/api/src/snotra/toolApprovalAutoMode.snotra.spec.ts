@@ -467,6 +467,112 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
     expect(toolApprovalHookSource('@scope/Hook Module')).toBe('unknown');
   });
 
+  it('names every source unknown when a hook asked outside the recorded ones', async () => {
+    const seen: AutoModeJudgeInput[] = [];
+    const judge: AutoModeJudge = async (input) => {
+      seen.push(input);
+      return { verdict: 'ask', rule: 'R01', reason: 'x' };
+    };
+    const config = { enabled: true, module: './judge.mjs', humanOnly: [] };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => ({ default: () => judge }),
+    });
+    const autoMode = resolveToolApprovalAutoMode(config, { userMessages: ['vas-y'] });
+    const wiring = buildHITLRunWiring(
+      { enabled: true, mode: 'bypass', ask: ['write_report'] },
+      {},
+      [],
+      [],
+      new Set(),
+      undefined,
+      undefined,
+      autoMode,
+    )!;
+    // Registered straight on the registry, as an SDK hook would be: its ask is not recorded.
+    wiring.hooks.register('PreToolUse', {
+      hooks: [async () => ({ decision: 'ask' as const, reason: 'unrecorded' })],
+    });
+    const decided = await executeHooks({
+      registry: wiring.hooks,
+      matchQuery: 'write_report',
+      input: {
+        hook_event_name: 'PreToolUse',
+        runId: 'run-1',
+        toolName: 'write_report',
+        toolInput: {},
+        toolUseId: 'call-unrecorded',
+      },
+    });
+    await autoMode!.arbiter(
+      request({ toolName: 'write_report', toolUseId: 'call-unrecorded', askedBy: decided.askedBy }),
+      { signal },
+    );
+
+    expect(decided.askedBy).toHaveLength(2);
+    expect(seen[0].askedBy.map((entry) => entry.source)).toEqual(['unknown', 'unknown']);
+  });
+
+  it('reads the conversation once per run, and gives the judge nothing once the call is aborted', async () => {
+    const seen: AutoModeJudgeInput[] = [];
+    const judge: AutoModeJudge = async (input) => {
+      seen.push(input);
+      return { verdict: 'ask', rule: 'R01', reason: 'x' };
+    };
+    const conversation = jest.fn(async () => ({
+      answers: [{ answer: 'oui' }],
+      earlierUserMessages: [],
+    }));
+    const arbiter = buildToolApprovalArbiter(judge, { userMessages: [], conversation });
+    await arbiter(request(), { signal });
+    await arbiter(request({ toolUseId: 'call-2' }), { signal });
+    expect(conversation).toHaveBeenCalledTimes(1);
+    expect(seen.map((input) => input.answers)).toEqual([[{ answer: 'oui' }], [{ answer: 'oui' }]]);
+
+    const stuck = buildToolApprovalArbiter(judge, {
+      userMessages: [],
+      conversation: () => new Promise(() => {}),
+    });
+    const aborted = new AbortController();
+    const pending = stuck(request({ toolUseId: 'call-3' }), { signal: aborted.signal });
+    aborted.abort();
+    await pending;
+    expect(seen[2]).toMatchObject({ answers: [], earlierUserMessages: [] });
+  });
+
+  it('forgets the recorded sources when the run stops', async () => {
+    const config = { enabled: true, module: './judge.mjs', humanOnly: [] };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => ({ default: () => async () => ({ verdict: 'allow' as const }) }),
+    });
+    const autoMode = resolveToolApprovalAutoMode(config, { userMessages: [] })!;
+    const wiring = buildHITLRunWiring(
+      { enabled: true, mode: 'bypass', ask: ['write_report'] },
+      {},
+      [],
+      [],
+      new Set(),
+      undefined,
+      undefined,
+      autoMode,
+    )!;
+    await executeHooks({
+      registry: wiring.hooks,
+      matchQuery: 'write_report',
+      input: {
+        hook_event_name: 'PreToolUse',
+        runId: 'run-1',
+        toolName: 'write_report',
+        toolInput: {},
+        toolUseId: 'call-never-judged',
+      },
+    });
+    await executeHooks({
+      registry: wiring.hooks,
+      input: { hook_event_name: 'Stop', runId: 'run-1', messages: [] } as never,
+    });
+    expect(autoMode.askSources.take('call-never-judged')).toEqual([]);
+  });
+
   it('leaves no arbiter when the judge module cannot load: the cards stay as they are', async () => {
     const config = {
       enabled: true,

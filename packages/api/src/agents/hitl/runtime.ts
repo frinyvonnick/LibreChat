@@ -139,6 +139,15 @@ export function buildHITLRunWiring(
       ],
     });
   };
+  if (askSources != null) {
+    // Calls the judge never saw (a denial, a humanOnly card) leave nothing once the run ends.
+    const forget = async () => {
+      askSources.clear();
+      return {};
+    };
+    registry.register('Stop', { hooks: [forget] });
+    registry.register('StopFailure', { hooks: [forget] });
+  }
   let activePolicy: TToolApprovalPolicy | undefined = policy;
   const aliases = [...mcpToolAliases];
   if (autoMode != null && autoMode.humanOnly.length > 0) {

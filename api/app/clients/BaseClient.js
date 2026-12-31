@@ -804,6 +804,8 @@ class BaseClient {
     this.modelBoundUserMessagePersistence = undefined;
     const { user, head, isEdited, conversationId, responseMessageId, saveOptions, userMessage } =
       await this.handleStartMethods(message, opts);
+    /** Fork (snotra) tool-approval-auto-mode: this turn's request row, also on an edit. */
+    this.turnRequestMessageId = userMessage?.messageId;
 
     if (opts.progressCallback) {
       opts.onProgress = opts.progressCallback.call(null, {

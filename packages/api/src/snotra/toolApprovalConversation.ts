@@ -12,9 +12,12 @@
  *   from the job's `resolvedAskUserQuestions`, which the authenticated resume request wrote.
  * - Earlier turns: a stored row counts only when it carries the stamp `typedBy` this fork puts on
  *   a message a signed-in person sent (`stampTypedByPerson`), naming this person and this
- *   conversation. Rows written by the trigger host, imported, or copied from a shared conversation
- *   carry no stamp, or one that names another conversation, and never count; nor do rows saved
- *   before the stamp shipped.
+ *   conversation. Rows written by the trigger host carry no stamp. A message posted to the
+ *   messages route or carried by an import loses any `typedBy` it brings (`withoutServerRecords`),
+ *   and those paths also mark it `isUserSubmitted`, which never counts. A copy of a shared
+ *   conversation keeps the stamp of its source, which names another conversation and never
+ *   counts; nor do rows saved before the stamp shipped. A request authenticated by an API key
+ *   that `readTurnKind` reads as `user` counts as the person.
  *
  * A failed read gives empty lists: the judge then knows less, and keeps more cards.
  */
@@ -199,6 +202,8 @@ export interface LoadToolApprovalConversationInput {
   pendingRows?: readonly ToolApprovalConversationRow[];
   /** The request was typed this turn and goes to the judge as `userMessages`: not again as an earlier turn. */
   typedThisTurn?: boolean;
+  /** This turn's request row, which differs from the tip on an edit; the tip when absent. */
+  requestMessageId?: string | null;
   /** `job.metadata.resolvedAskUserQuestions` of a resumed turn. */
   resolvedAskUserQuestions?: readonly unknown[];
   config?: unknown;
@@ -212,6 +217,7 @@ export async function loadToolApprovalConversation({
   branchTipId,
   pendingRows,
   typedThisTurn = false,
+  requestMessageId,
   resolvedAskUserQuestions,
   config,
 }: LoadToolApprovalConversationInput): Promise<ToolApprovalConversation> {
@@ -234,10 +240,8 @@ export async function loadToolApprovalConversation({
         branchTipId,
       );
     }
-    const earlier =
-      typedThisTurn && branch[branch.length - 1]?.messageId === branchTipId
-        ? branch.slice(0, -1)
-        : branch;
+    const request = requestMessageId ?? branchTipId;
+    const earlier = typedThisTurn ? branch.filter((row) => row.messageId !== request) : branch;
     return {
       answers: collectConversationAnswers(branch, resolvedAskUserQuestions, bounds),
       earlierUserMessages:

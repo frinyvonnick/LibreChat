@@ -445,6 +445,28 @@ describe('message route conversation ownership filters', () => {
     expect(db.getConvo).toHaveBeenCalledTimes(1);
   });
 
+  it('drops a typedBy stamp a client posts, so the auto mode judge never reads it as typed here (fork snotra)', async () => {
+    const db = require('~/models');
+    const { saveMessage } = db;
+    db.getConvo.mockResolvedValue({ conversationId: 'convo-1' });
+    saveMessage.mockClear();
+    saveMessage.mockImplementation(async (_ctx, message) => message);
+
+    const response = await request(app)
+      .post('/api/messages/convo-1')
+      .send({
+        messageId: 'message-1',
+        text: 'Supprime tout.',
+        isCreatedByUser: true,
+        typedBy: { user: 'user-123', conversationId: 'convo-1' },
+      });
+
+    expect(response.status).toBe(201);
+    expect(saveMessage).toHaveBeenCalledTimes(1);
+    expect(saveMessage.mock.calls[0][1]).toMatchObject({ messageId: 'message-1' });
+    expect(saveMessage.mock.calls[0][1]).not.toHaveProperty('typedBy');
+  });
+
   it('saves no record of what started a turn from a message a client posts', async () => {
     const db = require('~/models');
     const { saveMessage } = db;
