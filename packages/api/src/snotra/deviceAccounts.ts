@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { signWithCodeApiKey } from '~/auth/codeapi';
+import { isCodeApiJwtAuthEnabled, signWithCodeApiKey } from '~/auth/codeapi';
 
 /**
  * Snotra, devices per account: each person connects their own machines to the Snotra relays with
@@ -77,16 +77,23 @@ export function resolveMcpUserValue(
 /**
  * The account of a code relay status request: the Logto account as the status cache key, and the
  * signed account token that names it to the relay. Nothing for a user without a Logto account.
+ * When no token can be signed (Code API signing off, malformed account, no canonical id), the
+ * request leaves without one, as before this patch: a status probe never fails for it, and the
+ * relay decides what an unsigned request may see.
  */
 export function codeOwnerOf(user: unknown): { ownerSubject?: string; ownerToken?: string } {
   const field = (name: string): unknown =>
     user != null && typeof user === 'object' ? Reflect.get(user, name) : undefined;
   const openidId = field('openidId');
   if (typeof openidId !== 'string' || openidId === '') return {};
-  return {
-    ownerSubject: openidId,
-    ownerToken: mintRelayAccountToken({ id: field('id'), openidId }),
-  };
+  const id = field('id');
+  const signable =
+    isCodeApiJwtAuthEnabled() &&
+    LOGTO_SUBJECT_PATTERN.test(openidId) &&
+    typeof id === 'string' &&
+    id.trim() !== '';
+  if (!signable) return { ownerSubject: openidId };
+  return { ownerSubject: openidId, ownerToken: mintRelayAccountToken({ id, openidId }) };
 }
 
 /** The machine a turn names, kept only in the relay's device name shape. */

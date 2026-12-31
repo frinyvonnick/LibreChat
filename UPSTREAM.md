@@ -4186,4 +4186,12 @@ remplit pas devient vide au lieu de partir tel quel. Un serveur dont un en-tête
 ne peut pas recevoir d'autorisation d'exécution sans personne (`consent_unavailable`, lu dans
 `agents/authority/configuration.ts`, non joué) : une tâche planifiée n'atteint pas les machines.
 
+#### Scénario : la demande d'état part sans jeton quand aucun ne peut se signer
+
+- Étant donné la signature du Code API éteinte, un compte Logto mal formé ou une personne sans identifiant
+- Quand LibreChat demande l'état de l'environnement attaché
+- Alors la demande part sans `x-code-owner-token`, comme avant ce patch, et la sonde d'état répond ; c'est le relais qui décide de ce qu'une demande sans jeton peut voir
+
+Test : [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« sends a code relay status request without an account token when none can be signed, never failing it ») ; [`packages/api/src/code/capabilities.owner.snotra.spec.ts`](packages/api/src/code/capabilities.owner.snotra.spec.ts) (« keeps the status probe working without an account token when Code API signing is off »)
+
 Non vérifié : le parcours complet avec les relais de Snotra et deux comptes réels, à jouer dans la recette de SnotraDev sur VM.

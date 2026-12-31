@@ -147,6 +147,16 @@ describe('Snotra: devices per account, the signed account', () => {
     expect(codeOwnerOf(undefined)).toEqual({});
   });
 
+  it('sends a code relay status request without an account token when none can be signed, never failing it', () => {
+    process.env.CODEAPI_AUTH_PROVIDER = 'legacy-api-key';
+    expect(codeOwnerOf({ id: 'user_123', openidId: 'yvonnick-logto' })).toEqual({
+      ownerSubject: 'yvonnick-logto',
+    });
+    process.env.CODEAPI_AUTH_PROVIDER = 'librechat-jwt';
+    expect(codeOwnerOf({ id: 'user_123', openidId: 'a b' })).toEqual({ ownerSubject: 'a b' });
+    expect(codeOwnerOf({ openidId: 'yvonnick-logto' })).toEqual({ ownerSubject: 'yvonnick-logto' });
+  });
+
   it('keeps a machine name only in the relay device shape', () => {
     expect(deviceNameOf('mac')).toBe('mac');
     for (const name of ['pc:other-account', '', 'a'.repeat(33), 42, { name: 'mac' }]) {

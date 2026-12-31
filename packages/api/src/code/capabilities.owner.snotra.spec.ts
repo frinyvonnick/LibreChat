@@ -116,3 +116,23 @@ it('asks the relay for the calling account’s machines, and keeps that account 
   }
   expect(JSON.stringify(resolved)).not.toContain('x-code-owner-token');
 });
+
+it('keeps the status probe working without an account token when Code API signing is off', async () => {
+  process.env.TEST_CODE_OWNER_TOKEN = `owner-${Math.random()}`;
+  process.env.CODEAPI_AUTH_PROVIDER = 'legacy-api-key';
+  const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => accountStatus());
+  const resolved = await resolveCodeExecutionWorkspaceContext({
+    context,
+    requestedSelections: [{ environmentId: 'personal', workspaceId: 'vm:recette' }],
+    environments,
+    getAppConfig,
+    ownerSubject: 'yvonnick-logto',
+    ownerUserId: 'yvonnick-id',
+  });
+
+  expect(resolved.codeWorkspace?.workspaceId).toBe('vm:recette');
+  expect(fetchSpy.mock.calls.length).toBeGreaterThan(0);
+  for (const call of fetchSpy.mock.calls) {
+    expect(new Headers(call[1]?.headers).has('x-code-owner-token')).toBe(false);
+  }
+});
