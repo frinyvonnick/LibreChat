@@ -56,7 +56,7 @@ jest.mock('./OboPolicyService', () => ({ createOboTrustChecker: jest.fn(() => je
 
 const { logger } = require('@librechat/data-schemas');
 const { Constants, Permissions, PermissionTypes } = require('librechat-data-provider');
-const { createMCPTool } = require('./MCP');
+const { createMCPTool, createMCPTools } = require('./MCP');
 
 const D = Constants.mcp_delimiter;
 const SERVER_NAME = 'coolify';
@@ -112,5 +112,25 @@ describe('MCP error lines (fork snotra)', () => {
     expect(line).toBeDefined();
     expect(line).toContain(`[${SERVER_NAME}]`);
     expect(line).toContain(`[Conversation: ${CONVERSATION_ID}]`);
+  });
+
+  it('names the server and the conversation of a server that fails to start for a turn', async () => {
+    require('./Tools/mcp').reinitMCPServer.mockResolvedValue({ tools: null });
+
+    const tools = await createMCPTools({
+      res: { write: jest.fn(), flush: jest.fn() },
+      user: { id: 'user-starting', role: 'USER' },
+      serverName: SERVER_NAME,
+      config: { url: 'https://coolify.example.com/mcp', source: 'yaml' },
+      provider: 'openai',
+      userMCPAuthMap: {},
+      requestBody: { conversationId: CONVERSATION_ID },
+    });
+
+    expect(tools).toEqual([]);
+    expect(logger.warn).toHaveBeenCalledWith('[MCP] Failed to reinitialize server', {
+      serverName: SERVER_NAME,
+      conversationId: CONVERSATION_ID,
+    });
   });
 });

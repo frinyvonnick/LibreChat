@@ -80,6 +80,7 @@ const { createOboTrustChecker } = require('./OboPolicyService');
 const { reinitMCPServer } = require('./Tools/mcp');
 const { getAppConfig, invalidateCachedTools } = require('./Config');
 const { getLogStores } = require('~/cache');
+const { mcpErrorLineFields } = require('./snotra/mcpErrorLineFields'); // Fork (snotra) mcp-error-lines
 const {
   clearMCPAuthorizationFenceRetry,
   persistMCPAuthorizationFenceRetry,
@@ -734,7 +735,10 @@ async function createMCPToolsImpl({
     return [];
   }
   if (!result || !result.tools) {
-    logger.warn('[MCP] Failed to reinitialize server');
+    logger.warn(
+      '[MCP] Failed to reinitialize server',
+      ...mcpErrorLineFields({ serverName, serverConfig, requestBody }), // Fork (snotra) mcp-error-lines
+    );
     return [];
   }
 

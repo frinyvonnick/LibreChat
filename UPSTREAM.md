@@ -3726,7 +3726,19 @@ l'heure près. La ligne porte désormais `[Conversation: <conversationId>]`, lu 
 Pourquoi un patch : la ligne est écrite dans le chemin de l'hôte (`createMCPTool`) ; aucun réglage
 ni crochet n'en change le texte.
 
-Code : deux lignes dans `api/server/services/MCP.js`, marquées `Fork (snotra) mcp-error-lines`.
+Le 31/12, les lignes qui disent qu'un serveur ne démarre pas pour un tour (« [MCP Reinitialize]
+Error initializing MCP server », « Error loading MCP tools », « [MCP] Failed to reinitialize
+server ») gagnent les champs `serverName` et `conversationId` (lu dans `conversationId` du corps
+de la requête). Le 30/12 au matin, une conversation a attendu 12 s un serveur injoignable sans
+qu'aucune ligne ne dise lequel. Seul un serveur déclaré par l'opérateur (source `yaml` ou
+`config`) est nommé : l'amont garde hors des journaux le nom d'un serveur créé par une personne
+(test « log hygiene » de `api/server/services/Tools/mcp.spec.js`), et sa ligne reste celle de
+l'amont, mot pour mot.
+
+Code : deux lignes dans `api/server/services/MCP.js` pour la ligne d'appel d'outil ; un appel à
+[`api/server/services/snotra/mcpErrorLineFields.js`](api/server/services/snotra/mcpErrorLineFields.js) sur chacune des trois lignes de démarrage
+(`api/server/services/Tools/mcp.js`, `api/server/services/MCP.js`), avec son import, tous
+marqués `Fork (snotra) mcp-error-lines`.
 
 #### Scénario : un appel d'outil MCP qui échoue nomme son serveur et sa conversation
 
@@ -3735,6 +3747,15 @@ Code : deux lignes dans `api/server/services/MCP.js`, marquées `Fork (snotra) m
 - Alors la ligne d'erreur porte `[coolify]` et `[Conversation: conversation-7f3c]`
 
 Test : [`api/server/services/MCP.errorLines.snotra.spec.js`](api/server/services/MCP.errorLines.snotra.spec.js) (« names the server and the conversation of a failed tool call »)
+
+#### Scénario : un serveur déclaré qui ne démarre pas nomme son serveur et sa conversation
+
+- Étant donné le serveur `coolify` déclaré dans `librechat.yaml`, injoignable
+- Quand un tour de la conversation `conversation-7f3c` tente de le démarrer
+- Alors la ligne d'erreur porte `serverName: coolify` et `conversationId: conversation-7f3c`
+- Et un serveur créé par une personne garde la ligne de l'amont, sans champ
+
+Test : [`api/server/services/Tools/mcp.errorLines.snotra.spec.js`](api/server/services/Tools/mcp.errorLines.snotra.spec.js) (« names the server and the conversation of a server declared by the operator » ; « keeps the upstream line, without the name, for a server a person created ») ; [`api/server/services/MCP.errorLines.snotra.spec.js`](api/server/services/MCP.errorLines.snotra.spec.js) (« names the server and the conversation of a server that fails to start for a turn »)
 
 ### Fonctionnalité : la carte d'accord suit les annotations MCP de chaque outil
 

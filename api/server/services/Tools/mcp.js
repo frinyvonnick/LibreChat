@@ -37,6 +37,7 @@ const {
   invalidateCachedTools,
 } = require('~/server/services/Config');
 const { getLogStores } = require('~/cache');
+const { mcpErrorLineFields } = require('~/server/services/snotra/mcpErrorLineFields'); // Fork (snotra) mcp-error-lines
 const {
   clearMCPAuthorizationFenceRetry,
   persistMCPAuthorizationFenceRetry,
@@ -370,7 +371,10 @@ async function reinitMCPServer({
           logger.debug('[MCP Reinitialize] Tool discovery failed');
         }
       } else {
-        logger.error('[MCP Reinitialize] Error initializing MCP server');
+        logger.error(
+          '[MCP Reinitialize] Error initializing MCP server',
+          ...mcpErrorLineFields({ serverName, serverConfig, requestBody }), // Fork (snotra) mcp-error-lines
+        );
       }
     }
 
@@ -476,7 +480,10 @@ async function reinitMCPServer({
       );
       throw error;
     }
-    logger.error('[MCP Reinitialize] Error loading MCP tools; servers may still be initializing');
+    logger.error(
+      '[MCP Reinitialize] Error loading MCP tools; servers may still be initializing',
+      ...mcpErrorLineFields({ serverName, serverConfig, requestBody }), // Fork (snotra) mcp-error-lines
+    );
   } finally {
     if (connection && ephemeralServer && !requestScopedConnections) {
       try {
