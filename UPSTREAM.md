@@ -225,8 +225,8 @@ Le travail est coupé en deux. Le refus au chargement vit ici. Le refus au momen
 dans le fork du SDK (`frinyvonnick/agents`, scénario « A PreToolUse hook that fails denies the
 call » de son `UPSTREAM.md`, étiquette `v4.2.31-snotra.3`) ; il agit dans LibreChat parce que
 `overrides["@librechat/agents"]` du `package.json` racine pointe sur le tarball
-`v4.2.31-snotra.3`, épinglé par `package-lock.json`. Avec une version plus ancienne du SDK, un
-crochet chargé qui plante laisse encore passer l'appel.
+`v4.2.31-snotra.4`, épinglé par `package-lock.json`. Avec une version antérieure à
+`v4.2.31-snotra.3`, un crochet chargé qui plante laisse encore passer l'appel.
 
 Changements de comportement voulus :
 
@@ -265,7 +265,7 @@ Test : [`packages/api/src/snotra/toolApprovalHookLoadFailure.snotra.spec.ts`](pa
 
 #### Scénario : un crochet qui lève une erreur ou dépasse son délai refuse l'appel
 
-- Étant donné le SDK `v4.2.31-snotra.3`, et un crochet `PreToolUse` chargé qui lève
+- Étant donné le SDK `v4.2.31-snotra.3` ou plus récent, et un crochet `PreToolUse` chargé qui lève
   une erreur ou dépasse son délai (30 s par défaut)
 - Quand un agent appelle un outil de son matcher, dans tout mode d'approbation
 - Alors l'outil ne tourne pas et le modèle lit `Blocked: Approval policy could not be evaluated`
@@ -4053,8 +4053,9 @@ le motif du juge. Les motifs `humanOnly` gardent toujours leur carte : un croche
 `buildHITLRunWiring`, une ligne au démarrage, la clé du schéma.
 
 Limites voulues : les réponses à `ask_user_question` et les tours précédents ne vont pas encore au
-juge ; une reprise sans texte tapé lui arrive vide, et il garde la carte (R06). Tant que l'image
-porte le SDK `v4.2.31-snotra.3`, le SDK ignore l'arbitre : les cartes restent toutes.
+juge ; une reprise sans texte tapé lui arrive vide, et il garde la carte (R06). Le SDK
+`v4.2.31-snotra.4` consulte l'arbitre quand on le lui passe ; sans le bloc yaml, il n'en reçoit
+aucun, et toutes les cartes restent.
 
 #### Scénario : le juge reçoit ce que la personne a tapé et l'appel
 
@@ -4097,12 +4098,14 @@ Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/
 
 #### Scénario : l'interrupteur et la configuration
 
-- Étant donné le mode auto éteint, un juge qui ne se charge pas, ou un motif `humanOnly` mal écrit
+- Étant donné le mode auto éteint ou sans bloc yaml, un juge qui ne se charge pas, ou un motif
+  `humanOnly` mal écrit
 - Quand LibreChat démarre puis lance un tour
-- Alors `buildHITLRunWiring` rend `{ enabled: true }` comme avant ; un motif mal écrit
-  (`mcp:get_env_values`) est refusé au chargement du yaml
+- Alors `buildHITLRunWiring` rend `{ enabled: true }` comme avant, et un appel mis sous carte
+  s'arrête sur sa carte dans le SDK installé, même avec un juge chargé qui rend `allow` ; un motif
+  mal écrit (`mcp:get_env_values`) est refusé au chargement du yaml
 
-Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« passes the arbiter to the SDK only when the auto mode is on and its judge loaded » ; « leaves no arbiter when the judge module cannot load: the cards stay as they are ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« refuses a humanOnly pattern that would match nothing »)
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« passes the arbiter to the SDK only when the auto mode is on and its judge loaded » ; « pauses on the card through the installed SDK without the yaml block, even with a judge that allows », rouge avec le SDK `v4.2.31-snotra.3`, qui ignore l'arbitre ; « leaves no arbiter when the judge module cannot load: the cards stay as they are ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« refuses a humanOnly pattern that would match nothing »)
 
 ### Fonctionnalité : chaque personne n'atteint que les machines de son compte
 

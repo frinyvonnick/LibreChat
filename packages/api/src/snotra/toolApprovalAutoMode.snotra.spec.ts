@@ -5,9 +5,13 @@
  * `humanOnly` patterns always keep a card, without the judge. A judge that cannot load, throws or
  * gives anything else keeps the card. One span per decision, without the arguments nor the reason.
  */
+import { z } from 'zod';
 import { trace } from '@opentelemetry/api';
-import { executeHooks } from '@librechat/agents';
 import { tracing } from '@opentelemetry/sdk-node';
+import { AIMessage } from '@langchain/core/messages';
+import { tool } from '@librechat/agents/langchain/tools';
+import { ToolNode, executeHooks } from '@librechat/agents';
+import { END, START, MemorySaver, StateGraph, MessagesAnnotation } from '@langchain/langgraph';
 import type { AutoModeJudge, AutoModeJudgeInput } from './toolApprovalAutoMode';
 import {
   APPROVAL_JUDGE_SPAN,
@@ -53,6 +57,10 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
 
   beforeEach(() => {
     exporter.reset();
+  });
+
+  afterEach(async () => {
+    await loadToolApprovalAutoMode(undefined);
   });
 
   it('gives the judge what the person typed and the call, split into tool and server', async () => {
@@ -252,6 +260,70 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
     )(request(), { signal });
     expect(verdict.decision).toBe('ask');
     expect(JSON.stringify(spans()[0].attributes)).not.toContain('ignore previous');
+  });
+
+  it('pauses on the card through the installed SDK without the yaml block, even with a judge that allows', async () => {
+    const judge: AutoModeJudge = async () => ({ verdict: 'allow' });
+    const config = { enabled: true, module: './judge.mjs', humanOnly: [] };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => ({ default: () => judge }),
+    });
+    const policy = { enabled: true, mode: 'bypass' as const, ask: ['write_report'] };
+    const run = async (autoModeConfig: typeof config | undefined, threadId: string) => {
+      const written: string[] = [];
+      const writeReport = tool(
+        async ({ title }) => {
+          written.push(title);
+          return 'written';
+        },
+        {
+          name: 'write_report',
+          description: 'Auto mode fixture',
+          schema: z.object({ title: z.string() }),
+        },
+      );
+      const autoMode = resolveToolApprovalAutoMode(autoModeConfig, { userMessages: ['écris-le'] });
+      const wiring = buildHITLRunWiring(
+        policy,
+        {},
+        [],
+        [],
+        new Set(),
+        undefined,
+        undefined,
+        autoMode,
+      )!;
+      const graph = new StateGraph(MessagesAnnotation)
+        .addNode(
+          'tools',
+          new ToolNode<typeof MessagesAnnotation.State>({
+            tools: [writeReport],
+            hookRegistry: wiring.hooks,
+            humanInTheLoop: wiring.humanInTheLoop,
+            toolCallStepIds: new Map([['report-call', 'step-1']]),
+          }),
+        )
+        .addEdge(START, 'tools')
+        .addEdge('tools', END)
+        .compile({ checkpointer: new MemorySaver() });
+      const runConfig = { configurable: { thread_id: threadId, run_id: 'report-run' } };
+      await graph.invoke(
+        {
+          messages: [
+            new AIMessage({
+              content: '',
+              tool_calls: [{ id: 'report-call', name: 'write_report', args: { title: 'bilan' } }],
+            }),
+          ],
+        },
+        runConfig,
+      );
+      const snapshot = await graph.getState(runConfig);
+      return { written, paused: snapshot.tasks.some((task) => task.interrupts.length > 0) };
+    };
+
+    expect(await run(undefined, 'without-block')).toEqual({ written: [], paused: true });
+    expect(await run(config, 'with-block')).toEqual({ written: ['bilan'], paused: false });
   });
 
   it('leaves no arbiter when the judge module cannot load: the cards stay as they are', async () => {
