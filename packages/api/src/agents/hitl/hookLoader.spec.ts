@@ -1,5 +1,3 @@
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { logger } from '@librechat/data-schemas';
 import { getRegisteredToolApprovalHookCount, clearToolApprovalHooks } from './hooks';
 import { loadToolApprovalHooks } from './hookLoader';
@@ -149,9 +147,9 @@ describe('loadToolApprovalHooks', () => {
         importModule,
         basePath: '/srv/app',
       });
-      // Built like the loader so the drive letter Windows puts before `/srv` is expected too.
+      // A file URL of /srv/app/hooks/x.js, after the drive letter Windows puts before `/srv`.
       expect(importModule).toHaveBeenCalledWith(
-        pathToFileURL(path.resolve('/srv/app', 'hooks/x.js')).href,
+        expect.stringMatching(/^file:\/\/\/(?:[A-Za-z]:\/)?srv\/app\/hooks\/x\.js$/),
       );
     });
   });
