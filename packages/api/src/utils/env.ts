@@ -451,11 +451,12 @@ function processSingleValue({
   }
 
   value = processUserPlaceholders(value, user, isHeader);
+
+  value = beforeCredentialResolution?.(value) ?? value;
+  // Snotra: after the review projection, so the approval authority masks the account token.
   if (mcpUserResolution && user) {
     value = resolveMcpUserValue(value, user, ALLOWED_USER_FIELDS);
   }
-
-  value = beforeCredentialResolution?.(value) ?? value;
   const openidTokenInfo = extractOpenIDTokenInfo(user);
   if (openidTokenInfo && isOpenIDTokenValid(openidTokenInfo)) {
     value = processOpenIDPlaceholders(value, openidTokenInfo);

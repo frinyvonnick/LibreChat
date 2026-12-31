@@ -4152,4 +4152,12 @@ Test : [`packages/api/src/mcp/__tests__/request.snotra.spec.ts`](packages/api/sr
 
 Test : [`packages/api/src/code/bridge.snotra.spec.ts`](packages/api/src/code/bridge.snotra.spec.ts) (« joins the signed account token in x-code-owner-token, never the account in clear, so the relay answers with that account’s machines only » ; « never serves one account the cached status of another ») ; [`packages/api/src/code/capabilities.owner.snotra.spec.ts`](packages/api/src/code/capabilities.owner.snotra.spec.ts) (« asks the relay for the calling account’s machines, and keeps that account on the context for later probes ») ; [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« signs the Logto account of an OpenID user as logto_subject in the Code API token, so the code relay routes to that account only »)
 
+#### Scénario : l'accord donné à un outil du relais tient d'un appel à l'autre
+
+- Étant donné un relais d'appareils dont un en-tête vaut `{{LIBRECHAT_ACCOUNT_TOKEN}}`
+- Quand l'autorité d'accord de ses outils se calcule deux fois de suite pour la même personne
+- Alors elle vaut la même chose : le jeton de compte, neuf à chaque appel, est masqué comme un porteur renouvelable ; une autre personne obtient une autre autorité, et le calcul ne signe rien, même signature du Code API éteinte
+
+Test : [`packages/api/src/mcp/approval.accountToken.snotra.spec.ts`](packages/api/src/mcp/approval.accountToken.snotra.spec.ts) (« gives the same authority on two successive computations, whatever the account token » ; « still binds the account: another person gets another authority » ; « computes the authority without signing, so it holds when Code API signing is off »)
+
 Non vérifié : le parcours complet avec les relais de Snotra et deux comptes réels, à jouer dans la recette de SnotraDev sur VM.

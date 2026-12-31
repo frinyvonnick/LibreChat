@@ -62,7 +62,10 @@ export function projectMCPApprovalAuthority(config: ParsedServerConfig): ParsedS
   return authority;
 }
 
-/** Renewable bearer bytes are not authority; routing, principal and provider configuration are. */
+/**
+ * Renewable bearer bytes are not authority; routing, principal and provider configuration are.
+ * Snotra: the relay account token (`ACCOUNT_TOKEN`) is such a bearer, fresh at each resolution.
+ */
 export function buildMCPToolReviewAuthority({
   serverName,
   config,
@@ -73,7 +76,7 @@ export function buildMCPToolReviewAuthority({
   if (!config) return undefined;
   config = projectMCPApprovalAuthority(applyRequestHeaders(config));
   const renewableMarker =
-    /\{\{LIBRECHAT_(?:OPENID_(?:(?:ACCESS|ID)_)?TOKEN|GRAPH_ACCESS_TOKEN)\}\}/g;
+    /\{\{LIBRECHAT_(?:OPENID_(?:(?:ACCESS|ID)_)?TOKEN|GRAPH_ACCESS_TOKEN|ACCOUNT_TOKEN)\}\}/g;
   const mask = (value: string): string =>
     value.replace(renewableMarker, 'review-only-renewable-bearer');
   const resolved = processMCPEnv({
