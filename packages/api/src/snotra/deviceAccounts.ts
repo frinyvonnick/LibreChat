@@ -54,19 +54,22 @@ export function mintRelayAccountToken(user: AccountUser): string {
 /**
  * The MCP resolution of a value once the user is known: an unfilled user placeholder is stripped
  * rather than sent as its literal template (a relay trusting `{{LIBRECHAT_USER_OPENIDID}}` would
- * pool every local account), and the account token is signed for this user.
+ * pool every local account), and, in a request header only, the account token is signed for this
+ * user. A url lands in access logs, args in the process list, env, oauth and oauth_headers reach
+ * other parties: there the account token placeholder stays literal.
  */
 export function resolveMcpUserValue(
   value: string,
   user: AccountUser,
   userFields: readonly string[],
+  signAccountToken: boolean,
 ): string {
   const userPlaceholders = new RegExp(
     `\\{\\{LIBRECHAT_USER_(?:${userFields.map((field) => field.toUpperCase()).join('|')})\\}\\}`,
     'g',
   );
   const stripped = value.replace(userPlaceholders, '');
-  return stripped.includes(ACCOUNT_TOKEN_PLACEHOLDER)
+  return signAccountToken && stripped.includes(ACCOUNT_TOKEN_PLACEHOLDER)
     ? stripped.split(ACCOUNT_TOKEN_PLACEHOLDER).join(mintRelayAccountToken(user))
     : stripped;
 }

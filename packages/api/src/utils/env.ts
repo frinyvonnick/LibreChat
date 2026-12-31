@@ -403,6 +403,7 @@ function processSingleValue({
   dbSourced = false,
   beforeCredentialResolution,
   mcpUserResolution = false,
+  mcpAccountToken = false,
 }: {
   originalValue: string;
   customUserVars?: Record<string, string>;
@@ -415,6 +416,8 @@ function processSingleValue({
   beforeCredentialResolution?: (value: string) => string;
   /** Snotra: MCP resolution of a yaml server, see `resolveMcpUserValue`. */
   mcpUserResolution?: boolean;
+  /** Snotra: signs `{{LIBRECHAT_ACCOUNT_TOKEN}}`; set for the request headers only. */
+  mcpAccountToken?: boolean;
 }): string {
   // Type guard: ensure we're working with a string
   if (typeof originalValue !== 'string') {
@@ -455,7 +458,7 @@ function processSingleValue({
   value = beforeCredentialResolution?.(value) ?? value;
   // Snotra: after the review projection, so the approval authority masks the account token.
   if (mcpUserResolution && user) {
-    value = resolveMcpUserValue(value, user, ALLOWED_USER_FIELDS);
+    value = resolveMcpUserValue(value, user, ALLOWED_USER_FIELDS, mcpAccountToken);
   }
   const openidTokenInfo = extractOpenIDTokenInfo(user);
   if (openidTokenInfo && isOpenIDTokenValid(openidTokenInfo)) {
@@ -632,6 +635,7 @@ export function processMCPEnv(params: {
       }
       processedHeaders[key] = processSingleValue({
         mcpUserResolution: true,
+        mcpAccountToken: true,
         agent,
         user,
         body,

@@ -80,6 +80,44 @@ describe('Snotra: account of a device relay call', () => {
     });
   });
 
+  it('signs the account token in headers only, never in a url, args, env, oauth or oauth_headers', () => {
+    const placeholder = '{{LIBRECHAT_ACCOUNT_TOKEN}}';
+    const remote = processMCPEnv({
+      options: deviceRelay(
+        { 'x-librechat-account-token': placeholder },
+        {
+          url: `https://relay.example.test/mcp?account=${placeholder}`,
+          oauth: { client_id: placeholder },
+          oauth_headers: { 'x-account': placeholder },
+        },
+      ),
+      user: openidUser,
+      body,
+    }) as unknown as {
+      url: string;
+      headers: Record<string, string>;
+      oauth: Record<string, string>;
+      oauth_headers: Record<string, string>;
+    };
+    const local = processMCPEnv({
+      options: {
+        type: 'stdio',
+        command: 'relay',
+        args: [`--account=${placeholder}`],
+        env: { ACCOUNT: placeholder },
+      } as unknown as MCPOptions,
+      user: openidUser,
+      body,
+    }) as unknown as { args: string[]; env: Record<string, string> };
+
+    expect(claimsOf(remote.headers['x-librechat-account-token']).aud).toBe('snotra-relay-account');
+    expect(remote.url).toBe(`https://relay.example.test/mcp?account=${placeholder}`);
+    expect(remote.oauth.client_id).toBe(placeholder);
+    expect(remote.oauth_headers['x-account']).toBe(placeholder);
+    expect(local.args).toEqual([`--account=${placeholder}`]);
+    expect(local.env.ACCOUNT).toBe(placeholder);
+  });
+
   it('refuses by name a relay account token for a user without a Logto account', () => {
     expect(() =>
       processMCPEnv({

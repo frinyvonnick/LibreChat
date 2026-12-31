@@ -4152,6 +4152,14 @@ Test : [`packages/api/src/mcp/__tests__/request.snotra.spec.ts`](packages/api/sr
 
 Test : [`packages/api/src/code/bridge.snotra.spec.ts`](packages/api/src/code/bridge.snotra.spec.ts) (« joins the signed account token in x-code-owner-token, never the account in clear, so the relay answers with that account’s machines only » ; « never serves one account the cached status of another ») ; [`packages/api/src/code/capabilities.owner.snotra.spec.ts`](packages/api/src/code/capabilities.owner.snotra.spec.ts) (« asks the relay for the calling account’s machines, and keeps that account on the context for later probes ») ; [`packages/api/src/snotra/deviceAccounts.snotra.spec.ts`](packages/api/src/snotra/deviceAccounts.snotra.spec.ts) (« signs the Logto account of an OpenID user as logto_subject in the Code API token, so the code relay routes to that account only »)
 
+#### Scénario : le jeton de compte ne part que dans un en-tête
+
+- Étant donné un serveur du yaml qui écrit `{{LIBRECHAT_ACCOUNT_TOKEN}}` dans son `url`, ses `args`, son `env`, son `oauth` ou ses `oauth_headers`
+- Quand l'appel part
+- Alors le gabarit y reste tel quel, sans jeton : une URL finit dans les journaux d'accès, des `args` dans la liste des processus, et `env`, `oauth` et `oauth_headers` vont à d'autres que le relais ; seul un en-tête de la requête MCP reçoit le jeton signé
+
+Test : [`packages/api/src/utils/env.accountToken.snotra.spec.ts`](packages/api/src/utils/env.accountToken.snotra.spec.ts) (« signs the account token in headers only, never in a url, args, env, oauth or oauth_headers »)
+
 #### Scénario : l'accord donné à un outil du relais tient d'un appel à l'autre
 
 - Étant donné un relais d'appareils dont un en-tête vaut `{{LIBRECHAT_ACCOUNT_TOKEN}}`
