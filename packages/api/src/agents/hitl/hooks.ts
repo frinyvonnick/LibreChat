@@ -64,12 +64,15 @@ export interface ResolvedToolApprovalHook {
   agentIds?: ReadonlySet<string>;
   /** Complete set of tool names this hook can ask about; omission means unresolved. */
   toolNames?: readonly string[];
+  /** Fork (snotra) tool-approval-auto-mode: who asks, as the judge reads it (`hook:<module>`, `annotation`). */
+  source?: string;
 }
 
 interface RegisteredHook {
   factory: ToolApprovalHookFactory;
   /** Optional regex matched against the tool name (the `PreToolUse` matcher `pattern`). */
   matcher?: string;
+  source?: string;
 }
 
 /**
@@ -96,9 +99,9 @@ const registeredHooks: RegisteredHook[] = [];
  */
 export function registerToolApprovalHook(
   factory: ToolApprovalHookFactory,
-  options: { matcher?: string } = {},
+  options: { matcher?: string; source?: string } = {},
 ): () => void {
-  const entry: RegisteredHook = { factory, matcher: options.matcher };
+  const entry: RegisteredHook = { factory, matcher: options.matcher, source: options.source };
   registeredHooks.push(entry);
   return () => {
     const index = registeredHooks.indexOf(entry);
@@ -132,10 +135,10 @@ export function buildToolApprovalHooks(
 ): ResolvedToolApprovalHook[] {
   const built: ResolvedToolApprovalHook[] = [];
   const hookContext = withToolApprovalUserMessages(context); // fork (snotra): hook-user-messages
-  for (const { factory, matcher } of registeredHooks) {
+  for (const { factory, matcher, source } of registeredHooks) {
     const hook = factory(hookContext);
     if (hook) {
-      built.push({ hook, matcher });
+      built.push({ hook, matcher, ...(source != null && { source }) });
     }
   }
   built.push(...failedToolApprovalHookStandIns());

@@ -1914,6 +1914,149 @@ describe('AgentClient - interrupt discovery persistence', () => {
     expect(metaWhenResumed).toEqual(seed);
   });
 
+  it('lets the auto mode judge read this turn, the earlier turns and the answers of a fresh run (fork snotra)', async () => {
+    const streamId = 'conversation-auto-mode-fresh';
+    const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
+    const req = {
+      user: { id: 'user-123' },
+      body: { endpoint: EModelEndpoint.agents, agent_id: 'agent-123', text: 'Vas-y, supprime.' },
+      config: { endpoints: { [EModelEndpoint.agents]: {} } },
+      ...asTurn({ streamId, triggered: false, body: {} }),
+    };
+    const client = new AgentClient({
+      req,
+      res: {},
+      agent: {
+        id: 'agent-123',
+        endpoint: EModelEndpoint.openAI,
+        provider: EModelEndpoint.openAI,
+        model_parameters: { model: 'gpt-4' },
+      },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+      jobCreatedAt: job.createdAt,
+    });
+    const typedBy = { user: 'user-123', conversationId: streamId };
+    require('~/models').getMessages.mockResolvedValueOnce([
+      {
+        messageId: 'earlier-user',
+        parentMessageId: '00000000-0000-0000-0000-000000000000',
+        conversationId: streamId,
+        isCreatedByUser: true,
+        text: "Supprime mes vieilles pages d'essai.",
+        typedBy,
+      },
+      {
+        messageId: 'earlier-answer',
+        parentMessageId: 'earlier-user',
+        conversationId: streamId,
+        content: [
+          {
+            type: 'tool_call',
+            tool_call: {
+              id: 'ask-1',
+              name: 'ask_user_question',
+              args: JSON.stringify({ question: 'Lesquelles ?' }),
+              output: 'essai-meteo et essai-quiz',
+            },
+          },
+        ],
+        userSubmittedPaths: ['/content/0/tool_call/output'],
+        userSubmittedMessageFieldPaths: [{ path: '/content/0/tool_call/output', field: 'answer' }],
+      },
+    ]);
+    mockCreateRun.mockImplementationOnce(async () => ({
+      Graph: null,
+      processStream: jest.fn().mockResolvedValue(),
+      getCalibrationRatio: jest.fn(() => 0),
+      getInterrupt: jest.fn(() => undefined),
+    }));
+    client.conversationId = streamId;
+    client.responseMessageId = 'response-auto-mode-fresh';
+    client.parentMessageId = 'typed-now';
+    client.currentMessages = [
+      {
+        messageId: 'typed-now',
+        parentMessageId: 'earlier-answer',
+        conversationId: streamId,
+        isCreatedByUser: true,
+        text: 'Vas-y, supprime.',
+        typedBy,
+      },
+    ];
+    client.recordCollectedUsage = jest.fn().mockResolvedValue();
+
+    await client.chatCompletion({ payload: [] });
+
+    const options = mockCreateRun.mock.calls.at(-1)[0];
+    expect(options.userMessages).toEqual(['Vas-y, supprime.']);
+    await expect(options.toolApprovalConversation()).resolves.toEqual({
+      answers: [{ question: 'Lesquelles ?', answer: 'essai-meteo et essai-quiz' }],
+      earlierUserMessages: ["Supprime mes vieilles pages d'essai."],
+    });
+  });
+
+  it('lets the auto mode judge read the answers a resumed turn received (fork snotra)', async () => {
+    const streamId = 'conversation-auto-mode-resume';
+    const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
+    const client = new AgentClient({
+      req: {
+        user: { id: 'user-123' },
+        body: { endpoint: EModelEndpoint.agents, agent_id: 'agent-123', isTemporary: true },
+        config: { endpoints: { [EModelEndpoint.agents]: {} } },
+        ...asTurn({ streamId }),
+      },
+      res: {},
+      agent: {
+        id: 'agent-123',
+        endpoint: EModelEndpoint.openAI,
+        provider: EModelEndpoint.openAI,
+        model_parameters: { model: 'gpt-4' },
+      },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+      jobCreatedAt: job.createdAt,
+    });
+    require('~/models').getMessages.mockResolvedValueOnce([
+      {
+        messageId: 'request',
+        parentMessageId: '00000000-0000-0000-0000-000000000000',
+        conversationId: streamId,
+        isCreatedByUser: true,
+        text: "Claire a besoin d'un compte pour son amie Inès.",
+        typedBy: { user: 'user-123', conversationId: streamId },
+      },
+    ]);
+    mockCreateRun.mockImplementationOnce(async () => ({
+      Graph: null,
+      resume: jest.fn().mockResolvedValue(),
+      processStream: jest.fn().mockResolvedValue(),
+      getCalibrationRatio: jest.fn(() => 0),
+      getInterrupt: jest.fn(() => undefined),
+    }));
+    client.conversationId = streamId;
+    client.responseMessageId = 'response-auto-mode-resume';
+    client.parentMessageId = 'request';
+    client.recordCollectedUsage = jest.fn().mockResolvedValue();
+
+    await client.resumeCompletion({
+      resumeValue: { answer: 'non' },
+      streamId,
+      checkpointNamespace: 'auto-mode-resume',
+      resolvedAskUserQuestions: [
+        { request: 'Je crée ines@exemple.fr avec le rôle utilisateur ?', output: 'non' },
+      ],
+    });
+
+    const options = mockCreateRun.mock.calls.at(-1)[0];
+    await expect(options.toolApprovalConversation()).resolves.toEqual({
+      answers: [{ question: 'Je crée ines@exemple.fr avec le rôle utilisateur ?', answer: 'non' }],
+      earlierUserMessages: ["Claire a besoin d'un compte pour son amie Inès."],
+    });
+  });
+
   it('records collected usage as an abort when a resumed run is stopped', async () => {
     jest.clearAllMocks();
     const streamId = 'conversation-resume-stopped';

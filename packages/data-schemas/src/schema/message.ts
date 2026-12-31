@@ -198,6 +198,19 @@ const messageSchema: Schema<IMessage> = new Schema(
       default: undefined,
     },
     /**
+     * Fork (snotra) tool-approval-auto-mode: the signed-in person who sent this message and the
+     * conversation they sent it in. A copy keeps the stamp of its source conversation, so only a
+     * stamp that names the row's own conversation says a person typed the row there.
+     */
+    typedBy: {
+      type: {
+        user: { type: String, required: true },
+        conversationId: { type: String, required: true },
+      },
+      _id: false,
+      default: undefined,
+    },
+    /**
      * What started a turn no person sent: the event its delivery carried, who the run acts
      * for and, on a turn that reports background work, the event that began that run. The
      * server writes it from the run it verified. Read only where the owner's client reads.

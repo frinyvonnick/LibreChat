@@ -270,6 +270,7 @@ const {
   readPausedTurnContext,
   releasePausedTurnContext,
   toolApprovalUserMessages, // fork (snotra)
+  loadToolApprovalConversation, // fork (snotra) tool-approval-auto-mode
   appendToolLoopNotice, // fork (snotra) tool-loop-guard
 } = require('@librechat/api');
 const {
@@ -4740,6 +4741,19 @@ class AgentClient extends BaseClient {
           pauseGap: pause.missing,
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
+          // Fork (snotra) tool-approval-auto-mode: the judge reads this turn's request and, when
+          // asked, the person's earlier turns and answers on this branch.
+          userMessages: toolApprovalUserMessages(this.options.req, appConfig),
+          toolApprovalConversation: () =>
+            loadToolApprovalConversation({
+              getMessages: db.getMessages,
+              conversationId: this.conversationId,
+              userId: this.options.req?.user?.id,
+              branchTipId: this.parentMessageId,
+              pendingRows: this.currentMessages,
+              typedThisTurn: toolApprovalUserMessages(this.options.req, appConfig).length > 0,
+              config: appConfig?.config?.snotra?.toolApprovalAutoMode?.conversation,
+            }),
           skillLearning,
           toolApprovalAllows: resolveRunToolApprovalAllows(
             agentsEConfig?.toolApproval,
@@ -5136,6 +5150,7 @@ class AgentClient extends BaseClient {
    * @param {import('@librechat/data-schemas').ICompactionSemanticIndexProjection} [params.compactionSemanticIndex]
    * @param {{ text: string, tokenCount: number }} [params.initialSummary] Fork (snotra): the paused turn's conversation summary
    * @param {Record<string, { files: string, memories: string, memoriesHoldKeys: boolean }>} [params.runContexts] Fork (snotra): the paused turn's run context, by agent
+   * @param {unknown[]} [params.resolvedAskUserQuestions] Fork (snotra): the answers this paused turn received, for the auto mode judge
    * @param {Array} [params.storedMessages] - persisted user messages restored for the resume
    * @param {AbortController} [params.abortController]
    * @param {Pick<import('@langchain/langgraph').Command, 'update' | 'goto'>} [params.commandOptions]
@@ -5158,6 +5173,7 @@ class AgentClient extends BaseClient {
     followsCodeApprovalMode = false,
     initialSummary, // fork (snotra): see pausedSummary.js
     runContexts, // fork (snotra): see pausedRunContext.js
+    resolvedAskUserQuestions, // fork (snotra) tool-approval-auto-mode
   }) {
     this.runInitialSummary = initialSummary; // fork (snotra)
     this.runContexts = runContexts; // fork (snotra)
@@ -5609,6 +5625,17 @@ class AgentClient extends BaseClient {
         toolApprovalStorage: db,
         reviewedToolApprovals,
         resolvedToolApprovalHooks,
+        // Fork (snotra) tool-approval-auto-mode: nothing is typed on a resume; the judge reads the
+        // answers this paused turn received and the person's turns on the branch, request included.
+        toolApprovalConversation: () =>
+          loadToolApprovalConversation({
+            getMessages: db.getMessages,
+            conversationId: this.conversationId,
+            userId: this.options.req?.user?.id,
+            branchTipId: this.parentMessageId,
+            resolvedAskUserQuestions,
+            config: appConfig?.config?.snotra?.toolApprovalAutoMode?.conversation,
+          }),
         skillLearning: resolveChatSkillLearning({
           client: this,
           agents: graphAgents,

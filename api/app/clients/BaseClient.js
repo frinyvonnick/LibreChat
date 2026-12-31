@@ -51,6 +51,7 @@ const {
   orderHistory,
   selectReusedUserMessage,
   stampMessageTrigger,
+  stampTypedByPerson, // fork (snotra) tool-approval-auto-mode
   readChatTurnState,
 } = require('@librechat/api');
 const {
@@ -509,16 +510,20 @@ class BaseClient {
 
   createUserMessage({ messageId, parentMessageId, conversationId, text, createdAt }) {
     const { projection } = readChatTurnState(this.options?.req);
-    return stampMessageTrigger(this.options?.req, {
-      messageId,
-      parentMessageId,
-      conversationId,
-      sender: 'User',
-      text,
-      ...(createdAt != null && { createdAt }),
-      isCreatedByUser: true,
-      ...(projection != null && { subagentTriggerProjection: projection }),
-    });
+    /** Fork (snotra) tool-approval-auto-mode: a person's message says so, for the judge's earlier turns. */
+    return stampTypedByPerson(
+      this.options?.req,
+      stampMessageTrigger(this.options?.req, {
+        messageId,
+        parentMessageId,
+        conversationId,
+        sender: 'User',
+        text,
+        ...(createdAt != null && { createdAt }),
+        isCreatedByUser: true,
+        ...(projection != null && { subagentTriggerProjection: projection }),
+      }),
+    );
   }
 
   /**

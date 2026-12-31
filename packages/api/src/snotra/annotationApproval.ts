@@ -111,7 +111,8 @@ export function registerMCPToolAnnotationApprovalHook(): void {
         return { decision: 'ask', reason: reasonFor(annotations) };
       };
     },
-    { matcher: `${Constants.mcp_delimiter}` },
+    // `annotation`: the source the auto mode judge reads for these cards.
+    { matcher: `${Constants.mcp_delimiter}`, source: 'annotation' },
   );
   unregister = () => {
     off();

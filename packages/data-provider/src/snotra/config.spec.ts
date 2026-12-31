@@ -8,6 +8,7 @@ import {
   toolApprovalUserMessagesSchema,
   TOOL_APPROVAL_USER_MESSAGE_DEFAULT_CHARACTERS_MAX,
   TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS,
+  TOOL_APPROVAL_AUTO_MODE_DEFAULT_CONVERSATION,
 } from './config';
 import { configSchema } from '../config';
 
@@ -164,6 +165,28 @@ describe('snotra.toolApprovalAutoMode', () => {
     });
     expect(parsed.toolApprovalAutoMode?.humanOnly).toEqual(['mcp:*:get_env_values']);
     expect(parsed.toolApprovalAutoMode?.options).toEqual({ url: 'http://box:8080' });
+  });
+
+  it('bounds what the judge reads of the conversation with named defaults', () => {
+    const parsed = snotraConfigSchema.parse({
+      toolApprovalAutoMode: { module: './auto-mode/arbiter.mjs', conversation: {} },
+    });
+    expect(parsed.toolApprovalAutoMode?.conversation).toEqual(
+      TOOL_APPROVAL_AUTO_MODE_DEFAULT_CONVERSATION,
+    );
+    expect(() =>
+      snotraConfigSchema.parse({
+        toolApprovalAutoMode: {
+          module: './auto-mode/arbiter.mjs',
+          conversation: { messageCharactersMax: 0 },
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      snotraConfigSchema.parse({
+        toolApprovalAutoMode: { module: './auto-mode/arbiter.mjs', conversation: { turns: 3 } },
+      }),
+    ).toThrow();
   });
 
   it('refuses a humanOnly pattern that would match nothing', () => {

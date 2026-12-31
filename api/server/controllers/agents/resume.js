@@ -1989,6 +1989,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           followsCodeApprovalMode: !isUnattendedRun(job.metadata),
           initialSummary: readPausedSummary(pendingAction.initialSummary), // fork (snotra)
           runContexts: readPausedRunContexts(pendingAction.runContexts), // fork (snotra)
+          // Fork (snotra) tool-approval-auto-mode: what the person answered while this turn paused.
+          resolvedAskUserQuestions,
         });
       const startPublic = execution.beginPublic(
         req.config?.endpoints?.agents?.redisGenerationLease,

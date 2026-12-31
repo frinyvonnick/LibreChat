@@ -114,6 +114,41 @@ export type TToolApprovalUserMessages = z.infer<typeof toolApprovalUserMessagesS
 export const TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS = 10_000;
 
 /**
+ * Feature tool-approval-auto-mode: how much of the conversation goes to the judge. The latest
+ * answers to `ask_user_question` and the latest earlier turns the person typed, each text cut to
+ * `messageCharactersMax` code points, its end kept.
+ */
+export const TOOL_APPROVAL_AUTO_MODE_DEFAULT_CONVERSATION = {
+  answersMax: 6,
+  earlierUserMessagesMax: 6,
+  messageCharactersMax: 2_000,
+} as const;
+
+export const toolApprovalAutoModeConversationSchema = z
+  .object({
+    answersMax: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(TOOL_APPROVAL_AUTO_MODE_DEFAULT_CONVERSATION.answersMax),
+    earlierUserMessagesMax: z
+      .number()
+      .int()
+      .nonnegative()
+      .default(TOOL_APPROVAL_AUTO_MODE_DEFAULT_CONVERSATION.earlierUserMessagesMax),
+    messageCharactersMax: z
+      .number()
+      .int()
+      .positive()
+      .default(TOOL_APPROVAL_AUTO_MODE_DEFAULT_CONVERSATION.messageCharactersMax),
+  })
+  .strict();
+
+export type TToolApprovalAutoModeConversation = z.infer<
+  typeof toolApprovalAutoModeConversationSchema
+>;
+
+/**
  * A `humanOnly` pattern as the approval matchers read it (`packages/api/src/agents/hitl/policy.ts`):
  * `mcp:<server>:<tool>`, both parts set, the tool the last `:` segment; or a plain tool glob with no
  * `:`. Anything else would match no tool and drop the floor without a word.
@@ -142,6 +177,7 @@ export const toolApprovalAutoModeSchema = z
       .int()
       .positive()
       .default(TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS),
+    conversation: toolApprovalAutoModeConversationSchema.optional(),
   })
   .strict();
 

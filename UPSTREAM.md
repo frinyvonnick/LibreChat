@@ -4045,26 +4045,78 @@ les crochets d'approbation (`api/server/index.js`, `api/server/experimental.js`)
 défaut reçoit `options` et rend un juge. `buildHITLRunWiring` passe alors au SDK
 `humanInTheLoop.arbiter` (fork du SDK, `v4.2.31-snotra.4`) : chaque appel que les crochets
 mettent sous carte va d'abord au juge, avec ce que la personne a tapé ce tour
-(`userMessages`), l'appel découpé en outil et serveur, et qui a demandé la carte. Un verdict
+(`userMessages`), ses réponses aux cartes de question et ses tours précédents
+(`answers`, `earlierUserMessages`), l'appel découpé en outil et serveur, et qui a demandé la
+carte, nommé comme le juge l'attend (`yaml`, `annotation`, `hook:<module>`). Un verdict
 `allow` nu laisse passer ; tout autre verdict garde la carte, avec « Pourquoi cette carte : » et
 le motif du juge. Les motifs `humanOnly` gardent toujours leur carte : un crochet les demande avec
 `requiresHuman`, et le SDK ne consulte pas le juge. Couture :
-`packages/api/src/snotra/toolApprovalAutoMode.ts` ; une ligne dans `run.ts`, un paramètre de
-`buildHITLRunWiring`, une ligne au démarrage, la clé du schéma.
+`packages/api/src/snotra/toolApprovalAutoMode.ts` et `toolApprovalConversation.ts` ; dans
+`run.ts`, un paramètre et la source des crochets en ligne ; dans `runtime.ts`, chaque crochet
+enregistré avec sa source ; une option `source` de `registerToolApprovalHook`, posée par
+`hookLoader.ts` et le crochet d'annotation ; deux appels dans `client.js`, un paramètre passé par
+`resume.js` ; le tampon `typedBy` du message, posé par `BaseClient.createUserMessage` et ajouté au
+schéma ; une ligne au démarrage, la clé du schéma.
 
-Limites voulues : les réponses à `ask_user_question` et les tours précédents ne vont pas encore au
-juge ; une reprise sans texte tapé lui arrive vide, et il garde la carte (R06). Le SDK
-`v4.2.31-snotra.4` consulte l'arbitre quand on le lui passe ; sans le bloc yaml, il n'en reçoit
-aucun, et toutes les cartes restent.
+Qui a demandé la carte : le SDK ne garde de chaque crochet que sa raison et son motif de
+correspondance, et `runtime.ts` enregistre tous les crochets sans motif. `runtime.ts` note donc,
+par appel et dans l'ordre d'enregistrement (l'ordre du pli du SDK), la source de chaque crochet qui
+rend `ask`. Un compte qui ne tombe pas juste, ou une source absente, donne `unknown`, que le juge
+envoie toujours à son second étage.
+
+Ce que le juge lit de la conversation, borné par `snotra.toolApprovalAutoMode.conversation`
+(`answersMax`, `earlierUserMessagesMax`, `messageCharactersMax`) : les réponses que
+`collectRetainedAnswers` garde sur la branche, puis celles du tour en pause, lues dans
+`resolvedAskUserQuestions` du travail ; les tours tapés par la personne, seulement ceux qui portent
+le tampon `typedBy` à son nom et au nom de la conversation de la ligne. Une ligne d'un déclencheur,
+importée ou copiée d'une conversation partagée n'a pas de tampon, ou un tampon qui nomme une autre
+conversation, et ne compte pas ; les lignes écrites avant ce tampon non plus. Une lecture en échec
+donne des listes vides : le juge en sait moins et garde plus de cartes.
+
+Limite voulue : le SDK `v4.2.31-snotra.4` consulte l'arbitre quand on le lui passe ; sans le bloc
+yaml, il n'en reçoit aucun, et toutes les cartes restent.
 
 #### Scénario : le juge reçoit ce que la personne a tapé et l'appel
 
 - Étant donné le mode auto allumé et un juge chargé
 - Quand l'agent appelle `manage_env_mcp_coolify`, mis sous carte par la politique
-- Alors le juge reçoit le texte tapé, `manage_env` et `coolify`, la provenance `policy`, et son
-  `allow` laisse passer l'appel
+- Alors le juge reçoit le texte tapé, `manage_env` et `coolify`, et son `allow` laisse passer
+  l'appel ; sans crochet enregistré pour l'appel, la provenance est `unknown`
 
 Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« gives the judge what the person typed and the call, split into tool and server »)
+
+#### Scénario : le juge lit les réponses aux cartes de question et les tours précédents
+
+- Étant donné une branche où la personne a demandé « Supprime mes vieilles pages d'essai. »,
+  puis répondu « essai-meteo et essai-quiz » à une carte de question, et une reprise où elle a
+  répondu « non »
+- Quand le juge est consulté, au tour suivant ou pendant la reprise
+- Alors il reçoit ces réponses, question comprise, et le tour tapé avant ; une réponse ou un tour
+  hors de la forme attendue est écarté, une lecture en échec lui donne des listes vides, et les
+  bornes nommées gardent les dernières entrées, coupées par le début
+
+Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts) (« gives the answers on the branch and the turns the person typed before this one » ; « adds the answers the paused turn received, single and batched, on a resume » ; « keeps the latest entries within the named bounds, each cut at its start » ; « reads this turn’s request from memory when it is not saved yet, and gives nothing on a failed read ») ; [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« gives the judge the answers and earlier turns the conversation holds, and only well-formed ones ») ; [`api/server/controllers/agents/client.test.js`](api/server/controllers/agents/client.test.js) (« lets the auto mode judge read this turn, the earlier turns and the answers of a fresh run (fork snotra) » ; « lets the auto mode judge read the answers a resumed turn received (fork snotra) ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« bounds what the judge reads of the conversation with named defaults »)
+
+#### Scénario : seul un tour tapé par la personne, dans cette conversation, compte
+
+- Étant donné des lignes écrites par un déclencheur, importées, copiées d'une autre conversation,
+  écrites par quelqu'un d'autre, sans tampon ou au tampon mal formé
+- Quand le juge est consulté
+- Alors aucune ne va dans `earlierUserMessages` ; le message qu'une personne connectée envoie porte
+  le tampon `typedBy`, celui d'un tour déclenché non
+
+Test : [`packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts`](packages/api/src/snotra/toolApprovalConversation.snotra.spec.ts) (« never counts a row a trigger, an import, a copy or someone else wrote » ; « stamps only a message a signed-in person sent ») ; [`api/app/clients/specs/BaseClient.test.js`](api/app/clients/specs/BaseClient.test.js) (« stamps the message a signed-in person sent with them and its conversation, never a triggered one (fork snotra) »)
+
+#### Scénario : qui a demandé la carte est nommé comme le juge l'attend
+
+- Étant donné la politique du yaml qui demande l'accord pour `write_report`, le crochet
+  d'annotation et le module `./hooks/git-push-ask.mjs` qui le demandent pour
+  `delete_canvas_mcp_canvas-drop`, et un crochet sans source
+- Quand l'agent appelle ces outils dans le SDK installé
+- Alors le juge reçoit `yaml`, puis `annotation` et `hook:git-push-ask` dans l'ordre du pli, puis
+  `unknown` ; un nom de module hors de la forme attendue donne `unknown`
+
+Test : [`packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts`](packages/api/src/snotra/toolApprovalAutoMode.snotra.spec.ts) (« names who asked for the card as the judge reads it, through the installed SDK » ; « names a hook module by its file name, and an odd name unknown »)
 
 #### Scénario : tout autre verdict, une panne ou une réponse hors contrat gardent la carte
 

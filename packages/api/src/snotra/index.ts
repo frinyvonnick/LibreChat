@@ -12,4 +12,5 @@ export * from './mcpStartupLog';
 export * from './toolAnnotations';
 export * from './annotationApproval';
 export * from './toolApprovalAutoMode';
+export * from './toolApprovalConversation';
 export * from './approvalCardTelemetry';

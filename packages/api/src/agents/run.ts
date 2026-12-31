@@ -69,6 +69,7 @@ import type { CallbackHandlerMethods } from '@langchain/core/callbacks/base';
 import type { AppConfig, IAgentFadingTier } from '@librechat/data-schemas';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { Callbacks } from '@langchain/core/callbacks/manager';
+import type { ToolApprovalConversation } from '~/snotra/toolApprovalConversation'; // Fork (snotra) tool-approval-auto-mode
 import type { TerminalSteerHook, SteerPreemption } from '~/agents/steering/runtime';
 import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent';
 import type { createQueuedCompactionControl } from '~/agents/queuedCompaction';
@@ -2836,6 +2837,7 @@ export async function createRun({
   pauseGap,
   resolvedToolApprovalHooks,
   userMessages, // fork (snotra): hook-user-messages
+  toolApprovalConversation, // fork (snotra): tool-approval-auto-mode
   skillLearning,
   toolApprovalStorage,
   reviewedToolApprovals,
@@ -3032,6 +3034,8 @@ export async function createRun({
   resolvedToolApprovalHooks?: readonly ResolvedToolApprovalHook[];
   /** Fork (snotra) hook-user-messages: `ToolApprovalHookContext.userMessages` of this run. */
   userMessages?: readonly string[];
+  /** Fork (snotra) tool-approval-auto-mode: reads the conversation when the judge is asked. */
+  toolApprovalConversation?: () => Promise<ToolApprovalConversation>;
   /** Skill learning gate for this request (`resolveSkillLearningRun`); absent when disabled. */
   skillLearning?: SkillLearningRun;
   toolApprovalStorage?: ToolApprovalGrantStorage;
@@ -3977,11 +3981,14 @@ export async function createRun({
     },
     mcpToolAliases,
     [
-      { hook: agentApprovalSession.hook },
+      // Fork (snotra) tool-approval-auto-mode: each source named as the judge reads it.
+      { hook: agentApprovalSession.hook, source: 'hook:agent-approval-mode' },
       ...programmaticApprovalHooks,
-      ...(attachedHook ? [{ hook: attachedHook }] : []),
+      ...(attachedHook ? [{ hook: attachedHook, source: 'hook:attached-code-environment' }] : []),
       /** Last, so its `allowedDecisions` (no `edit`) is the one the fold keeps. */
-      ...(skillLearning ? [{ hook: skillLearning.hook(hitlCapable === true) }] : []),
+      ...(skillLearning
+        ? [{ hook: skillLearning.hook(hitlCapable === true), source: 'hook:skill-learning' }]
+        : []),
     ],
     nativeEditFileAgentIds,
     sessionTools.length > 0
@@ -3998,6 +4005,7 @@ export async function createRun({
       userMessages: userMessages ?? [],
       agentName: agents[0]?.name ?? undefined,
       user,
+      conversation: toolApprovalConversation,
     }),
   );
   // Fork (snotra) live-file-write: a preview writes only where the real create_file or edit_file

@@ -20,6 +20,9 @@ import {
   loadToolApprovalAutoMode,
   resolveToolApprovalAutoMode,
 } from './toolApprovalAutoMode';
+import { loadToolApprovalHooks, toolApprovalHookSource } from '~/agents/hitl/hookLoader';
+import { buildToolApprovalHooks, clearToolApprovalHooks } from '~/agents/hitl/hooks';
+import { registerMCPToolAnnotationApprovalHook } from './annotationApproval';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 
 const SECRET_ARGUMENT = 'value-that-must-never-leave';
@@ -85,7 +88,7 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
       answers: [],
       earlierUserMessages: [],
       call: { name: 'manage_env', server: 'coolify' },
-      askedBy: [{ source: 'policy', reason: 'mcp:*:manage_env' }],
+      askedBy: [{ source: 'unknown', reason: 'mcp:*:manage_env' }],
       requiresHuman: false,
     });
   });
@@ -141,7 +144,7 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
       'snotra.approval.stage': 2,
       'snotra.approval.judge_ms': 1234,
       'snotra.approval.surface': 'librechat',
-      'snotra.approval.asked_by': 'policy',
+      'snotra.approval.asked_by': 'unknown',
       'gen_ai.tool.name': 'manage_env_mcp_coolify',
       'gen_ai.tool.call.id': 'call-1',
       'enduser.id': 'abcdefghij12',
@@ -324,6 +327,144 @@ describe('the auto mode judge decides approval asks (fork snotra)', () => {
 
     expect(await run(undefined, 'without-block')).toEqual({ written: [], paused: true });
     expect(await run(config, 'with-block')).toEqual({ written: ['bilan'], paused: false });
+  });
+
+  it('gives the judge the answers and earlier turns the conversation holds, and only well-formed ones', async () => {
+    const seen: AutoModeJudgeInput[] = [];
+    const judge: AutoModeJudge = async (input) => {
+      seen.push(input);
+      return { verdict: 'ask', rule: 'R02', reason: 'Pas la page nommée.' };
+    };
+    const conversation = async () => ({
+      answers: [
+        {
+          question: 'Lesquelles : essai-meteo, essai-carte, essai-quiz ?',
+          answer: 'essai-meteo et essai-quiz',
+        },
+      ],
+      earlierUserMessages: ["Supprime mes vieilles pages d'essai."],
+    });
+
+    await buildToolApprovalArbiter(judge, { userMessages: [], conversation })(request(), {
+      signal,
+    });
+    await buildToolApprovalArbiter(judge, {
+      userMessages: [],
+      conversation: async () =>
+        ({
+          answers: [{ answer: 42 }, 'non', { question: 3, answer: 'oui' }],
+          earlierUserMessages: ['ok', 7],
+        }) as never,
+    })(request(), { signal });
+    await buildToolApprovalArbiter(judge, {
+      userMessages: [],
+      conversation: async () => {
+        throw new Error('database down');
+      },
+    })(request(), { signal });
+
+    expect(
+      seen.map(({ answers, earlierUserMessages }) => ({ answers, earlierUserMessages })),
+    ).toEqual([
+      await conversation(),
+      { answers: [{ answer: 'oui' }], earlierUserMessages: [] },
+      { answers: [], earlierUserMessages: [] },
+    ]);
+  });
+
+  it('names who asked for the card as the judge reads it, through the installed SDK', async () => {
+    const seen: AutoModeJudgeInput[] = [];
+    const judge: AutoModeJudge = async (input) => {
+      seen.push(input);
+      return { verdict: 'ask', rule: 'R01', reason: 'x' };
+    };
+    const config = { enabled: true, module: './judge.mjs', humanOnly: [] };
+    await loadToolApprovalAutoMode(config, {
+      importModule: async () => ({ default: () => judge }),
+    });
+    registerMCPToolAnnotationApprovalHook();
+    await loadToolApprovalHooks(
+      [{ module: './hooks/git-push-ask.mjs', matcher: 'delete_canvas' }],
+      {
+        importModule: async () => ({
+          default: () => () => async () => ({ decision: 'ask' as const, reason: 'module' }),
+        }),
+      },
+    );
+    const askWithoutName = async () => ({ decision: 'ask' as const, reason: 'nameless' });
+    const sources = async (
+      toolName: string,
+      policy: { enabled: true; mode: 'bypass'; ask?: string[] },
+      programmatic: Parameters<typeof buildHITLRunWiring>[3],
+    ) => {
+      seen.length = 0;
+      const called = tool(async () => 'done', {
+        name: toolName,
+        description: 'Auto mode source fixture',
+        schema: z.object({}),
+      });
+      const autoMode = resolveToolApprovalAutoMode(config, { userMessages: ['vas-y'] });
+      const wiring = buildHITLRunWiring(
+        policy,
+        {},
+        [],
+        programmatic,
+        new Set(),
+        undefined,
+        undefined,
+        autoMode,
+      )!;
+      const graph = new StateGraph(MessagesAnnotation)
+        .addNode(
+          'tools',
+          new ToolNode<typeof MessagesAnnotation.State>({
+            tools: [called],
+            hookRegistry: wiring.hooks,
+            humanInTheLoop: wiring.humanInTheLoop,
+            toolCallStepIds: new Map([['source-call', 'step-1']]),
+          }),
+        )
+        .addEdge(START, 'tools')
+        .addEdge('tools', END)
+        .compile({ checkpointer: new MemorySaver() });
+      await graph.invoke(
+        {
+          messages: [
+            new AIMessage({
+              content: '',
+              tool_calls: [{ id: 'source-call', name: toolName, args: {} }],
+            }),
+          ],
+        },
+        { configurable: { thread_id: `sources-${toolName}-${seen.length}`, run_id: 'source-run' } },
+      );
+      return seen.map((input) => input.askedBy.map((entry) => entry.source));
+    };
+
+    expect(
+      await sources('write_report', { enabled: true, mode: 'bypass', ask: ['write_report'] }, []),
+    ).toEqual([['yaml']]);
+    expect(
+      await sources(
+        'delete_canvas_mcp_canvas-drop',
+        { enabled: true, mode: 'bypass' },
+        buildToolApprovalHooks({}),
+      ),
+    ).toEqual([['annotation', 'hook:git-push-ask']]);
+    expect(
+      await sources('write_report', { enabled: true, mode: 'bypass' }, [{ hook: askWithoutName }]),
+    ).toEqual([['unknown']]);
+    clearToolApprovalHooks();
+  });
+
+  it('names a hook module by its file name, and an odd name unknown', () => {
+    expect(toolApprovalHookSource('./hooks/computer-use-confirm-ask.mjs')).toBe(
+      'hook:computer-use-confirm-ask',
+    );
+    expect(toolApprovalHookSource('/app/hooks/destructive-command-ask.js')).toBe(
+      'hook:destructive-command-ask',
+    );
+    expect(toolApprovalHookSource('@scope/Hook Module')).toBe('unknown');
   });
 
   it('leaves no arbiter when the judge module cannot load: the cards stay as they are', async () => {

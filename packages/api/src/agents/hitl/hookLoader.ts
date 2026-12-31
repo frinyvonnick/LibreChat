@@ -30,6 +30,16 @@ export interface LoadToolApprovalHooksOptions {
 let loadedUnregisters: Array<() => void> = [];
 
 /**
+ * Fork (snotra) tool-approval-auto-mode: the name the judge reads for the cards of a hook module,
+ * `hook:` and the file name without its extension (`./hooks/git-push-ask.mjs` → `hook:git-push-ask`).
+ * A name outside lowercase letters, digits, `.`, `_` and `-` gives `unknown`.
+ */
+export function toolApprovalHookSource(modulePath: string): string {
+  const name = path.basename(modulePath).replace(/\.(?:[cm]?[jt]s)$/, '');
+  return /^[a-z0-9][a-z0-9._-]*$/.test(name) ? `hook:${name}` : 'unknown';
+}
+
+/**
  * Turn a config `module` string into an importable specifier. Explicit paths (absolute, or
  * `./`-relative) resolve against `basePath` and become a `file://` URL so `import()` accepts
  * them on every platform. A bare specifier prefers a real FILE under `basePath` (so
@@ -133,7 +143,12 @@ export async function loadToolApprovalHooks(
         continue;
       }
 
-      loadedUnregisters.push(registerToolApprovalHook(factory, { matcher: entry.matcher }));
+      loadedUnregisters.push(
+        registerToolApprovalHook(factory, {
+          matcher: entry.matcher,
+          source: toolApprovalHookSource(entry.module), // fork (snotra) tool-approval-auto-mode
+        }),
+      );
       registered++;
       logger.info(
         `[toolApprovalHooks] Registered tool-approval hook from "${entry.module}"` +

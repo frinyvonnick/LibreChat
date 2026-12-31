@@ -5,8 +5,14 @@
  * `snotra.toolApprovalAutoMode` of librechat.yaml, loaded once at startup like the approval hooks
  * (`hookLoader.ts`); its code lives in Snotra (`librechat/auto-mode/judge.mjs`).
  *
- * The judge sees what the person typed this turn (`userMessages`), the call split into tool and
- * server, and who asked for the card; never the agent's text nor tool results. Its verdict
+ * The judge sees what the person typed this turn (`userMessages`), their answers to
+ * `ask_user_question` and the turns they typed earlier (`./toolApprovalConversation`), the call
+ * split into tool and server, and who asked for the card; never the agent's text nor tool results.
+ * Who asked is named as the judge expects it: `yaml` for the static policy, `annotation` for the
+ * MCP annotation hook, `hook:<module>` for a hook module. The name comes from the hook that
+ * returned the ask (`runtime.ts` records it per call), never from the SDK's matcher pattern; a
+ * card no recorded hook explains goes as `unknown`, which the judge never clears in one token.
+ * Its verdict
  * becomes `allow`, or a card headed « Pourquoi cette carte : » with its reason and rule. A judge
  * that did not load leaves no arbiter, so the cards stay as they are; a judge that throws or
  * answers outside its contract keeps the card. The `humanOnly` patterns always keep a card: a
@@ -15,9 +21,6 @@
  * One span `librechat.approval.judge` per decision: verdict, stage, rule, duration, where the card
  * came from, the tool and the person's Logto `sub`. Never the arguments nor the judge's reason, a
  * text written by a model that read possibly crafted arguments.
- *
- * Answers to `ask_user_question` and the person's earlier turns are not passed yet: a resumed turn
- * with nothing typed reaches the judge empty, and the judge keeps the card (R06).
  */
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -29,7 +32,9 @@ import {
   TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS,
 } from 'librechat-data-provider';
 import type { HookCallback, PreToolUseHookOutput } from '@librechat/agents';
+import type { ToolApprovalConversation } from './toolApprovalConversation';
 import type { MCPToolAlias } from '~/tools/classification';
+import { EMPTY_TOOL_APPROVAL_CONVERSATION } from './toolApprovalConversation';
 import { matchesToolApprovalPatterns } from '~/agents/hitl/policy';
 import { getEquivalentToolNames } from '~/agents/hitl/allow';
 import { resolveLogtoSubject } from './toolSearchTelemetry';
@@ -48,6 +53,10 @@ const JUDGE_VERDICTS = new Set([
 const ALLOW_KEYS = new Set(['verdict', 'stage', 'judgeMs', 'stageMs']);
 /** A rule the judge cites (`R01`…): anything else is outside its contract and keeps the card. */
 const RULE_PATTERN = /^R\d{2}$/;
+/** The source of a card the judge reads; anything else goes as {@link UNKNOWN_ASK_SOURCE}. */
+const ASK_SOURCE_PATTERN = /^(?:yaml|annotation|hook:[a-z0-9][a-z0-9._-]*)$/;
+/** A card no recorded hook explains: not in the judge's first-stage list, so it goes to stage 2. */
+export const UNKNOWN_ASK_SOURCE = 'unknown';
 
 /** `snotra.toolApprovalAutoMode` of librechat.yaml (`toolApprovalAutoModeSchema`, defaults optional). */
 export interface ToolApprovalAutoModeConfig {
@@ -56,6 +65,7 @@ export interface ToolApprovalAutoModeConfig {
   options?: Record<string, unknown>;
   humanOnly?: string[];
   arbiterTimeoutMs?: number;
+  conversation?: Record<string, unknown>;
 }
 
 export interface AutoModeJudgeInput {
@@ -65,7 +75,7 @@ export interface AutoModeJudgeInput {
   answers: Array<{ question?: string; answer: string }>;
   earlierUserMessages: string[];
   call: { name: string; server: string | null; arguments: Record<string, unknown> };
-  askedBy: Array<{ source: 'policy' | 'hook'; reason?: string }>;
+  askedBy: Array<{ source: string; reason?: string }>;
   requiresHuman: false;
 }
 
@@ -107,11 +117,36 @@ export type ToolApprovalArbiter = (
   options: { signal: AbortSignal },
 ) => Promise<ToolApprovalArbiterVerdict>;
 
+/**
+ * Which hook asked for each call of a run, in the order the hooks were registered: the SDK folds
+ * their outputs in that order, so the n-th recorded source names the n-th entry of `askedBy`.
+ */
+export class ToolApprovalAskSources {
+  readonly #byCall = new Map<string, Array<{ order: number; source: string }>>();
+
+  record(toolUseId: string, order: number, source: string): void {
+    const entries = this.#byCall.get(toolUseId) ?? [];
+    entries.push({ order, source });
+    this.#byCall.set(toolUseId, entries);
+  }
+
+  /** The sources of one call, in fold order; forgets them. */
+  take(toolUseId: string): string[] {
+    const entries = this.#byCall.get(toolUseId) ?? [];
+    this.#byCall.delete(toolUseId);
+    return [...entries].sort((left, right) => left.order - right.order).map(({ source }) => source);
+  }
+}
+
 /** Per-run context of the arbiter. */
 export interface ToolApprovalAutoModeContext {
   userMessages: readonly string[];
   agentName?: string;
   user?: unknown;
+  /** Reads the conversation when the judge is asked (`loadToolApprovalConversation`). */
+  conversation?: () => Promise<ToolApprovalConversation>;
+  /** Filled by the hooks of `buildHITLRunWiring`; absent, every source is unknown. */
+  askSources?: ToolApprovalAskSources;
 }
 
 /** What `buildHITLRunWiring` needs to turn the auto mode on for one run. */
@@ -119,6 +154,7 @@ export interface ToolApprovalAutoModeWiring {
   arbiter: ToolApprovalArbiter;
   arbiterTimeoutMs: number;
   humanOnly: readonly string[];
+  askSources: ToolApprovalAskSources;
 }
 
 export interface LoadToolApprovalAutoModeOptions {
@@ -195,20 +231,57 @@ function cardReason(verdict: AutoModeJudgeVerdict): string {
   return verdict.rule ? `${CARD_HEADER}${reason} (${verdict.rule})` : `${CARD_HEADER}${reason}`;
 }
 
-function askedBySource(askedBy: ToolApprovalArbiterRequest['askedBy']): 'policy' | 'hook' {
-  return askedBy.some((entry) => entry.pattern != null) ? 'hook' : 'policy';
+/** Pairs each `askedBy` entry with the hook recorded for it; a count that differs pairs none. */
+function nameAskSources(
+  askedBy: ToolApprovalArbiterRequest['askedBy'],
+  recorded: readonly string[],
+): string[] {
+  return askedBy.map((_entry, index) => {
+    const source = recorded.length === askedBy.length ? recorded[index] : undefined;
+    return source != null && ASK_SOURCE_PATTERN.test(source) ? source : UNKNOWN_ASK_SOURCE;
+  });
+}
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+/** The conversation as the judge's contract types it; anything else is dropped. */
+async function readConversation(
+  conversation: ToolApprovalAutoModeContext['conversation'],
+): Promise<ToolApprovalConversation> {
+  if (conversation == null) return EMPTY_TOOL_APPROVAL_CONVERSATION;
+  try {
+    const read: unknown = await conversation();
+    if (read == null || typeof read !== 'object') return EMPTY_TOOL_APPROVAL_CONVERSATION;
+    const { answers, earlierUserMessages } = read as Record<string, unknown>;
+    return {
+      answers: Array.isArray(answers)
+        ? answers.flatMap((entry: unknown) => {
+            if (entry == null || typeof entry !== 'object') return [];
+            const { question, answer } = entry as Record<string, unknown>;
+            if (typeof answer !== 'string') return [];
+            return [{ ...(typeof question === 'string' && { question }), answer }];
+          })
+        : [],
+      earlierUserMessages: isTextList(earlierUserMessages) ? [...earlierUserMessages] : [],
+    };
+  } catch {
+    return EMPTY_TOOL_APPROVAL_CONVERSATION;
+  }
 }
 
 function emitJudgeSpan(
   startedAt: number,
   request: ToolApprovalArbiterRequest,
+  askedBy: readonly string[],
   verdict: AutoModeJudgeVerdict,
   user: unknown,
 ): void {
   const attributes: Record<string, string | number> = {
     'snotra.approval.verdict': verdict.verdict,
     'snotra.approval.surface': 'librechat',
-    'snotra.approval.asked_by': askedBySource(request.askedBy),
+    'snotra.approval.asked_by': [...new Set(askedBy)].join(',') || UNKNOWN_ASK_SOURCE,
     'gen_ai.tool.name': request.toolName,
     'gen_ai.tool.call.id': request.toolUseId,
     'enduser.id': resolveLogtoSubject(user),
@@ -230,15 +303,20 @@ export function buildToolApprovalArbiter(
   return async (request, { signal }) => {
     const startedAt = Date.now();
     const [name, server] = splitMCPToolKey(request.toolName);
+    const sources = nameAskSources(
+      request.askedBy,
+      context.askSources?.take(request.toolUseId) ?? [],
+    );
+    const { answers, earlierUserMessages } = await readConversation(context.conversation);
     const input: AutoModeJudgeInput = {
       surface: 'librechat',
       ...(context.agentName ? { agentName: context.agentName } : {}),
       userMessages: [...context.userMessages],
-      answers: [],
-      earlierUserMessages: [],
+      answers,
+      earlierUserMessages,
       call: { name, server: server ?? null, arguments: request.toolInput },
-      askedBy: request.askedBy.map((entry) => ({
-        source: entry.pattern != null ? ('hook' as const) : ('policy' as const),
+      askedBy: request.askedBy.map((entry, index) => ({
+        source: sources[index],
         ...(entry.reason ? { reason: entry.reason } : {}),
       })),
       requiresHuman: false,
@@ -251,7 +329,7 @@ export function buildToolApprovalArbiter(
       verdict = { verdict: 'judge_unavailable' };
     }
     try {
-      emitJudgeSpan(startedAt, request, verdict, context.user);
+      emitJudgeSpan(startedAt, request, sources, verdict, context.user);
     } catch (error) {
       logger.warn('[toolApprovalAutoMode] judge span not emitted', error);
     }
@@ -288,9 +366,11 @@ export function resolveToolApprovalAutoMode(
   context: ToolApprovalAutoModeContext,
 ): ToolApprovalAutoModeWiring | undefined {
   if (config?.enabled !== true || loadedJudge == null) return undefined;
+  const askSources = new ToolApprovalAskSources();
   return {
-    arbiter: buildToolApprovalArbiter(loadedJudge, context),
+    arbiter: buildToolApprovalArbiter(loadedJudge, { ...context, askSources }),
     arbiterTimeoutMs: config.arbiterTimeoutMs ?? TOOL_APPROVAL_AUTO_MODE_DEFAULT_ARBITER_TIMEOUT_MS,
     humanOnly: config.humanOnly ?? [],
+    askSources,
   };
 }

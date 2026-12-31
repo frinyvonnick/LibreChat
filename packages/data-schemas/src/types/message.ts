@@ -177,6 +177,8 @@ export interface IMessage extends Document {
   };
   subagentTriggerProjection?: SubagentTriggerProjection;
   trigger?: MessageTrigger;
+  /** Fork (snotra) tool-approval-auto-mode: who typed this message, and in which conversation. */
+  typedBy?: { user: string; conversationId: string };
   contextMeta?: Partial<IAgentEventActorContextMeta>;
   attachments?: unknown[];
   /** Skills the user invoked manually via the `$` popover on this turn. UI-only metadata for `SkillPills`. */

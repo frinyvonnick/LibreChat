@@ -8,12 +8,16 @@ import type { HookCallback } from '@librechat/agents';
 import type { ResolvedToolApprovalHook, ToolApprovalHookContext } from './hooks';
 import type { ToolApprovalAutoModeWiring } from '~/snotra/toolApprovalAutoMode';
 import type { MCPToolAlias } from '~/tools/classification';
+import { createHumanOnlyHook, UNKNOWN_ASK_SOURCE } from '~/snotra/toolApprovalAutoMode';
 import { isHITLEnabled, keepOnlyDenials, mapToolApprovalPolicy } from './policy';
-import { createHumanOnlyHook } from '~/snotra/toolApprovalAutoMode';
 import { SEND_MESSAGE, START_SESSION } from '../sessions/contract';
 import { buildToolApprovalHooks } from './hooks';
 import { EDIT_FILE_TOOL_NAME } from '../tools';
 import { normalizeEditArgs } from '../edits';
+
+/** Fork (snotra) tool-approval-auto-mode: the source of the static policy's cards, as the judge reads it. */
+export const YAML_ASK_SOURCE = 'yaml';
+const SESSION_REVIEW_ASK_SOURCE = 'hook:session-review';
 
 /** Stable across resumes; the job epoch separates edits that reuse a response id. */
 export function buildToolApprovalExecutionConfig(
@@ -114,43 +118,60 @@ export function buildHITLRunWiring(
       return { ...result, updatedInput };
     };
   const registry = new HookRegistry();
+  /**
+   * Fork (snotra) tool-approval-auto-mode: each hook registers with the source the judge reads
+   * (`yaml`, `annotation`, `hook:<module>`), and its asks are recorded per call in registration
+   * order, the order the SDK folds them into `askedBy`.
+   */
+  const askSources = autoMode?.askSources;
+  let registered = 0;
+  const registerPreToolUse = (source: string, hook: HookCallback<'PreToolUse'>): void => {
+    const order = registered++;
+    registry.register('PreToolUse', {
+      hooks: [
+        askSources == null
+          ? hook
+          : async (input, signal) => {
+              const output = await hook(input, signal);
+              if (output?.decision === 'ask') askSources.record(input.toolUseId, order, source);
+              return output;
+            },
+      ],
+    });
+  };
   let activePolicy: TToolApprovalPolicy | undefined = policy;
   const aliases = [...mcpToolAliases];
   if (autoMode != null && autoMode.humanOnly.length > 0) {
     // `aliases` grows with addMCPToolAliases: the hook reads the live list.
-    registry.register('PreToolUse', { hooks: [createHumanOnlyHook(autoMode.humanOnly, aliases)] });
+    registerPreToolUse(YAML_ASK_SOURCE, createHumanOnlyHook(autoMode.humanOnly, aliases));
   }
   const registeredAliases = new Set(
     aliases.map(({ name, aliasName }) => `${name}\u0000${aliasName}`),
   );
   if (sessionReview) {
-    registry.register('PreToolUse', {
-      hooks: [
-        (input, signal) =>
-          input.toolName === SEND_MESSAGE || input.toolName === START_SESSION
-            ? sessionReview(input, signal)
-            : {},
-      ],
-    });
+    registerPreToolUse(SESSION_REVIEW_ASK_SOURCE, (input, signal) =>
+      input.toolName === SEND_MESSAGE || input.toolName === START_SESSION
+        ? sessionReview(input, signal)
+        : {},
+    );
   }
   // Static config-driven policy (mode/allow/deny/ask) — the baseline.
-  registry.register('PreToolUse', {
-    hooks: [
-      withNormalizedEdits(async (input, signal) => {
-        const callPolicy = exempt?.(input) ? keepOnlyDenials(activePolicy) : activePolicy;
-        return createToolPolicyHook(mapToolApprovalPolicy(callPolicy, input.toolName) ?? {})(
-          input,
-          signal,
-        );
-      }),
-    ],
-  });
+  registerPreToolUse(
+    YAML_ASK_SOURCE,
+    withNormalizedEdits(async (input, signal) => {
+      const callPolicy = exempt?.(input) ? keepOnlyDenials(activePolicy) : activePolicy;
+      return createToolPolicyHook(mapToolApprovalPolicy(callPolicy, input.toolName) ?? {})(
+        input,
+        signal,
+      );
+    }),
+  );
 
   // Host-registered programmatic hooks — context-aware, layered after the static-policy hook.
   const programmaticHooks = resolvedProgrammaticHooks ?? buildToolApprovalHooks(context);
-  for (const { hook, matcher } of programmaticHooks) {
+  for (const { hook, matcher, source = UNKNOWN_ASK_SOURCE } of programmaticHooks) {
     if (matcher == null) {
-      registry.register('PreToolUse', { hooks: [withNormalizedEdits(hook)] });
+      registerPreToolUse(source, withNormalizedEdits(hook));
       continue;
     }
     let regex: RegExp | null = null;
@@ -160,27 +181,26 @@ export function buildHITLRunWiring(
       regex = null;
     }
     const compiled = regex;
-    registry.register('PreToolUse', {
-      hooks: [
-        withNormalizedEdits(async (input, signal) => {
-          if (compiled == null) {
-            return {};
+    registerPreToolUse(
+      source,
+      withNormalizedEdits(async (input, signal) => {
+        if (compiled == null) {
+          return {};
+        }
+        if (compiled.test(input.toolName)) {
+          return hook(input, signal);
+        }
+        for (const { name, aliasName } of aliases) {
+          if (name !== input.toolName) {
+            continue;
           }
-          if (compiled.test(input.toolName)) {
+          if (compiled.test(aliasName)) {
             return hook(input, signal);
           }
-          for (const { name, aliasName } of aliases) {
-            if (name !== input.toolName) {
-              continue;
-            }
-            if (compiled.test(aliasName)) {
-              return hook(input, signal);
-            }
-          }
-          return {};
-        }),
-      ],
-    });
+        }
+        return {};
+      }),
+    );
   }
 
   return {

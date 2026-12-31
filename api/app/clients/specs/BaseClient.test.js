@@ -174,6 +174,25 @@ describe('BaseClient', () => {
     expect(TestClient.createUserMessage(turn)).not.toHaveProperty('trigger');
   });
 
+  test('stamps the message a signed-in person sent with them and its conversation, never a triggered one (fork snotra)', () => {
+    const turn = {
+      messageId: 'typed:user',
+      parentMessageId: 'parent',
+      conversationId: 'thread',
+      text: 'Supprime essai-meteo.',
+    };
+    const previous = TestClient.options.req;
+    TestClient.options.req = { user: { id: 'user-1' }, ...asTurn({ triggered: false, body: {} }) };
+    expect(TestClient.createUserMessage(turn).typedBy).toEqual({
+      user: 'user-1',
+      conversationId: 'thread',
+    });
+
+    TestClient.options.req = { user: { id: 'user-1' }, ...asTurn({ triggered: true, body: {} }) };
+    expect(TestClient.createUserMessage(turn)).not.toHaveProperty('typedBy');
+    TestClient.options.req = previous;
+  });
+
   test('returns the input messages without instructions when addInstructions() is called with empty instructions', () => {
     const messages = [{ content: 'Hello' }, { content: 'How are you?' }, { content: 'Goodbye' }];
     const instructions = '';
