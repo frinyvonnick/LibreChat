@@ -53,17 +53,6 @@ const attachedWorkspaceOperations = [
   'edit_file',
   'execute_command',
 ];
-const fingerprint = (...parts) =>
-  createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
-const attachedEnvironment = (overrides = {}) => ({
-  id: 'personal-machine',
-  name: 'Personal machine',
-  type: 'attached',
-  owner: 'deployment',
-  baseURL: 'http://attached-code.test/v1',
-  workerId: 'worker-abc',
-  ...overrides,
-});
 const mockResolveCodeExecutionWorkspaceContext = jest.fn(async ({ context }) => {
   if (context.environmentType !== 'attached') {
     return context;
