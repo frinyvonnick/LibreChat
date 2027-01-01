@@ -23,6 +23,7 @@ import {
   DecibelSelector,
 } from '../SettingsTabs/Speech/STT';
 import { EngineSTTSetting, EngineTTSSetting, SpeechInputPresetSetting } from './SpeechControls';
+import GitHubCredentials from '~/snotra/GitHubCredentials'; // Fork (snotra) sre-git-push
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import LangfuseConnection from '../SettingsTabs/Integrations/LangfuseConnection';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
@@ -884,6 +885,15 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_channel_link_personal',
     keywords: ['slack', 'discord', 'channel', 'identity', 'link', 'revoke'],
     Component: LinksSettings,
+  },
+  // Fork (snotra) sre-git-push: the GitHub token the sandbox executor uses for this person.
+  {
+    id: 'snotraGitHubToken',
+    tab: ACCOUNT,
+    section: 'connections',
+    labelKey: 'com_ui_pr_provider_github',
+    keywords: ['github', 'token', 'repository', 'git', 'sandbox'],
+    Component: GitHubCredentials,
   },
   // Account · Billing
   {

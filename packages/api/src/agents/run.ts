@@ -243,6 +243,7 @@ import { limitToolSurfaceForModel } from '~/tools/clamp';
 import { buildLangfuseConfig } from '~/langfuse/config';
 import { getCustomEndpointConfig } from '~/app/config';
 import { isStableContextEnabled } from './promptCache';
+import { gitPushToolSurface } from '~/snotra/gitPush';
 import { applySessionSpend } from './sessions/budget';
 import { getSafeErrorMetadata } from '~/utils/errors';
 import { applyTestRunHook } from '~/agents/testHook';
@@ -3638,11 +3639,16 @@ export async function createRun({
     /** Every schema this agent's model sees leaves LibreChat here; see `limitToolSurfaceForModel`. */
     const modelToolSurface = limitToolSurfaceForModel(
       { provider, model: selfModel },
-      // Fork (snotra) live-file-write: a listed agent's create_file names its content text.
-      streamedFileToolSurface(agent.id, appConfig?.config?.snotra?.liveFileWrite, {
-        toolDefinitions,
-        toolRegistry,
-      }),
+      // Fork (snotra) sre-git-push: a listed agent's bash_tool declares git_push.
+      gitPushToolSurface(
+        agent.id,
+        appConfig?.config?.snotra?.gitPush,
+        // Fork (snotra) live-file-write: a listed agent's create_file names its content text.
+        streamedFileToolSurface(agent.id, appConfig?.config?.snotra?.liveFileWrite, {
+          toolDefinitions,
+          toolRegistry,
+        }),
+      ),
     );
     sendDynamicSystemTailApart(llmConfig, {
       provider,

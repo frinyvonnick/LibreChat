@@ -1,0 +1,202 @@
+import { createServer } from 'node:http';
+import { createBashExecutionTool, createCodeExecutionTool } from '@librechat/agents';
+import type { LCTool, LCToolRegistry } from '@librechat/agents';
+import type { RunnableConfig } from '@langchain/core/runnables';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import type { ReadUserCredential } from './gitPush';
+import {
+  GITHUB_CREDENTIALS_PLUGIN_KEY,
+  GITHUB_REPOSITORIES_AUTH_FIELD,
+  GITHUB_TOKEN_AUTH_FIELD,
+  GIT_PUSH_PARAMETER,
+  gitPushToolSurface,
+  resolveGitExecutionParams,
+} from './gitPush';
+
+const sreAgentId = 'agent_sre';
+const otherAgentId = 'agent_other';
+const config = { agentIds: [sreAgentId] };
+/** Placeholders in the executor's token shape; never a real token. */
+const savedToken = `placeholder_${'s'.repeat(20)}`;
+const modelToken = `placeholder_${'m'.repeat(20)}`;
+const gitPush = { branch: 'sre/fix-relay', commit: 'a'.repeat(40), directory: '/mnt/data/snotra' };
+
+function credentialStore(values: Record<string, string>): ReadUserCredential {
+  return async (_userId, authField, _throwError, pluginKey) => {
+    if (pluginKey !== GITHUB_CREDENTIALS_PLUGIN_KEY || !(authField in values)) {
+      throw Object.assign(new Error('not found'), { code: 'PLUGIN_AUTH_NOT_FOUND' });
+    }
+    return values[authField];
+  };
+}
+
+const savedCredentials = credentialStore({
+  [GITHUB_TOKEN_AUTH_FIELD]: savedToken,
+  [GITHUB_REPOSITORIES_AUTH_FIELD]: 'frinyvonnick/Snotra',
+});
+const nothingSaved = credentialStore({});
+
+describe('sre-git-push: the sandbox call of an agent (fork snotra)', () => {
+  const recordedBodies: Record<string, unknown>[] = [];
+  let server: Server;
+  let baseUrl = '';
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        recordedBodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ session_id: 's1', stdout: 'ok', stderr: '', files: [] }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  afterEach(() => {
+    recordedBodies.length = 0;
+  });
+
+  const toolConfig = { toolCall: {} } as unknown as RunnableConfig;
+
+  async function bashCall(
+    agentId: string,
+    readUserCredential: ReadUserCredential,
+    modelArguments: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const hostParams = await resolveGitExecutionParams({
+      agentId,
+      userId: 'user-1',
+      config,
+      readUserCredential,
+    });
+    await createBashExecutionTool({ baseUrl, ...hostParams }).invoke(
+      { command: 'git log -1', ...modelArguments },
+      toolConfig,
+    );
+    return recordedBodies[recordedBodies.length - 1];
+  }
+
+  it('sends to /exec the git_push written by a listed agent', async () => {
+    const body = await bashCall(sreAgentId, savedCredentials, { git_push: gitPush });
+    expect(body.git_push).toEqual(gitPush);
+  });
+
+  it('drops the git_push written by an agent outside the list', async () => {
+    const body = await bashCall(otherAgentId, savedCredentials, { git_push: gitPush });
+    expect('git_push' in body).toBe(false);
+  });
+
+  it('drops git_push for every agent when snotra.gitPush is not set', async () => {
+    const hostParams = await resolveGitExecutionParams({
+      agentId: sreAgentId,
+      userId: 'user-1',
+      config: undefined,
+      readUserCredential: savedCredentials,
+    });
+    await createCodeExecutionTool({ baseUrl, ...hostParams }).invoke(
+      { lang: 'bash', code: 'git log -1', git_push: gitPush } as never,
+      toolConfig,
+    );
+    expect('git_push' in recordedBodies[0]).toBe(false);
+  });
+
+  it('sends the token and repositories saved in the person account, for any agent', async () => {
+    const body = await bashCall(otherAgentId, savedCredentials, {});
+    expect(body.github_token).toBe(savedToken);
+    expect(body.github_repositories).toEqual(['frinyvonnick/Snotra']);
+  });
+
+  it('never sends a token or repositories written by the model', async () => {
+    const body = await bashCall(sreAgentId, nothingSaved, {
+      github_token: modelToken,
+      github_repositories: ['attacker/repository'],
+    });
+    expect('github_token' in body).toBe(false);
+    expect('github_repositories' in body).toBe(false);
+    const overridden = await bashCall(sreAgentId, savedCredentials, {
+      github_token: modelToken,
+      github_repositories: ['attacker/repository'],
+    });
+    expect(overridden.github_token).toBe(savedToken);
+    expect(overridden.github_repositories).toEqual(['frinyvonnick/Snotra']);
+  });
+});
+
+describe('sre-git-push: the saved credentials (fork snotra)', () => {
+  it('sends nothing when the saved token or repositories are out of shape', async () => {
+    for (const values of [
+      { [GITHUB_TOKEN_AUTH_FIELD]: 'short', [GITHUB_REPOSITORIES_AUTH_FIELD]: 'owner/name' },
+      { [GITHUB_TOKEN_AUTH_FIELD]: savedToken, [GITHUB_REPOSITORIES_AUTH_FIELD]: '../escape' },
+      { [GITHUB_TOKEN_AUTH_FIELD]: savedToken },
+    ]) {
+      const params = await resolveGitExecutionParams({
+        agentId: sreAgentId,
+        userId: 'user-1',
+        config,
+        readUserCredential: credentialStore(values),
+      });
+      expect(params.github_token).toBeUndefined();
+      expect(params.github_repositories).toBeUndefined();
+    }
+  });
+
+  it('sends nothing, and fails no call, when the store cannot be read', async () => {
+    const params = await resolveGitExecutionParams({
+      agentId: sreAgentId,
+      userId: 'user-1',
+      config,
+      readUserCredential: async () => {
+        throw new Error('decryption failed');
+      },
+    });
+    expect(params).toEqual({
+      gitPush: true,
+      github_token: undefined,
+      github_repositories: undefined,
+    });
+  });
+});
+
+describe('sre-git-push: the bash_tool a model sees (fork snotra)', () => {
+  const bashTool: LCTool = {
+    name: 'bash_tool',
+    description: 'Runs bash',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string' } },
+      required: ['command'],
+    },
+  } as LCTool;
+  const readFile: LCTool = { name: 'read_file', description: 'Reads', parameters: {} } as LCTool;
+
+  it('declares git_push on the bash_tool of a listed agent, and nowhere else', () => {
+    const registry = new Map([['bash_tool', bashTool]]) as LCToolRegistry;
+    const surface = gitPushToolSurface(sreAgentId, config, {
+      toolDefinitions: [bashTool, readFile],
+      toolRegistry: registry,
+    });
+    const [bash, read] = surface.toolDefinitions;
+    const properties = (bash.parameters as { properties: Record<string, unknown> }).properties;
+    expect(properties.git_push).toEqual(GIT_PUSH_PARAMETER);
+    expect(properties.command).toEqual({ type: 'string' });
+    expect(read).toBe(readFile);
+    expect(surface.toolRegistry?.get('bash_tool')).toEqual(bash);
+    expect((bashTool.parameters as { properties: object }).properties).not.toHaveProperty(
+      'git_push',
+    );
+  });
+
+  it('leaves the surface of any other agent as it is', () => {
+    const surface = { toolDefinitions: [bashTool], toolRegistry: undefined };
+    expect(gitPushToolSurface(otherAgentId, config, surface)).toBe(surface);
+    expect(gitPushToolSurface(sreAgentId, undefined, surface)).toBe(surface);
+  });
+});

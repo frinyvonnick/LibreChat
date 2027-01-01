@@ -183,6 +183,7 @@ import { hasActiveFileFieldPolicy } from '~/protection';
 import { applyBackgroundToolCalls } from './background';
 import { admitCurrentFileBudget } from './files/budget';
 import { allowsFileResource } from '~/files/consumers';
+import { gitPushToolSurface } from '~/snotra/gitPush';
 import { applyDeferredToolLoading } from './deferral';
 import { shouldGuideSkill } from '~/skills/learning';
 import { applyTurnDelivery } from './files/delivery';
@@ -3174,11 +3175,16 @@ export async function initializeAgent(
           provider: agent.provider,
           model: agent.model_parameters?.model ?? agent.model ?? undefined,
         },
-        // Fork (snotra) live-file-write: a listed agent's create_file names its content text.
-        streamedFileToolSurface(agent.id, runtime.appConfig?.config?.snotra?.liveFileWrite, {
-          toolDefinitions: definitions,
-          toolRegistry: undefined,
-        }),
+        // Fork (snotra) sre-git-push: a listed agent's bash_tool declares git_push.
+        gitPushToolSurface(
+          agent.id,
+          runtime.appConfig?.config?.snotra?.gitPush,
+          // Fork (snotra) live-file-write: a listed agent's create_file names its content text.
+          streamedFileToolSurface(agent.id, runtime.appConfig?.config?.snotra?.liveFileWrite, {
+            toolDefinitions: definitions,
+            toolRegistry: undefined,
+          }),
+        ),
       ).toolDefinitions,
     defer: (added) => {
       if (!deferralEnabled) {

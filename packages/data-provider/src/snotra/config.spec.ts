@@ -112,6 +112,22 @@ describe('snotra.liveFileWrite', () => {
   });
 });
 
+/** Feature sre-git-push: the agents whose git_push reaches the executor. */
+describe('snotra.gitPush', () => {
+  it('keeps the agents it is given', () => {
+    const parsed = snotraConfigSchema.parse({ gitPush: { agentIds: ['agent_sre'] } });
+    expect(parsed.gitPush).toEqual({ agentIds: ['agent_sre'] });
+  });
+
+  it('refuses an empty list, an empty id or an unknown key', () => {
+    expect(snotraConfigSchema.safeParse({ gitPush: { agentIds: [] } }).success).toBe(false);
+    expect(snotraConfigSchema.safeParse({ gitPush: { agentIds: [''] } }).success).toBe(false);
+    expect(
+      snotraConfigSchema.safeParse({ gitPush: { agentIds: ['a'], branches: ['dev'] } }).success,
+    ).toBe(false);
+  });
+});
+
 /** Feature live-gestures: an Actor's gestures start on the PC as it writes them. */
 describe('snotra.liveGestures', () => {
   it('keeps the Actor agents, the MCP server and the request timeout', () => {

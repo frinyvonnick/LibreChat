@@ -195,6 +195,17 @@ export const liveFileWriteConfigSchema = z
 export type TLiveFileWriteConfig = z.infer<typeof liveFileWriteConfigSchema>;
 
 /**
+ * `snotra.gitPush`: the agents whose `git_push` argument reaches the Snotra executor, which pushes
+ * the commit tested in the sandbox to a `sre/<topic>` branch (`packages/api/src/snotra/gitPush.ts`).
+ * Any other agent's `git_push` is dropped.
+ */
+export const gitPushConfigSchema = z
+  .object({ agentIds: z.array(z.string().min(1)).min(1) })
+  .strict();
+
+export type TGitPushConfig = z.infer<typeof gitPushConfigSchema>;
+
+/**
  * `snotra.liveGestures`: the Actor agents whose `act` gestures start on the PC as they stream,
  * sent to `act_stream` of the MCP server `mcpServer` (`packages/api/src/snotra/liveGestures.ts`).
  */
@@ -282,6 +293,8 @@ export const snotraConfigSchema = z
     agentBudget: agentBudgetConfigSchema.optional(),
     /** `/goal`: `goal-config.ts`. */
     goal: goalConfigSchema.optional(),
+    /** Agents whose `git_push` reaches the executor: `gitPushConfigSchema`. */
+    gitPush: gitPushConfigSchema.optional(),
     /** Agents whose files fill as they stream: `liveFileWriteConfigSchema`. */
     liveFileWrite: liveFileWriteConfigSchema.optional(),
     /** Actor gestures that start as they stream: `liveGesturesConfigSchema`. */

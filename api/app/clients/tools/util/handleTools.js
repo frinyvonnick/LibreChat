@@ -41,7 +41,9 @@ const {
   resolveMCPClientCapabilityProfile,
   setMissingCodeFilesContext,
   readChatTurnState,
+  resolveGitExecutionParams, // Fork (snotra) sre-git-push
 } = require('@librechat/api');
+const { getUserPluginAuthValue } = require('~/server/services/PluginService'); // Fork (snotra) sre-git-push
 const {
   AuthType,
   Tools,
@@ -427,6 +429,13 @@ const loadTools = async ({
               codeExecutionContext,
             ),
           ...codeExecutionContext,
+          // Fork (snotra) sre-git-push: the person's GitHub token; git_push for listed agents only.
+          ...(await resolveGitExecutionParams({
+            agentId: agent?.id,
+            userId: user,
+            config: options.req?.config?.config?.snotra?.gitPush,
+            readUserCredential: getUserPluginAuthValue,
+          })),
         });
       };
       continue;

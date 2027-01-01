@@ -14,3 +14,5 @@ export * from './annotationApproval';
 export * from './toolApprovalAutoMode';
 export * from './toolApprovalConversation';
 export * from './approvalCardTelemetry';
+export * from './gitPush';
+export * from './gitHubCredentials';

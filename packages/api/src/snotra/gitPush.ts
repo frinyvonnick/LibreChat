@@ -1,0 +1,205 @@
+/**
+ * Fork (snotra) sre-git-push: the SRE agent pushes the commit it tested in the sandbox to a
+ * `sre/<topic>` branch of GitHub, through the git relay of the Snotra executor, with the GitHub
+ * token the person saved in their account. The sandbox never sees the token: it travels in the
+ * `/exec` body, and the executor keeps it in its own process.
+ *
+ * - `snotra.gitPush.agentIds` names the agents whose `git_push` argument reaches `/exec`. For any
+ *   other agent the argument is dropped, whatever the SDK version: the host parameters come last
+ *   in the body, and an `undefined` field leaves the JSON.
+ * - The person's token and attached repositories go in the body of every sandbox call of that
+ *   person (`github_token`, `github_repositories`), for the read relay as for the push. A token or
+ *   repositories written by the model never do.
+ * - A listed agent's `bash_tool` declares `git_push`, so its model knows the argument.
+ *
+ * The push itself stays with the executor (signed preview, then the push) and the approval card
+ * of the Snotra hook on `git_push`.
+ */
+import { logger } from '@librechat/data-schemas';
+import type { LCTool, LCToolRegistry } from '@librechat/agents';
+import type { TGitPushConfig } from 'librechat-data-provider';
+
+/** The plugin key under which the person's GitHub credentials are stored, encrypted. */
+export const GITHUB_CREDENTIALS_PLUGIN_KEY = 'snotra_github';
+export const GITHUB_TOKEN_AUTH_FIELD = 'SNOTRA_GITHUB_TOKEN';
+export const GITHUB_REPOSITORIES_AUTH_FIELD = 'SNOTRA_GITHUB_REPOSITORIES';
+/** Repositories attached to a token, at most; the executor refuses more. */
+export const GITHUB_REPOSITORIES_MAX = 20;
+/** Length of the commit SHA the executor accepts. */
+const COMMIT_SHA_LENGTH = 40;
+
+/** Same shapes as the executor (`code-interpreter/src/domain/git-credentials.ts` of Snotra). */
+const TOKEN_PATTERN = /^[A-Za-z0-9_]{20,255}$/;
+const REPOSITORY_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+const GIT_SUFFIX = '.git';
+const PARENT_SEGMENT = '..';
+const BASH_TOOL_NAME = 'bash_tool';
+
+export type GitHubCredentials = { token: string; repositories: string[] };
+
+/** Reads one stored value of the person; `null` when none is saved. */
+export type ReadUserCredential = (
+  userId: string,
+  authField: string,
+  throwError: boolean,
+  pluginKey: string,
+) => Promise<string | null>;
+
+export function isGitHubToken(value: unknown): value is string {
+  return typeof value === 'string' && TOKEN_PATTERN.test(value);
+}
+
+function isRepository(value: string): boolean {
+  return (
+    REPOSITORY_PATTERN.test(value) &&
+    !value.split('/').includes(PARENT_SEGMENT) &&
+    !value.endsWith(GIT_SUFFIX)
+  );
+}
+
+/**
+ * `owner/name` entries, separated by commas, spaces or new lines, deduplicated; `undefined` when
+ * one is out of shape, when there are none or more than {@link GITHUB_REPOSITORIES_MAX}.
+ */
+export function parseGitHubRepositories(value: unknown): string[] | undefined {
+  if (typeof value !== 'string') return undefined;
+  const repositories = [...new Set(value.split(/[\s,]+/).filter((entry) => entry !== ''))];
+  if (repositories.length === 0 || repositories.length > GITHUB_REPOSITORIES_MAX) return undefined;
+  return repositories.every(isRepository) ? repositories : undefined;
+}
+
+async function readCredential(
+  readUserCredential: ReadUserCredential,
+  userId: string,
+  authField: string,
+): Promise<string | null> {
+  try {
+    return await readUserCredential(userId, authField, true, GITHUB_CREDENTIALS_PLUGIN_KEY);
+  } catch (error) {
+    if ((error as { code?: string })?.code !== 'PLUGIN_AUTH_NOT_FOUND') {
+      logger.warn('[snotra:gitPush] GitHub credential unreadable; the call goes without it', {
+        authField,
+        message: (error as Error)?.message,
+      });
+    }
+    return null;
+  }
+}
+
+/** The person's saved token and repositories, or `undefined` when either is missing or out of shape. */
+export async function readGitHubCredentials(
+  userId: string | undefined,
+  readUserCredential: ReadUserCredential,
+): Promise<GitHubCredentials | undefined> {
+  if (userId == null || userId === '') return undefined;
+  const [token, repositoryList] = await Promise.all([
+    readCredential(readUserCredential, userId, GITHUB_TOKEN_AUTH_FIELD),
+    readCredential(readUserCredential, userId, GITHUB_REPOSITORIES_AUTH_FIELD),
+  ]);
+  if (token == null && repositoryList == null) return undefined;
+  const repositories = parseGitHubRepositories(repositoryList);
+  if (!isGitHubToken(token) || repositories == null) {
+    logger.warn(
+      '[snotra:gitPush] saved GitHub credentials out of shape; the call goes without them',
+    );
+    return undefined;
+  }
+  return { token, repositories };
+}
+
+export function isGitPushAgent(
+  agentId: string | undefined,
+  config: Partial<TGitPushConfig> | undefined,
+): boolean {
+  return agentId != null && config?.agentIds?.includes(agentId) === true;
+}
+
+/**
+ * The host parameters a sandbox code tool (`bash_tool`, `execute_code`) gets for this agent and
+ * person. Spread last into the tool's parameters: each field the host does not grant is set to
+ * `undefined`, which overrides what the model wrote and leaves the `/exec` body.
+ */
+export async function resolveGitExecutionParams(params: {
+  agentId: string | undefined;
+  userId: string | undefined;
+  config: Partial<TGitPushConfig> | undefined;
+  readUserCredential: ReadUserCredential;
+}): Promise<Record<string, unknown>> {
+  const credentials = await readGitHubCredentials(params.userId, params.readUserCredential);
+  const push = isGitPushAgent(params.agentId, params.config)
+    ? { gitPush: true }
+    : { git_push: undefined };
+  return {
+    ...push,
+    github_token: credentials?.token,
+    github_repositories: credentials?.repositories,
+  };
+}
+
+/** The description of `git_push` the model reads: the two calls of a push. */
+const GIT_PUSH_DESCRIPTION = [
+  'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic>.',
+  'First call with branch, commit and directory only: the executor returns a preview of the',
+  'commit and a git_push line; nothing is pushed. To push, call again with that git_push line',
+  'exactly as returned: the person approves on a card, then the executor pushes. In a call that',
+  'carries git_push, the command is not run.',
+].join(' ');
+
+/** The `git_push` argument as the executor reads it (`parseGitPushDeclaration`). */
+export const GIT_PUSH_PARAMETER: Readonly<Record<string, unknown>> = {
+  type: 'object',
+  description: GIT_PUSH_DESCRIPTION,
+  properties: {
+    branch: { type: 'string', pattern: '^sre/[a-z0-9-]+$', description: 'sre/<topic>' },
+    commit: {
+      type: 'string',
+      pattern: `^[0-9a-f]{${COMMIT_SHA_LENGTH}}$`,
+      description: 'Full SHA of the commit to push',
+    },
+    directory: {
+      type: 'string',
+      description: 'Absolute path of the repository in the sandbox, under /mnt/data or /work',
+    },
+    stat: { type: 'string', description: 'From the preview, unchanged' },
+    expires_at: { type: 'integer', description: 'From the preview, unchanged' },
+    approval: { type: 'string', description: 'From the preview, unchanged' },
+  },
+  required: ['branch', 'commit', 'directory'],
+  additionalProperties: false,
+};
+
+type ToolSurface = { toolDefinitions: LCTool[]; toolRegistry: LCToolRegistry | undefined };
+
+function withGitPushParameter(definition: LCTool): LCTool {
+  const parameters = (definition.parameters ?? {}) as {
+    properties?: Record<string, unknown>;
+  };
+  return {
+    ...definition,
+    parameters: {
+      ...parameters,
+      properties: { ...parameters.properties, git_push: GIT_PUSH_PARAMETER },
+    } as LCTool['parameters'],
+  };
+}
+
+/**
+ * The tools a listed agent's model sees, its `bash_tool` declaring `git_push`; any other agent's
+ * surface is returned as it is. The shared definitions stay untouched.
+ */
+export function gitPushToolSurface(
+  agentId: string | undefined,
+  config: Partial<TGitPushConfig> | undefined,
+  surface: ToolSurface,
+): ToolSurface {
+  if (!isGitPushAgent(agentId, config)) return surface;
+  const rewrite = (definition: LCTool): LCTool =>
+    definition.name === BASH_TOOL_NAME ? withGitPushParameter(definition) : definition;
+  const toolRegistry =
+    surface.toolRegistry == null
+      ? undefined
+      : (new Map(
+          Array.from(surface.toolRegistry, ([name, definition]) => [name, rewrite(definition)]),
+        ) as LCToolRegistry);
+  return { toolDefinitions: surface.toolDefinitions.map(rewrite), toolRegistry };
+}
