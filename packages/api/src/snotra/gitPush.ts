@@ -1,9 +1,9 @@
 /**
  * Fork (snotra) sre-git-push: the SRE agent pushes the commit it tested in the sandbox to a
- * `sre/<topic>` branch of GitHub, or to `main` to ship it to production (the executor takes only
- * a fast-forward from `origin/main` there), through the git relay of the Snotra executor, with
- * the GitHub token the person saved in their account. The sandbox never sees the token: it
- * travels in the `/exec` body, and the executor keeps it in its own process.
+ * `sre/<topic>` or `dev` branch of GitHub, or to `main` to ship it to production (the executor
+ * takes a fast-forward from `origin/main` on dev and main), through the git relay of the Snotra
+ * executor, with the GitHub token the person saved in their account. The sandbox never sees the
+ * token: it travels in the `/exec` body, and the executor keeps it in its own process.
  *
  * - `snotra.gitPush.agentIds` names the agents whose `git_push` argument reaches `/exec`. For any
  *   other agent the argument is dropped, whatever the SDK version: the host parameters come last
@@ -14,8 +14,7 @@
  *   repositories written by the model never do.
  * - A listed agent's `bash_tool` declares `git_push`, so its model knows the argument.
  *
- * The push itself stays with the executor (signed preview, then the push) and the approval card
- * of the Snotra hook on `git_push`.
+ * The push itself stays with the executor: one call, no card (Snotra decision of 01/01).
  */
 import { logger } from '@librechat/data-schemas';
 import type { LCTool, LCToolRegistry } from '@librechat/agents';
@@ -174,15 +173,12 @@ export async function resolveGitExecutionParams(params: {
   };
 }
 
-/** The description of `git_push` the model reads: the two calls of a push. */
+/** The description of `git_push` the model reads: one call, and what it pushes. */
 const GIT_PUSH_DESCRIPTION = [
-  'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic>, or on',
-  'main to ship to production (fast-forward from origin/main only), of a repository attached to',
-  'the person token. First call with repository, branch, commit and directory only: the executor',
-  'returns a preview of the commits above dev, or above main for main, and a git_push line;',
-  'nothing is pushed. To push, call again with that git_push line',
-  'exactly as returned: the person approves on a card, then the executor pushes. In a call that',
-  'carries git_push, the command is not run.',
+  'Push a commit you made and tested in the sandbox to GitHub, on sre/<topic>, on dev, or on',
+  'main to ship to production (fast-forward only on dev and main), of a repository attached to',
+  'the person token. One call: the executor checks the objects and pushes, without approval',
+  'card. In a call that carries git_push, the command is not run.',
 ].join(' ');
 
 /** The `git_push` argument as the executor reads it (`parseGitPushDeclaration`). */
@@ -193,8 +189,8 @@ export const GIT_PUSH_PARAMETER: Readonly<Record<string, unknown>> = {
     repository: { type: 'string', description: 'GitHub repository, owner/name' },
     branch: {
       type: 'string',
-      pattern: '^(?:sre/[a-z0-9-]+|main)$',
-      description: 'sre/<topic>, or main to ship to production',
+      pattern: '^(?:sre/[a-z0-9-]+|dev|main)$',
+      description: 'sre/<topic>, dev (merge done in the sandbox), or main to ship to production',
     },
     commit: {
       type: 'string',
@@ -205,10 +201,6 @@ export const GIT_PUSH_PARAMETER: Readonly<Record<string, unknown>> = {
       type: 'string',
       description: 'Absolute path of the repository in the sandbox, under /mnt/data or /work',
     },
-    base: { type: 'string', description: 'From the preview, unchanged' },
-    stat: { type: 'string', description: 'From the preview, unchanged' },
-    expires_at: { type: 'integer', description: 'From the preview, unchanged' },
-    approval: { type: 'string', description: 'From the preview, unchanged' },
   },
   required: ['repository', 'branch', 'commit', 'directory'],
   additionalProperties: false,

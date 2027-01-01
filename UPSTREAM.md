@@ -4307,9 +4307,10 @@ Slug : sre-git-push
 
 Tranche 1 de `docs/reference/spec-sre-depot-git.md` de Snotra, et la part du fork de la tranche 5
 de `docs/reference/spec-sandbox-gate-snotra.md` (« Jeton par compte ») : l'exécuteur de Snotra
-pousse vers une branche `sre/<sujet>`, ou vers `main` pour la mise en prod, le commit testé dans
-le bac quand le corps de `/exec` porte `git_push`, avec le jeton GitHub de la personne et ses
-dépôts rattachés (`github_token`, `github_repositories`), qu'il garde hors du bac. LibreChat d'origine n'a ni champ pour ce jeton
+pousse vers une branche `sre/<sujet>`, vers `dev` (fusion faite dans le bac), ou vers `main` pour
+la mise en prod, le commit testé dans le bac quand le corps de `/exec` porte `git_push`, avec le
+jeton GitHub de la personne et ses dépôts rattachés (`github_token`, `github_repositories`),
+qu'il garde hors du bac. LibreChat d'origine n'a ni champ pour ce jeton
 ni liste d'agents qui peuvent pousser ; et `bash_tool` recopie dans le corps tout argument du
 modèle, qu'un schéma JSON ne retire pas : sans ce patch, tout agent pourrait envoyer `git_push`.
 Un crochet d'approbation du yaml peut refuser un appel, mais il ne peut ni ajouter le jeton au
@@ -4330,8 +4331,10 @@ modèle), [`api/server/index.js`](api/server/index.js) (route),
 Limites assumées : le schéma gagne `git_push` sur `bash_tool`, l'outil que le modèle reçoit ; le
 `execute_code` d'origine n'est plus proposé au modèle. La carte d'accord reste au crochet de
 Snotra : son `matcher` doit couvrir `bash_tool` avant que le yaml nomme l'agent SRE dans
-`snotra.gitPush.agentIds`. Un `bash_tool` d'un projet attaché (le PC) et `run_tools_with_bash` ne
-reçoivent pas ces champs. La route du jeton n'a pas de limiteur de débit : le fork n'en a pas de
+`snotra.gitPush.agentIds`. Le push part en un seul appel, sans carte d'accord (décision Snotra
+du 01/01) : le crochet peut toujours le refuser. Un `bash_tool` d'un projet attaché (le PC) et
+`run_tools_with_bash` ne reçoivent pas ces champs. La route du jeton n'a pas de limiteur de
+débit : le fork n'en a pas de
 prêt pour une route de réglage du compte (ceux de `api/server/middleware/limiters` visent la
 connexion, les messages, les imports, les partages), la route des clés de fournisseur
 (`/api/keys`), de même nature, n'en a pas non plus ; chaque écriture est bornée par la session,
@@ -4353,7 +4356,7 @@ part avant le SDK, rien ne casse : elle tourne sur `snotra.5`, avec la seule bar
 #### Scénario : seul un agent de la liste fait partir `git_push`
 
 - Étant donné `snotra.gitPush.agentIds` qui nomme l'agent SRE, et un exécuteur (un vrai serveur HTTP local dans le test) derrière le `bash_tool` du SDK installé
-- Quand le modèle écrit `git_push` (`repository`, `branch`, `commit`, `directory`) dans son appel
+- Quand le modèle écrit `git_push` (`repository`, `branch`, `commit`, `directory`) dans son appel, en un seul appel
 - Alors le corps de `/exec` porte ce `git_push` pour l'agent SRE, et ne le porte pas pour un autre agent, ni pour aucun agent sans la clé `snotra.gitPush`
 
 - Et le corps ne porte aucun drapeau de permission, quel que soit l'agent ; l'agent pris en compte est celui dont les outils se chargent, pas l'agent principal de la conversation
@@ -4364,24 +4367,25 @@ Test : [`api/server/services/__tests__/ToolService.gitPush.snotra.spec.js`](api/
 
 - Étant donné le même réglage
 - Quand `createRun` prépare les outils de l'agent SRE, puis ceux d'un autre agent
-- Alors le `bash_tool` de l'agent SRE déclare `git_push` (dépôt, branche, commit, dossier requis ; base, résumé, échéance et accord recopiés de l'aperçu), celui de l'autre agent reste tel quel
+- Alors le `bash_tool` de l'agent SRE déclare `git_push` (dépôt, branche, commit et dossier, tout en un seul appel ; aucun champ d'aperçu à recopier), celui de l'autre agent reste tel quel
 
 Test : [`packages/api/src/snotra/gitPush.run.snotra.spec.ts`](packages/api/src/snotra/gitPush.run.snotra.spec.ts) (« hands the graph a bash_tool with git_push for the agent of snotra.gitPush.agentIds » ; « hands the graph the bash_tool unchanged for another agent ») ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« declares git_push on the bash_tool of a listed agent, and nowhere else »)
 
-#### Scénario : l'agent SRE peut viser `main` pour mettre en prod, et aucune autre branche hors `sre/*`
+#### Scénario : l'agent SRE peut viser `dev`, `main` ou une branche `sre/<sujet>`, et aucune autre
 
 - Étant donné le `bash_tool` que voit le modèle de l'agent SRE
 - Quand on confronte le motif de `git_push.branch` à des noms de branche
-- Alors `main`, `sre/x` et `sre/fix-relay` passent ; `dev`, `snotra`, `mainline`, `main/x`, `origin/main`, `xmain`, `sre/`, `sre/Fix` et `x/sre/y` sont refusés (le motif est ancré au début comme à la fin)
-- Et la description dit que `main` vaut mise en prod, en avance rapide depuis `origin/main` seulement, et que l'aperçu liste alors les commits au-dessus de `main`
+- Alors `dev`, `main`, `sre/x` et `sre/fix-relay` passent ; `Dev`, `dev/x`, `snotra`, `mainline`, `main/x`, `origin/main`, `xmain`, `sre/`, `sre/Fix` et `x/sre/y` sont refusés (le motif est ancré au début comme à la fin)
+- Et la description dit qu'un seul appel suffit (l'exécuteur vérifie les objets et pousse, sans carte), qu'une avance rapide est requise sur `dev` comme sur `main`, et que `main` vaut mise en prod
 
 Le motif du schéma guide le modèle ; ce qui tient vraiment, c'est l'exécuteur de Snotra (branche
-`sre-push-prod`, `docs/reference/spec-sre-depot-git.md`) : il refuse vers `main` tout push qui
-n'est pas une avance rapide depuis la pointe signée. Le fork du SDK ne recopie pas le motif
-(`src/snotra/gitPushWireFields.ts` ne lit que le nom du champ) : rien à y changer. Ordre : le lot
-de Snotra d'abord ; ce patch seul ne pousse rien de plus, un exécuteur ancien refuse `main`.
+`sre-push-prod`, `docs/reference/spec-sre-depot-git.md`) : il refuse vers `dev` et vers `main` tout
+push qui n'est pas une avance rapide depuis la pointe signée. Le fork du SDK ne recopie pas le
+motif (`src/snotra/gitPushWireFields.ts` ne lit que le nom du champ) : rien à y changer. Ordre :
+le lot de Snotra d'abord ; ce patch seul ne pousse rien de plus, un exécuteur ancien refuse `dev` et
+`main`.
 
-Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« lets the SRE agent name main or sre/<topic> as the branch, and no other », rouge avant le patch : `main` refusé) ; le push vers `main` sur GitHub : non vérifié ici
+Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« lets the SRE agent name dev, main or sre/<topic> as the branch, and no other », rouge avant le patch : `dev` refusé) ; le push vers `dev` et vers `main` sur GitHub : non vérifié ici
 
 #### Scénario : le jeton saisi dans le compte part avec chaque appel du bac, jamais celui du modèle
 
