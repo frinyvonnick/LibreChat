@@ -204,6 +204,28 @@ describe('sre-git-push: the bash_tool a model sees (fork snotra)', () => {
     );
   });
 
+  it('lets the SRE agent name main or sre/<topic> as the branch, and no other', () => {
+    const surface = gitPushToolSurface(sreAgentId, config, {
+      toolDefinitions: [bashTool],
+      toolRegistry: undefined,
+    });
+    const properties = (
+      surface.toolDefinitions[0].parameters as {
+        properties: { git_push: { properties: { branch: { pattern: string } } } };
+      }
+    ).properties;
+    /** JSON Schema `pattern` is an ECMA-262 regular expression, as the model provider reads it. */
+    const branchPattern = new RegExp(properties.git_push.properties.branch.pattern, 'u');
+    const accepted = ['main', 'sre/x', 'sre/fix-relay'].filter((branch) =>
+      branchPattern.test(branch),
+    );
+    expect(accepted).toEqual(['main', 'sre/x', 'sre/fix-relay']);
+    const refused = ['dev', 'snotra', 'mainline', 'main/x', 'sre/', 'sre/Fix'].filter(
+      (branch) => !branchPattern.test(branch),
+    );
+    expect(refused).toEqual(['dev', 'snotra', 'mainline', 'main/x', 'sre/', 'sre/Fix']);
+  });
+
   it('leaves the surface of any other agent as it is', () => {
     const surface = { toolDefinitions: [bashTool], toolRegistry: undefined };
     expect(gitPushToolSurface(otherAgentId, config, surface)).toBe(surface);

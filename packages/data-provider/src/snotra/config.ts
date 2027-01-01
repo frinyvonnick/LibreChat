@@ -197,8 +197,8 @@ export type TLiveFileWriteConfig = z.infer<typeof liveFileWriteConfigSchema>;
 
 /**
  * `snotra.gitPush`: the agents whose `git_push` argument reaches the Snotra executor, which pushes
- * the commit tested in the sandbox to a `sre/<topic>` branch (`packages/api/src/snotra/gitPush.ts`).
- * Any other agent's `git_push` is dropped.
+ * the commit tested in the sandbox to a `sre/<topic>` branch, or to `main` for production
+ * (`packages/api/src/snotra/gitPush.ts`). Any other agent's `git_push` is dropped.
  */
 export const gitPushConfigSchema = z
   .object({ agentIds: z.array(z.string().min(1)).min(1) })

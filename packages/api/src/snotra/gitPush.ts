@@ -1,8 +1,9 @@
 /**
  * Fork (snotra) sre-git-push: the SRE agent pushes the commit it tested in the sandbox to a
- * `sre/<topic>` branch of GitHub, through the git relay of the Snotra executor, with the GitHub
- * token the person saved in their account. The sandbox never sees the token: it travels in the
- * `/exec` body, and the executor keeps it in its own process.
+ * `sre/<topic>` branch of GitHub, or to `main` to ship it to production (the executor takes only
+ * a fast-forward from `origin/main` there), through the git relay of the Snotra executor, with
+ * the GitHub token the person saved in their account. The sandbox never sees the token: it
+ * travels in the `/exec` body, and the executor keeps it in its own process.
  *
  * - `snotra.gitPush.agentIds` names the agents whose `git_push` argument reaches `/exec`. For any
  *   other agent the argument is dropped, whatever the SDK version: the host parameters come last
@@ -175,9 +176,11 @@ export async function resolveGitExecutionParams(params: {
 
 /** The description of `git_push` the model reads: the two calls of a push. */
 const GIT_PUSH_DESCRIPTION = [
-  'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic> of a',
-  'repository attached to the person token. First call with repository, branch, commit and',
-  'directory only: the executor returns a preview of the commits above dev and a git_push',
+  'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic>, or on',
+  'main to ship to production (fast-forward from origin/main only, every commit authored by',
+  'agent-sre@snotra.invalid), of a repository attached to the person token. First call with',
+  'repository, branch, commit and directory only: the executor returns a preview of the commits',
+  'above dev, or above main for main, and a git_push',
   'line; nothing is pushed. To push, call again with that git_push line',
   'exactly as returned: the person approves on a card, then the executor pushes. In a call that',
   'carries git_push, the command is not run.',
@@ -189,7 +192,11 @@ export const GIT_PUSH_PARAMETER: Readonly<Record<string, unknown>> = {
   description: GIT_PUSH_DESCRIPTION,
   properties: {
     repository: { type: 'string', description: 'GitHub repository, owner/name' },
-    branch: { type: 'string', pattern: '^sre/[a-z0-9-]+$', description: 'sre/<topic>' },
+    branch: {
+      type: 'string',
+      pattern: '^(?:sre/[a-z0-9-]+|main)$',
+      description: 'sre/<topic>, or main to ship to production',
+    },
     commit: {
       type: 'string',
       pattern: `^[0-9a-f]{${COMMIT_SHA_LENGTH}}$`,
