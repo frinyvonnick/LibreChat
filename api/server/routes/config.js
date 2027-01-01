@@ -383,6 +383,10 @@ router.get('/', async function (req, res) {
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       /** Fork (snotra): the `/` menu lists `/goal` when librechat.yaml sets `snotra.goal`. */
       ...(hasGoalConfig(appConfig) ? { goalEnabled: true } : {}),
+      /** Fork (snotra) sre-espace-persistant: the agents the builder offers `agent-user`. */
+      ...(appConfig?.config?.snotra?.statefulCode
+        ? { statefulCodeAgentUserAgentIds: appConfig.config.snotra.statefulCode.agentUserAgentIds }
+        : {}),
       ...buildCanvasDropPayload(appConfig), // fork (snotra)
       ...buildDedicatedSandboxesPayload(
         readDeploymentSandboxes(appConfig?.mcpAppSandbox?.url),

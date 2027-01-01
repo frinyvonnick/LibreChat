@@ -5390,6 +5390,8 @@ export type TStartupConfig = {
   canvasDropPageBaseHost?: string;
   /** Fork (snotra): `snotra.goal` is set, so the `/` menu lists `/goal`. */
   goalEnabled?: boolean;
+  /** Fork (snotra): `snotra.statefulCode.agentUserAgentIds`, the agents offered `agent-user`. */
+  statefulCodeAgentUserAgentIds?: string[];
   conversationTitleOwnershipVersion?: typeof CONVERSATION_TITLE_OWNERSHIP_VERSION;
   appTitle: string;
   socialLogins?: string[];

@@ -7,13 +7,12 @@ import {
   DEFAULT_AGENT_CODE_ENVIRONMENT_CHOICES,
   agentGitIdentitySchema,
   STATEFUL_CODE_ENVIRONMENTS,
-  resolveStatefulCodeEnvironment,
-  resolveAllowedStatefulCodeEnvironments,
+  resolveAgentStatefulCodeEnvironments,
 } from 'librechat-data-provider';
 import type { StatefulCodeEnvironment } from 'librechat-data-provider';
 import type { AgentForm } from '~/common';
+import { useCodeEnvironmentStatusQueries, useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useGetAgentsConfig, useLocalize } from '~/hooks';
-import { useCodeEnvironmentStatusQueries } from '~/data-provider';
 import { ESide } from '~/common';
 
 const ENVIRONMENT_LABELS = {
@@ -34,6 +33,7 @@ export default function CodeSettings() {
   const localize = useLocalize();
   const { user } = useAuthContext();
   const { agentsConfig } = useGetAgentsConfig();
+  const { data: startupConfig } = useGetStartupConfig();
   const methods = useFormContext<AgentForm>();
   const {
     register,
@@ -58,7 +58,12 @@ export default function CodeSettings() {
   const executionEnvironments = agentsConfig?.statefulCodeSessions?.environments ?? [];
   const statefulSessionsAvailable =
     agentsConfig?.capabilities.includes(AgentCapabilities.stateful_code_sessions) ?? false;
-  const allowedEnvironments = resolveAllowedStatefulCodeEnvironments(configuredEnvironments);
+  /** Fork (snotra) sre-espace-persistant: `agent-user` only for the agents the yaml lists. */
+  const allowedEnvironments = resolveAgentStatefulCodeEnvironments(
+    configuredEnvironments,
+    watch('id') || undefined,
+    startupConfig?.statefulCodeAgentUserAgentIds,
+  );
   const effectiveExecutionEnvironment = codeEnvironmentId
     ? executionEnvironments.find((candidate) => candidate.id === codeEnvironmentId)
     : executionEnvironments.find((candidate) => candidate.default === true);
@@ -130,12 +135,10 @@ export default function CodeSettings() {
     setValue(AgentCapabilities.stateful_code_sessions, value, { shouldDirty: true });
     const currentEnvironment = watch('stateful_code_environment');
     if (value && (!currentEnvironment || !allowedEnvironments.includes(currentEnvironment))) {
+      const preference = user?.personalization?.statefulCodeEnvironment ?? 'user';
       setValue(
         'stateful_code_environment',
-        resolveStatefulCodeEnvironment(
-          user?.personalization?.statefulCodeEnvironment ?? 'user',
-          configuredEnvironments,
-        ) ?? 'user',
+        allowedEnvironments.includes(preference) ? preference : (allowedEnvironments[0] ?? 'user'),
         { shouldDirty: true },
       );
     }

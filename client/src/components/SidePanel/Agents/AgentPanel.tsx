@@ -33,7 +33,7 @@ import {
   Permissions,
   removeCodeExecutionCaller,
   resolveModelCatalogKey,
-  resolveStatefulCodeEnvironment,
+  resolveNewAgentStatefulCodeEnvironment,
 } from 'librechat-data-provider';
 import type { Agent, AgentUpdateParams } from 'librechat-data-provider';
 import type { FieldNamesMarkedBoolean } from 'react-hook-form';
@@ -588,9 +588,10 @@ export default function AgentPanel() {
     agent_id: current_agent_id,
   } = useAgentPanelContext();
   const defaultStatefulCodeEnvironment =
-    resolveStatefulCodeEnvironment(
+    resolveNewAgentStatefulCodeEnvironment(
       user?.personalization?.statefulCodeEnvironment ?? 'user',
       agentsConfig?.statefulCodeSessions?.allowedEnvironments,
+      startupConfig?.statefulCodeAgentUserAgentIds, // fork (snotra) sre-espace-persistant
     ) ?? 'user';
 
   const { onSelect: onSelectAgent } = useSelectAgent();

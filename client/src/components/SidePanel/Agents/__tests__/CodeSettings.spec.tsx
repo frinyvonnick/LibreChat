@@ -12,6 +12,7 @@ const mockAllowAdditionalWorkspaces = jest.fn();
 const mockMachineChoiceLimit = jest.fn();
 jest.mock('~/data-provider', () => ({
   useCodeEnvironmentStatusQueries: () => mockWorkspaceStatusQueries(),
+  useGetStartupConfig: () => ({ data: undefined }),
 }));
 
 jest.mock('~/hooks', () => ({

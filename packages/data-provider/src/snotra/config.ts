@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { shutdownResumeConfigSchema } from './shutdownResume';
+import { statefulCodeConfigSchema } from './statefulCode';
 import { snotraShutdownSchema } from './shutdown';
 import { goalConfigSchema } from './goal-config';
 
@@ -303,6 +304,8 @@ export const snotraConfigSchema = z
     shutdown: snotraShutdownSchema.optional(),
     /** Resume a reply cut by an update: `shutdownResume.ts`. */
     shutdownResume: shutdownResumeConfigSchema.optional(),
+    /** Agents that may keep a workspace in `agent-user`: `statefulCode.ts`. */
+    statefulCode: statefulCodeConfigSchema.optional(),
     /** What a tool-approval hook reads of the user's messages: `toolApprovalUserMessagesSchema`. */
     toolApprovalUserMessages: toolApprovalUserMessagesSchema.optional(),
     /** A judge decides approval asks before a card: `toolApprovalAutoModeSchema`. */

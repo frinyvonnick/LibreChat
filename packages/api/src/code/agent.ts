@@ -78,6 +78,11 @@ export interface AgentCodeFlagsParams {
    * can add an opt-out but never clears one.
    */
   attachedEnvironmentOptOut?: boolean;
+  /**
+   * Fork (snotra) sre-espace-persistant: `snotra.statefulCode.agentUserAgentIds`. When present, a
+   * stateful agent outside this list is refused in `agent-user`.
+   */
+  agentUserAgentIds?: readonly string[];
 }
 
 export interface AgentCodeFlags {
@@ -120,6 +125,14 @@ export function resolveAgentCodeFlags(params: AgentCodeFlagsParams): AgentCodeFl
     statefulSessions &&
     params.allowedStatefulCodeEnvironments != null &&
     !params.allowedStatefulCodeEnvironments.includes(statefulCodeEnvironment)
+  ) {
+    throw createStatefulCodeEnvironmentPolicyError(statefulCodeEnvironment);
+  }
+  if (
+    statefulSessions &&
+    statefulCodeEnvironment === 'agent-user' &&
+    params.agentUserAgentIds != null &&
+    (agent?.id == null || !params.agentUserAgentIds.includes(agent.id))
   ) {
     throw createStatefulCodeEnvironmentPolicyError(statefulCodeEnvironment);
   }
@@ -207,6 +220,7 @@ export function withRequestCodeInputs({
     inheritedEnvironments: req.codeWorkspaceInheritance,
     environments: statefulCodeSessions?.environments,
     userId: params.userId ?? req.user?.id,
+    agentUserAgentIds: req.config?.config?.snotra?.statefulCode?.agentUserAgentIds,
     implicitStatefulRouteAvailable: isImplicitStatefulCodeRouteAvailable(
       process.env.CODE_ENVIRONMENT_DECISION_VERSION,
       process.env.LIBRECHAT_CODE_BASEURL_STATEFUL,

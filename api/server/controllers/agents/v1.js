@@ -728,6 +728,7 @@ const duplicateAgentHandler = async (req, res) => {
           environment: newAgentData.stateful_code_environment,
           environmentId: newAgentData.code_environment_id,
           workspaceId: newAgentData.code_workspace_id,
+          agentId: newAgentId, // fork (snotra) sre-espace-persistant
         }),
       )
     ) {
@@ -1312,6 +1313,7 @@ const revertAgentVersionHandler = async (req, res) => {
           environment: restoredWorkspaceConfiguration.stateful_code_environment,
           environmentId: restoredWorkspaceConfiguration.code_environment_id,
           workspaceId: restoredWorkspaceConfiguration.code_workspace_id,
+          agentId: id, // fork (snotra) sre-espace-persistant
         }),
       )
     ) {

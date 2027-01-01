@@ -2,11 +2,15 @@ import { useEffect, useState } from 'react';
 import { Dropdown, useToastContext } from '@librechat/client';
 import {
   STATEFUL_CODE_ENVIRONMENTS,
-  resolveAllowedStatefulCodeEnvironments,
-  resolveStatefulCodeEnvironment,
+  resolveAgentStatefulCodeEnvironments,
+  resolveNewAgentStatefulCodeEnvironment,
 } from 'librechat-data-provider';
 import type { StatefulCodeEnvironment } from 'librechat-data-provider';
-import { useGetUserQuery, useUpdateUserPreferencesMutation } from '~/data-provider';
+import {
+  useGetUserQuery,
+  useGetStartupConfig,
+  useUpdateUserPreferencesMutation,
+} from '~/data-provider';
 import { useGetAgentsConfig, useLocalize } from '~/hooks';
 
 const FALLBACK_ENVIRONMENT: StatefulCodeEnvironment = 'user';
@@ -21,12 +25,24 @@ export default function StatefulWorkspaceDefault() {
   const { showToast } = useToastContext();
   const { data: user } = useGetUserQuery();
   const { agentsConfig } = useGetAgentsConfig();
+  const { data: startupConfig } = useGetStartupConfig();
   const configuredEnvironments = agentsConfig?.statefulCodeSessions?.allowedEnvironments;
-  const allowedEnvironments = resolveAllowedStatefulCodeEnvironments(configuredEnvironments);
+  /** Fork (snotra) sre-espace-persistant: the default applies to new agents, never in `agent-user`
+   *  when the yaml reserves it. */
+  const agentUserAgentIds = startupConfig?.statefulCodeAgentUserAgentIds;
+  const allowedEnvironments = resolveAgentStatefulCodeEnvironments(
+    configuredEnvironments,
+    undefined,
+    agentUserAgentIds,
+  );
   const savedPreference = user?.personalization?.statefulCodeEnvironment;
   const savedEnvironment =
     savedPreference ??
-    resolveStatefulCodeEnvironment(FALLBACK_ENVIRONMENT, configuredEnvironments) ??
+    resolveNewAgentStatefulCodeEnvironment(
+      FALLBACK_ENVIRONMENT,
+      configuredEnvironments,
+      agentUserAgentIds,
+    ) ??
     FALLBACK_ENVIRONMENT;
   const [environment, setEnvironment] = useState<StatefulCodeEnvironment>(savedEnvironment);
 

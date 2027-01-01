@@ -1,7 +1,7 @@
 import {
   DEFAULT_AGENT_CODE_ENVIRONMENT_CHOICES,
   Tools,
-  resolveAllowedStatefulCodeEnvironments,
+  resolveAgentStatefulCodeEnvironments,
 } from 'librechat-data-provider';
 import type { ServerRequest } from '~/types';
 
@@ -91,6 +91,8 @@ export interface StatefulCodeEnvironmentInput {
   currentWorkspaceId?: string;
   currentEnvironmentId?: string | null;
   environmentIds?: readonly string[];
+  /** Fork (snotra) sre-espace-persistant: the saved agent's id; a new agent has none. */
+  agentId?: string;
 }
 
 type AgentWorkspaceConfig = ServerRequest['config'];
@@ -180,6 +182,7 @@ export function validateStatefulCodeEnvironment(
     currentWorkspaceId,
     currentEnvironmentId,
     environmentIds,
+    agentId,
   }: StatefulCodeEnvironmentInput,
 ): AgentCodeEnvironmentValidation {
   const allowlist = validateAgentCodeEnvironmentAllowlist(config, environmentIds);
@@ -214,9 +217,11 @@ export function validateStatefulCodeEnvironment(
   if (enabled !== true) return VALID;
   const resolvedEnvironment = environment ?? 'user';
   if (
-    resolveAllowedStatefulCodeEnvironments(policy?.allowedEnvironments).includes(
-      resolvedEnvironment as 'user' | 'agent-user' | 'conversation',
-    )
+    resolveAgentStatefulCodeEnvironments(
+      policy?.allowedEnvironments,
+      agentId,
+      config?.config?.snotra?.statefulCode?.agentUserAgentIds,
+    ).includes(resolvedEnvironment as 'user' | 'agent-user' | 'conversation')
   )
     return VALID;
   return {
@@ -416,6 +421,7 @@ export function prepareAgentWorkspaceUpdate<T extends AgentWorkspaceUpdate>(
       workspaceId,
       currentWorkspaceId: current.code_workspace_id,
       currentEnvironmentId: current.code_environment_id,
+      agentId: typeof current.id === 'string' ? current.id : undefined,
     });
     if (!environment.ok) return environment;
   }

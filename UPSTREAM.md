@@ -4384,3 +4384,73 @@ Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotr
 - Alors le jeton est gardé chiffré à son nom, derrière la session ; la ligne dit son état (aucun, enregistré, incomplet, illisible), quels dépôts il couvre, et ne le renvoie jamais ; le champ des dépôts est prérempli ; « Retirer » paraît dès qu'une valeur existe ; un jeton ou un dépôt hors de la forme de l'exécuteur est refusé avec sa raison, et rien n'est enregistré ; un stockage en échec répond une erreur, jamais un succès, et ne laisse pas de nouveau jeton sans ses dépôts ; une lecture en échec s'affiche comme telle, jamais comme « aucun jeton »
 
 Test : [`api/server/routes/__tests__/snotraGitHubCredentials.spec.js`](api/server/routes/__tests__/snotraGitHubCredentials.spec.js) (« refuses every verb without a session, and touches no stored value », rouge si le routeur perd `requireJwtAuth`, remplacé dans le test par un substitut qui exige un en-tête ; « stores the token encrypted, reads it back as saved, and never returns it », avec le vrai `PluginService` et son vrai chiffrement sur un stockage en mémoire) ; [`packages/api/src/snotra/gitHubCredentials.snotra.spec.ts`](packages/api/src/snotra/gitHubCredentials.snotra.spec.ts) (« tells nothing saved, a half-saved pair and an unreadable store apart » ; « refuses a token or repositories out of the executor shapes, and saves nothing » ; « writes no token when the repositories are not saved, and answers an error » ; « answers an error, never a success, when the token or a removal is not saved ») ; [`client/src/snotra/GitHubCredentials.spec.tsx`](client/src/snotra/GitHubCredentials.spec.tsx) (« shows the attached repositories of a saved token, and removes it » ; « says a half-saved token is incomplete, prefills its repositories and offers to remove it » ; « says the saved token cannot be read, and offers to remove it » ; « says the state could not be loaded when the read fails, never « no token » » ; « says the token was refused, and keeps what was typed ») ; non joué en navigateur
+
+### Fonctionnalité : la portée `agent-user` est réservée aux agents que le yaml nomme
+
+Slug : sre-espace-persistant
+
+Tranche 2 de `docs/reference/spec-sre-depot-git.md` de Snotra (écart #1922) : l'agent SRE garde
+son clone et ses dépendances d'une conversation à l'autre dans la portée `agent-user`, et tout
+autre agent reste en `conversation`. LibreChat d'origine n'a qu'une liste pour tout le
+déploiement, `endpoints.agents.statefulCodeSessions.allowedEnvironments` ; le client choisit la
+portée d'un agent neuf par `resolveStatefulCodeEnvironment` : la préférence du compte si elle est
+permise, sinon la première portée permise dans l'ordre fixe `user`, `agent-user`,
+`conversation`. Permettre `agent-user` pour un seul agent en ferait donc le défaut de tout agent
+neuf d'un compte sans préférence, et aucune clé ne fixe ce défaut : il fallait le patch.
+
+Réglage : `snotra.statefulCode.agentUserAgentIds`, liste non vide d'identifiants d'agents,
+schéma strict. Avec elle, `agent-user` n'est proposé, enregistré ni exécuté que pour ces agents ;
+un agent neuf, qui n'a pas encore d'identifiant, ne l'est jamais. Sans elle, le comportement
+d'origine tient. La liste du déploiement garde le dernier mot : la clé ne rend `agent-user` à
+aucun agent si `allowedEnvironments` ne la permet pas.
+
+Le code vit dans
+[`packages/data-provider/src/snotra/statefulCode.ts`](packages/data-provider/src/snotra/statefulCode.ts)
+(schéma, portées permises d'un agent, défaut d'un agent neuf). Lignes d'appel : au serveur,
+[`packages/api/src/agents/workspace.ts`](packages/api/src/agents/workspace.ts)
+(`validateStatefulCodeEnvironment` reçoit l'identifiant de l'agent : création, mise à jour,
+duplication et restauration d'une version), [`api/server/controllers/agents/v1.js`](api/server/controllers/agents/v1.js)
+(identifiant d'une copie ou d'une version restaurée),
+[`packages/api/src/code/agent.ts`](packages/api/src/code/agent.ts) (`resolveAgentCodeFlags`
+refuse à l'exécution un agent hors liste en `agent-user`, lu par `withRequestCodeInputs`),
+[`packages/api/src/agents/initialize.ts`](packages/api/src/agents/initialize.ts) (même règle au
+démarrage d'un tour), [`api/server/routes/config.js`](api/server/routes/config.js) (la liste part au
+client sous `statefulCodeAgentUserAgentIds`) ; au client,
+[`client/src/components/SidePanel/Agents/AgentPanel.tsx`](client/src/components/SidePanel/Agents/AgentPanel.tsx)
+(défaut d'un agent neuf),
+[`client/src/components/SidePanel/Agents/Code/Settings.tsx`](client/src/components/SidePanel/Agents/Code/Settings.tsx)
+(portées proposées à l'agent ouvert),
+[`client/src/components/Nav/Settings/StatefulWorkspaceDefault.tsx`](client/src/components/Nav/Settings/StatefulWorkspaceDefault.tsx)
+(préférence du compte, qui ne vaut que pour un agent neuf).
+
+Limites assumées : un agent de la liste se crée d'abord dans une autre portée, puis passe en
+`agent-user` par une mise à jour, son identifiant n'existant qu'après la création. Un agent déjà
+enregistré en `agent-user` et retiré de la liste garde sa fiche, mais chaque tour est refusé
+avant le chargement de ses outils ; une modification qui ne touche pas à sa portée reste permise,
+comme l'origine le fait quand la liste du déploiement se resserre. Les identifiants de la liste
+partent dans la configuration de démarrage : ce ne sont pas des secrets, ils figurent déjà dans
+les adresses des agents.
+
+#### Scénario : un agent neuf reste en `conversation`
+
+- Étant donné `allowedEnvironments` qui permet `agent-user` et `conversation`, et `snotra.statefulCode.agentUserAgentIds` qui nomme l'agent SRE
+- Quand une personne, avec ou sans préférence de compte, crée un agent et active les sessions avec état
+- Alors l'agent prend `conversation`, `agent-user` ne lui est pas proposé, et l'écran « Espace par défaut » du compte ne le propose pas non plus
+
+Test : [`client/src/snotra/StatefulCodeAgentUser.spec.tsx`](client/src/snotra/StatefulCodeAgentUser.spec.tsx) (« keeps a new agent in conversation when it turns stateful sessions on », rouge sans le patch : l'agent prenait `agent-user` ; « starts on conversation and never offers agent-user ») ; [`packages/data-provider/src/snotra/statefulCode.snotra.spec.ts`](packages/data-provider/src/snotra/statefulCode.snotra.spec.ts) (« keeps a new agent in conversation when agent-user is reserved, whatever the preference » ; « gives agent-user, as upstream does, when no agent is reserved ») ; [`api/server/routes/__tests__/config.spec.js`](api/server/routes/__tests__/config.spec.js) (« sends the agents reserved to agent-user, and nothing when the yaml lists none ») ; non joué en navigateur
+
+#### Scénario : le serveur refuse d'enregistrer un agent hors liste en `agent-user`
+
+- Étant donné le même réglage
+- Quand une requête crée un agent en `agent-user`, ou fait passer en `agent-user` un agent hors liste
+- Alors la route répond 403 et n'enregistre rien ; l'agent SRE, lui, passe en `agent-user` ; un agent neuf en `conversation` se crée toujours
+
+Test : [`api/server/controllers/agents/v1.statefulCode.snotra.spec.js`](api/server/controllers/agents/v1.statefulCode.snotra.spec.js) (« refuses a new agent in agent-user and saves nothing » et « refuses to move an agent outside the list to agent-user », rouges sans le patch : 201 et 200 ; « moves the listed agent to agent-user »), par HTTP, les vrais gestionnaires des routes et une base en mémoire ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses a new agent, which has no id in the list yet » ; « reads the id of the agent being updated ») ; [`packages/data-provider/src/snotra/statefulCode.snotra.spec.ts`](packages/data-provider/src/snotra/statefulCode.snotra.spec.ts) (« refuses an empty list, an empty id or an unknown key »)
+
+#### Scénario : le serveur refuse d'exécuter un agent hors liste en `agent-user`
+
+- Étant donné un agent enregistré en `agent-user` qui n'est pas, ou plus, dans la liste
+- Quand un tour de conversation le lance
+- Alors le tour s'arrête avec l'erreur de portée non permise avant le chargement de ses outils ; l'agent SRE, lui, tourne sur la route avec état
+
+Test : [`packages/api/src/snotra/statefulCode.run.snotra.spec.ts`](packages/api/src/snotra/statefulCode.run.snotra.spec.ts) (« stops before any tool loads when the agent is not in the list », rouge sans le patch ; « runs the listed agent on the stateful route »), par le vrai `initializeAgent` ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses an agent saved in agent-user before the list left it out », par `withRequestCodeInputs`, la ligne d'appel des chargeurs d'outils)

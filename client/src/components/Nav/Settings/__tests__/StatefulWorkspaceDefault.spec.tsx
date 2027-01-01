@@ -25,6 +25,7 @@ jest.mock('~/hooks', () => ({
 }));
 
 jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: undefined }),
   useGetUserQuery: () => ({
     data: { personalization: { statefulCodeEnvironment: 'agent-user' } },
   }),

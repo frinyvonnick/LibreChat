@@ -640,6 +640,20 @@ describe('GET /api/config', () => {
       expect(response.body.codeWorkspaceRecoveryVersion).toBeUndefined();
     });
 
+    /** Fork (snotra) sre-espace-persistant: the builder offers `agent-user` to these agents only. */
+    it('sends the agents reserved to agent-user, and nothing when the yaml lists none', async () => {
+      mockGetAppConfig.mockResolvedValue({
+        ...baseAppConfig,
+        config: { snotra: { statefulCode: { agentUserAgentIds: ['agent_sre'] } } },
+      });
+      const reserved = await request(createApp(mockUser)).get('/api/config');
+      expect(reserved.body.statefulCodeAgentUserAgentIds).toEqual(['agent_sre']);
+
+      mockGetAppConfig.mockResolvedValue(baseAppConfig);
+      const open = await request(createApp(mockUser)).get('/api/config');
+      expect(open.body.statefulCodeAgentUserAgentIds).toBeUndefined();
+    });
+
     it('advertises enabled conversation moves regardless of decision activation', async () => {
       mockGetAppConfig.mockResolvedValue({
         ...baseAppConfig,

@@ -1814,6 +1814,7 @@ export async function initializeAgent(
     ),
     allowEnvironmentSelection:
       appConfig?.endpoints?.agents?.statefulCodeSessions?.allowEnvironmentSelection,
+    agentUserAgentIds: appConfig?.config?.snotra?.statefulCode?.agentUserAgentIds, // fork (snotra)
     inheritedEnvironments: runtime.codeWorkspaceInheritance,
     environments: configuredCodeEnvironments,
     implicitStatefulRouteAvailable: isImplicitStatefulCodeRouteAvailable(
