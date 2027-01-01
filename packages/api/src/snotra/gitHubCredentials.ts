@@ -1,19 +1,19 @@
 /**
  * Fork (snotra) sre-git-push: the « GitHub token » of the person's account, behind
  * `/api/snotra/github-credentials`. The token is saved encrypted with the person's other tool
- * credentials and never sent back: reading says only whether one is saved, and which
- * repositories it is attached to. Each value is checked here, at the border, in the shapes the
+ * credentials and never sent back: reading says only its state (nothing, saved, half
+ * saved, unreadable), and which repositories it is attached to. Each value is checked here, at the border, in the shapes the
  * executor accepts.
  */
 import { logger } from '@librechat/data-schemas';
 import type { Request, Response } from 'express';
-import type { ReadUserCredential } from './gitPush';
+import type { GitHubCredentialsInspection, ReadUserCredential } from './gitPush';
 import {
   GITHUB_CREDENTIALS_PLUGIN_KEY,
   GITHUB_REPOSITORIES_AUTH_FIELD,
   GITHUB_TOKEN_AUTH_FIELD,
   parseGitHubRepositories,
-  readGitHubCredentials,
+  inspectGitHubCredentials,
   isGitHubToken,
 } from './gitPush';
 
@@ -36,15 +36,33 @@ export type RemoveUserCredential = (
   pluginKey: string,
 ) => Promise<unknown>;
 
-export type GitHubCredentialsStatus = { saved: boolean; repositories: string[] };
+/** What the row of the account shows: the state, and the repositories when they can be read. */
+export type GitHubCredentialsStatus = {
+  state: 'none' | 'saved' | 'incomplete' | 'unreadable';
+  repositories: string[];
+};
 
 type AuthenticatedRequest = Request & { user?: { id?: string } };
+
+async function succeeded(operation: Promise<unknown>): Promise<boolean> {
+  try {
+    return !((await operation) instanceof Error);
+  } catch {
+    return false;
+  }
+}
 
 async function runAll(operations: Promise<unknown>[]): Promise<boolean> {
   const results = await Promise.allSettled(operations);
   return results.every(
     (result) => result.status === 'fulfilled' && !(result.value instanceof Error),
   );
+}
+
+function repositoriesOf(inspection: GitHubCredentialsInspection): string[] {
+  if (inspection.state === 'saved') return inspection.credentials.repositories;
+  if (inspection.state === 'incomplete') return inspection.repositories;
+  return [];
 }
 
 type Handler = (request: AuthenticatedRequest, response: Response) => Promise<void>;
@@ -67,10 +85,10 @@ export function createGitHubCredentialsHandlers(dependencies: {
     async read(request: AuthenticatedRequest, response: Response): Promise<void> {
       const userId = userIdOf(request, response);
       if (userId == null) return;
-      const credentials = await readGitHubCredentials(userId, dependencies.readUserCredential);
+      const inspection = await inspectGitHubCredentials(userId, dependencies.readUserCredential);
       const status: GitHubCredentialsStatus = {
-        saved: credentials != null,
-        repositories: credentials?.repositories ?? [],
+        state: inspection.state,
+        repositories: repositoriesOf(inspection),
       };
       response.status(200).json(status);
     },
@@ -88,28 +106,32 @@ export function createGitHubCredentialsHandlers(dependencies: {
         response.status(400).json({ error: 'invalid_repositories' });
         return;
       }
-      const saved = await runAll([
-        dependencies.saveUserCredential(
-          userId,
-          GITHUB_TOKEN_AUTH_FIELD,
-          GITHUB_CREDENTIALS_PLUGIN_KEY,
-          token,
-          request,
-        ),
-        dependencies.saveUserCredential(
-          userId,
-          GITHUB_REPOSITORIES_AUTH_FIELD,
-          GITHUB_CREDENTIALS_PLUGIN_KEY,
-          parsed.join(','),
-          request,
-        ),
-      ]);
+      // Repositories first: when the token write fails, no new token is left without them.
+      const saved =
+        (await succeeded(
+          dependencies.saveUserCredential(
+            userId,
+            GITHUB_REPOSITORIES_AUTH_FIELD,
+            GITHUB_CREDENTIALS_PLUGIN_KEY,
+            parsed.join(','),
+            request,
+          ),
+        )) &&
+        (await succeeded(
+          dependencies.saveUserCredential(
+            userId,
+            GITHUB_TOKEN_AUTH_FIELD,
+            GITHUB_CREDENTIALS_PLUGIN_KEY,
+            token,
+            request,
+          ),
+        ));
       if (!saved) {
         logger.error('[snotra:gitHubCredentials] GitHub credentials not saved');
         response.status(500).json({ error: 'not_saved' });
         return;
       }
-      const status: GitHubCredentialsStatus = { saved: true, repositories: parsed };
+      const status: GitHubCredentialsStatus = { state: 'saved', repositories: parsed };
       response.status(200).json(status);
     },
 
@@ -131,7 +153,7 @@ export function createGitHubCredentialsHandlers(dependencies: {
         response.status(500).json({ error: 'not_removed' });
         return;
       }
-      const status: GitHubCredentialsStatus = { saved: false, repositories: [] };
+      const status: GitHubCredentialsStatus = { state: 'none', repositories: [] };
       response.status(200).json(status);
     },
   };

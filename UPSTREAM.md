@@ -4330,7 +4330,25 @@ modèle), [`api/server/index.js`](api/server/index.js) (route),
 Limites assumées : le schéma gagne `git_push` sur `bash_tool`, l'outil que le modèle reçoit ; le
 `execute_code` d'origine n'est plus proposé au modèle. La carte d'accord reste au crochet de
 Snotra : son `matcher` doit couvrir `bash_tool` avant que le yaml nomme l'agent SRE dans
-`snotra.gitPush.agentIds`. Un `bash_tool` d'un projet attaché (le PC) ne reçoit pas ces champs.
+`snotra.gitPush.agentIds`. Un `bash_tool` d'un projet attaché (le PC) et `run_tools_with_bash` ne
+reçoivent pas ces champs. La route du jeton n'a pas de limiteur de débit : le fork n'en a pas de
+prêt pour une route de réglage du compte (ceux de `api/server/middleware/limiters` visent la
+connexion, les messages, les imports, les partages), la route des clés de fournisseur
+(`/api/keys`), de même nature, n'en a pas non plus ; chaque écriture est bornée par la session,
+la forme du jeton et le plafond de 20 dépôts.
+
+Le SDK : ce patch tient seul avec le SDK épinglé (`v4.2.31-snotra.5`). L'hôte retire `git_push`
+des agents hors liste (un paramètre d'hôte `undefined` écrase l'argument du modèle et sort du
+JSON), et sa permission pour un agent listé est le symbole
+`Symbol.for('librechat.snotra.gitPushAllowed')`, que `JSON.stringify` ignore : rien d'autre
+n'arrive dans le corps. Le fork du SDK, à partir de `v4.2.31-snotra.6`, lit ce symbole et retire
+lui-même `git_push`, `github_token` et `github_repositories` écrits par le modèle : une seconde
+barrière. Ordre des pushs : la branche `snotra` du SDK, puis son étiquette `v4.2.31-snotra.6` (la
+release construit l'archive), puis un commit d'ici qui épingle l'archive (`overrides` de
+`package.json`, puis `npm install --package-lock-only` pour l'empreinte de la release), puis la
+branche `snotra` d'ici. Cet épinglage n'est pas encore fait : l'empreinte n'existe qu'une fois la
+release construite, et un verrou qui ne suit pas `package.json` casse `npm ci`. Si cette branche
+part avant le SDK, rien ne casse : elle tourne sur `snotra.5`, avec la seule barrière de l'hôte.
 
 #### Scénario : seul un agent de la liste fait partir `git_push`
 
@@ -4338,7 +4356,9 @@ Snotra : son `matcher` doit couvrir `bash_tool` avant que le yaml nomme l'agent 
 - Quand le modèle écrit `git_push` (`repository`, `branch`, `commit`, `directory`) dans son appel
 - Alors le corps de `/exec` porte ce `git_push` pour l'agent SRE, et ne le porte pas pour un autre agent, ni pour aucun agent sans la clé `snotra.gitPush`
 
-Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends to /exec the git_push written by a listed agent » ; « drops the git_push written by an agent outside the list », rouge sans le patch avec le SDK `v4.2.31-snotra.5` : le champ partait ; « drops git_push for every agent when snotra.gitPush is not set ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list, an empty id or an unknown key ») ; le push vers GitHub : non vérifié ici (exécuteur de Snotra et carte d'Yvonnick)
+- Et le corps ne porte aucun drapeau de permission, quel que soit l'agent ; l'agent pris en compte est celui dont les outils se chargent, pas l'agent principal de la conversation
+
+Test : [`api/server/services/__tests__/ToolService.gitPush.snotra.spec.js`](api/server/services/__tests__/ToolService.gitPush.snotra.spec.js) (« sends the git_push of the listed agent, with the saved token and repositories » ; « drops the git_push of an agent outside the list, even when the main agent is listed »), par `loadToolsForExecution` et le `bash_tool` du SDK installé, rouge si l'étalement manque ou s'il prend l'agent principal ; [`api/app/clients/tools/util/handleTools.gitPush.snotra.test.js`](api/app/clients/tools/util/handleTools.gitPush.snotra.test.js) (mêmes noms), par `loadTools` et le `execute_code` du SDK ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends to /exec the git_push written by a listed agent » ; « sends no permission flag to /exec, only the fields the executor reads » ; « drops the git_push written by an agent outside the list », rouge sans le patch avec le SDK `v4.2.31-snotra.5` : le champ partait ; « drops git_push for every agent when snotra.gitPush is not set ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list, an empty id or an unknown key ») ; le push vers GitHub : non vérifié ici (exécuteur de Snotra et carte d'Yvonnick)
 
 #### Scénario : le modèle de l'agent SRE connaît `git_push`
 
@@ -4353,13 +4373,14 @@ Test : [`packages/api/src/snotra/gitPush.run.snotra.spec.ts`](packages/api/src/s
 - Étant donné une personne qui a enregistré un jeton et ses dépôts dans son compte
 - Quand un de ses agents lance `bash_tool` ou `execute_code`
 - Alors le corps de `/exec` porte son jeton et ses dépôts ; un jeton ou des dépôts écrits par le modèle ne partent jamais ; un jeton enregistré hors forme, ou un stockage illisible, fait partir l'appel sans jeton
+- Et `run_tools_with_bash` ne reçoit ni le jeton, ni les dépôts, ni la permission de pousser
 
-Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends the token and repositories saved in the person account, for any agent » ; « never sends a token or repositories written by the model » ; « sends nothing when the saved token or repositories are out of shape » ; « sends nothing, and fails no call, when the store cannot be read »)
+Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends the token and repositories saved in the person account, for any agent » ; « never sends a token or repositories written by the model » ; « sends nothing when the saved token or repositories are out of shape » ; « sends nothing, and fails no call, when the store cannot be read ») ; [`api/server/services/__tests__/ToolService.gitPush.snotra.spec.js`](api/server/services/__tests__/ToolService.gitPush.snotra.spec.js) (« gives run_tools_with_bash neither the token nor the push permission », qui lit les arguments remis à `createContextProgrammaticBashTool` ; son corps `/exec` n'est pas lu)
 
 #### Scénario : la personne enregistre, voit et retire son jeton GitHub
 
 - Étant donné la page « Compte » des réglages
 - Quand la personne saisit un jeton et ses dépôts, puis enregistre ; ou retire un jeton enregistré
-- Alors le jeton est gardé chiffré à son nom, la ligne dit seulement quels dépôts il couvre et ne le renvoie jamais ; un jeton ou un dépôt hors de la forme de l'exécuteur est refusé avec sa raison, et rien n'est enregistré ; un stockage en échec répond une erreur, jamais un succès
+- Alors le jeton est gardé chiffré à son nom, derrière la session ; la ligne dit son état (aucun, enregistré, incomplet, illisible), quels dépôts il couvre, et ne le renvoie jamais ; le champ des dépôts est prérempli ; « Retirer » paraît dès qu'une valeur existe ; un jeton ou un dépôt hors de la forme de l'exécuteur est refusé avec sa raison, et rien n'est enregistré ; un stockage en échec répond une erreur, jamais un succès, et ne laisse pas de nouveau jeton sans ses dépôts ; une lecture en échec s'affiche comme telle, jamais comme « aucun jeton »
 
-Test : [`packages/api/src/snotra/gitHubCredentials.snotra.spec.ts`](packages/api/src/snotra/gitHubCredentials.snotra.spec.ts) (« saves the token and repositories encrypted under the person, and never sends the token back » ; « refuses a token or repositories out of the executor shapes, and saves nothing » ; « answers an error, never a success, when the store does not save » ; « removes both values of the person ») ; [`client/src/snotra/GitHubCredentials.spec.tsx`](client/src/snotra/GitHubCredentials.spec.tsx) (« says no token is saved, then saves the typed token and repositories » ; « shows the attached repositories of a saved token, and removes it » ; « says the token was refused, and keeps what was typed ») ; non joué en navigateur
+Test : [`api/server/routes/__tests__/snotraGitHubCredentials.spec.js`](api/server/routes/__tests__/snotraGitHubCredentials.spec.js) (« refuses every verb without a session, and touches no stored value », rouge si le routeur perd `requireJwtAuth`, remplacé dans le test par un substitut qui exige un en-tête ; « stores the token encrypted, reads it back as saved, and never returns it », avec le vrai `PluginService` et son vrai chiffrement sur un stockage en mémoire) ; [`packages/api/src/snotra/gitHubCredentials.snotra.spec.ts`](packages/api/src/snotra/gitHubCredentials.snotra.spec.ts) (« tells nothing saved, a half-saved pair and an unreadable store apart » ; « refuses a token or repositories out of the executor shapes, and saves nothing » ; « writes no token when the repositories are not saved, and answers an error » ; « answers an error, never a success, when the token or a removal is not saved ») ; [`client/src/snotra/GitHubCredentials.spec.tsx`](client/src/snotra/GitHubCredentials.spec.tsx) (« shows the attached repositories of a saved token, and removes it » ; « says a half-saved token is incomplete, prefills its repositories and offers to remove it » ; « says the saved token cannot be read, and offers to remove it » ; « says the state could not be loaded when the read fails, never « no token » » ; « says the token was refused, and keeps what was typed ») ; non joué en navigateur

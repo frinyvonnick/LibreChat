@@ -94,6 +94,13 @@ describe('sre-git-push: the sandbox call of an agent (fork snotra)', () => {
     expect(body.git_push).toEqual(gitPush);
   });
 
+  it('sends no permission flag to /exec, only the fields the executor reads', async () => {
+    const body = await bashCall(sreAgentId, savedCredentials, { git_push: gitPush });
+    expect(Object.keys(body).sort()).toEqual(
+      ['code', 'git_push', 'github_repositories', 'github_token', 'lang'].sort(),
+    );
+  });
+
   it('drops the git_push written by an agent outside the list', async () => {
     const body = await bashCall(otherAgentId, savedCredentials, { git_push: gitPush });
     expect('git_push' in body).toBe(false);
@@ -163,11 +170,8 @@ describe('sre-git-push: the saved credentials (fork snotra)', () => {
         throw new Error('decryption failed');
       },
     });
-    expect(params).toEqual({
-      gitPush: true,
-      github_token: undefined,
-      github_repositories: undefined,
-    });
+    expect(params.github_token).toBeUndefined();
+    expect(params.github_repositories).toBeUndefined();
   });
 });
 

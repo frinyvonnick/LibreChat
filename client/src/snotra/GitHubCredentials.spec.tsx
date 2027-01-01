@@ -35,8 +35,8 @@ describe('the GitHub token of the account (fork snotra sre-git-push)', () => {
   });
 
   test('says no token is saved, then saves the typed token and repositories', async () => {
-    mockRequest.get.mockResolvedValue({ saved: false, repositories: [] });
-    mockRequest.put.mockResolvedValue({ saved: true, repositories: ['frinyvonnick/Snotra'] });
+    mockRequest.get.mockResolvedValue({ state: 'none', repositories: [] });
+    mockRequest.put.mockResolvedValue({ state: 'saved', repositories: ['frinyvonnick/Snotra'] });
     renderCredentials();
 
     expect(await screen.findByText('com_snotra_github_token_none')).toBeInTheDocument();
@@ -59,11 +59,14 @@ describe('the GitHub token of the account (fork snotra sre-git-push)', () => {
   });
 
   test('shows the attached repositories of a saved token, and removes it', async () => {
-    mockRequest.get.mockResolvedValue({ saved: true, repositories: ['frinyvonnick/Snotra'] });
-    mockRequest.delete.mockResolvedValue({ saved: false, repositories: [] });
+    mockRequest.get.mockResolvedValue({ state: 'saved', repositories: ['frinyvonnick/Snotra'] });
+    mockRequest.delete.mockResolvedValue({ state: 'none', repositories: [] });
     renderCredentials();
 
     expect(await screen.findByText('frinyvonnick/Snotra')).toBeInTheDocument();
+    expect(screen.getByLabelText('com_snotra_github_repositories_label')).toHaveValue(
+      'frinyvonnick/Snotra',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'com_snotra_github_token_remove' }));
 
     await waitFor(() => expect(mockRequest.delete).toHaveBeenCalledWith(GITHUB_CREDENTIALS_PATH));
@@ -71,7 +74,7 @@ describe('the GitHub token of the account (fork snotra sre-git-push)', () => {
   });
 
   test('says the token was refused, and keeps what was typed', async () => {
-    mockRequest.get.mockResolvedValue({ saved: false, repositories: [] });
+    mockRequest.get.mockResolvedValue({ state: 'none', repositories: [] });
     mockRequest.put.mockRejectedValue({
       response: { status: 400, data: { error: 'invalid_token' } },
     });
@@ -88,5 +91,34 @@ describe('the GitHub token of the account (fork snotra sre-git-push)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('com_snotra_github_token_invalid');
     expect(screen.getByLabelText('com_snotra_github_token_label')).toHaveValue('short');
+  });
+
+  test('says a half-saved token is incomplete, prefills its repositories and offers to remove it', async () => {
+    mockRequest.get.mockResolvedValue({ state: 'incomplete', repositories: ['owner/name'] });
+    renderCredentials();
+
+    expect(await screen.findByText('com_snotra_github_token_incomplete')).toBeInTheDocument();
+    expect(screen.getByLabelText('com_snotra_github_repositories_label')).toHaveValue('owner/name');
+    expect(
+      screen.getByRole('button', { name: 'com_snotra_github_token_remove' }),
+    ).toBeInTheDocument();
+  });
+
+  test('says the saved token cannot be read, and offers to remove it', async () => {
+    mockRequest.get.mockResolvedValue({ state: 'unreadable', repositories: [] });
+    renderCredentials();
+
+    expect(await screen.findByText('com_snotra_github_token_unreadable')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'com_snotra_github_token_remove' }),
+    ).toBeInTheDocument();
+  });
+
+  test('says the state could not be loaded when the read fails, never « no token »', async () => {
+    mockRequest.get.mockRejectedValue({ response: { status: 500 } });
+    renderCredentials();
+
+    expect(await screen.findByText('com_snotra_github_token_load_error')).toBeInTheDocument();
+    expect(screen.queryByText('com_snotra_github_token_none')).not.toBeInTheDocument();
   });
 });

@@ -6,7 +6,8 @@
  *
  * - `snotra.gitPush.agentIds` names the agents whose `git_push` argument reaches `/exec`. For any
  *   other agent the argument is dropped, whatever the SDK version: the host parameters come last
- *   in the body, and an `undefined` field leaves the JSON.
+ *   in the body, and an `undefined` field leaves the JSON. A listed agent gets the SDK's
+ *   permission, {@link GIT_PUSH_ALLOWED}.
  * - The person's token and attached repositories go in the body of every sandbox call of that
  *   person (`github_token`, `github_repositories`), for the read relay as for the push. A token or
  *   repositories written by the model never do.
@@ -25,6 +26,12 @@ export const GITHUB_TOKEN_AUTH_FIELD = 'SNOTRA_GITHUB_TOKEN';
 export const GITHUB_REPOSITORIES_AUTH_FIELD = 'SNOTRA_GITHUB_REPOSITORIES';
 /** Repositories attached to a token, at most; the executor refuses more. */
 export const GITHUB_REPOSITORIES_MAX = 20;
+/**
+ * The SDK's permission for an agent's `git_push` (`GIT_PUSH_ALLOWED` of the SDK fork, from
+ * `v4.2.31-snotra.6`). A registered symbol: `JSON.stringify` drops it, so an older SDK that
+ * spreads every host parameter into the body never sends it.
+ */
+export const GIT_PUSH_ALLOWED: unique symbol = Symbol.for('librechat.snotra.gitPushAllowed');
 /** Length of the commit SHA the executor accepts. */
 const COMMIT_SHA_LENGTH = 40;
 
@@ -68,43 +75,73 @@ export function parseGitHubRepositories(value: unknown): string[] | undefined {
   return repositories.every(isRepository) ? repositories : undefined;
 }
 
+type CredentialRead =
+  | { kind: 'absent' }
+  | { kind: 'value'; value: string }
+  | { kind: 'unreadable' };
+
 async function readCredential(
   readUserCredential: ReadUserCredential,
   userId: string,
   authField: string,
-): Promise<string | null> {
+): Promise<CredentialRead> {
   try {
-    return await readUserCredential(userId, authField, true, GITHUB_CREDENTIALS_PLUGIN_KEY);
+    const value = await readUserCredential(userId, authField, true, GITHUB_CREDENTIALS_PLUGIN_KEY);
+    return value == null ? { kind: 'absent' } : { kind: 'value', value };
   } catch (error) {
-    if ((error as { code?: string })?.code !== 'PLUGIN_AUTH_NOT_FOUND') {
-      logger.warn('[snotra:gitPush] GitHub credential unreadable; the call goes without it', {
-        authField,
-        message: (error as Error)?.message,
-      });
-    }
-    return null;
+    if ((error as { code?: string })?.code === 'PLUGIN_AUTH_NOT_FOUND') return { kind: 'absent' };
+    logger.warn('[snotra:gitPush] GitHub credential unreadable', {
+      authField,
+      message: (error as Error)?.message,
+    });
+    return { kind: 'unreadable' };
   }
 }
 
-/** The person's saved token and repositories, or `undefined` when either is missing or out of shape. */
+/**
+ * What the person's account holds: nothing; a token and repositories in the executor's shapes;
+ * only one of them, or one out of shape (`incomplete`); or a store that could not be read.
+ */
+export type GitHubCredentialsInspection =
+  | { state: 'none' }
+  | { state: 'saved'; credentials: GitHubCredentials }
+  | { state: 'incomplete'; repositories: string[] }
+  | { state: 'unreadable' };
+
+export async function inspectGitHubCredentials(
+  userId: string,
+  readUserCredential: ReadUserCredential,
+): Promise<GitHubCredentialsInspection> {
+  const [token, repositoryList] = await Promise.all([
+    readCredential(readUserCredential, userId, GITHUB_TOKEN_AUTH_FIELD),
+    readCredential(readUserCredential, userId, GITHUB_REPOSITORIES_AUTH_FIELD),
+  ]);
+  if (token.kind === 'unreadable' || repositoryList.kind === 'unreadable') {
+    return { state: 'unreadable' };
+  }
+  if (token.kind === 'absent' && repositoryList.kind === 'absent') return { state: 'none' };
+  const repositories =
+    repositoryList.kind === 'value' ? parseGitHubRepositories(repositoryList.value) : undefined;
+  if (token.kind === 'value' && isGitHubToken(token.value) && repositories != null) {
+    return { state: 'saved', credentials: { token: token.value, repositories } };
+  }
+  return { state: 'incomplete', repositories: repositories ?? [] };
+}
+
+/** The person's saved token and repositories, or `undefined` unless both are saved and in shape. */
 export async function readGitHubCredentials(
   userId: string | undefined,
   readUserCredential: ReadUserCredential,
 ): Promise<GitHubCredentials | undefined> {
   if (userId == null || userId === '') return undefined;
-  const [token, repositoryList] = await Promise.all([
-    readCredential(readUserCredential, userId, GITHUB_TOKEN_AUTH_FIELD),
-    readCredential(readUserCredential, userId, GITHUB_REPOSITORIES_AUTH_FIELD),
-  ]);
-  if (token == null && repositoryList == null) return undefined;
-  const repositories = parseGitHubRepositories(repositoryList);
-  if (!isGitHubToken(token) || repositories == null) {
-    logger.warn(
-      '[snotra:gitPush] saved GitHub credentials out of shape; the call goes without them',
-    );
-    return undefined;
+  const inspection = await inspectGitHubCredentials(userId, readUserCredential);
+  if (inspection.state === 'saved') return inspection.credentials;
+  if (inspection.state !== 'none') {
+    logger.warn('[snotra:gitPush] GitHub credentials not usable; the call goes without them', {
+      state: inspection.state,
+    });
   }
-  return { token, repositories };
+  return undefined;
 }
 
 export function isGitPushAgent(
@@ -124,10 +161,10 @@ export async function resolveGitExecutionParams(params: {
   userId: string | undefined;
   config: Partial<TGitPushConfig> | undefined;
   readUserCredential: ReadUserCredential;
-}): Promise<Record<string, unknown>> {
+}): Promise<Record<PropertyKey, unknown>> {
   const credentials = await readGitHubCredentials(params.userId, params.readUserCredential);
   const push = isGitPushAgent(params.agentId, params.config)
-    ? { gitPush: true }
+    ? { [GIT_PUSH_ALLOWED]: true }
     : { git_push: undefined };
   return {
     ...push,

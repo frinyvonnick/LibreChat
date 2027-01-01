@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { request } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Input, Label, SecretInput, Spinner } from '@librechat/client';
@@ -10,12 +10,22 @@ import { useLocalize } from '~/hooks';
  * Fork (snotra) sre-git-push: the « GitHub token » of the account. The token goes to the sandbox
  * executor with each code call, never into the sandbox, and lets it clone the attached
  * repositories (and, for the SRE agent, push a sre/ branch under an approval card). The server
- * never sends the token back: the row says only whether one is saved, and for which repositories.
+ * never sends the token back: the row says only its state (none, saved, half saved, unreadable),
+ * and for which repositories.
  */
 export const GITHUB_CREDENTIALS_PATH = '/api/snotra/github-credentials';
 const QUERY_KEY = ['snotraGitHubCredentials'];
 
-type GitHubCredentialsStatus = { saved: boolean; repositories: string[] };
+type GitHubCredentialsStatus = {
+  state: 'none' | 'saved' | 'incomplete' | 'unreadable';
+  repositories: string[];
+};
+
+const stateKeys: Record<Exclude<GitHubCredentialsStatus['state'], 'saved'>, TranslationKeys> = {
+  none: 'com_snotra_github_token_none',
+  incomplete: 'com_snotra_github_token_incomplete',
+  unreadable: 'com_snotra_github_token_unreadable',
+};
 
 const errorKeys: Record<string, TranslationKeys> = {
   invalid_token: 'com_snotra_github_token_invalid',
@@ -38,6 +48,10 @@ export default function GitHubCredentials() {
     QUERY_KEY,
     () => request.get(GITHUB_CREDENTIALS_PATH) as Promise<GitHubCredentialsStatus>,
   );
+  const savedRepositories = status.data?.repositories.join(', ');
+  useEffect(() => {
+    if (savedRepositories != null) setRepositories(savedRepositories);
+  }, [savedRepositories]);
   const onSuccess = (next: GitHubCredentialsStatus) => {
     queryClient.setQueryData(QUERY_KEY, next);
     setErrorKey(undefined);
@@ -65,13 +79,21 @@ export default function GitHubCredentials() {
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <Label variant="row">{localize('com_snotra_github_token_title')}</Label>
-          <p className="text-text-secondary text-xs">
-            {status.data?.saved === true
-              ? status.data.repositories.join(', ')
-              : localize('com_snotra_github_token_none')}
-          </p>
+          {status.isError ? (
+            <p className="text-text-destructive text-xs" role="alert">
+              {localize('com_snotra_github_token_load_error')}
+            </p>
+          ) : (
+            status.data != null && (
+              <p className="text-text-secondary text-xs">
+                {status.data.state === 'saved'
+                  ? status.data.repositories.join(', ')
+                  : localize(stateKeys[status.data.state])}
+              </p>
+            )
+          )}
         </div>
-        {status.data?.saved === true && (
+        {status.data != null && status.data.state !== 'none' && (
           <Button type="button" variant="outline" disabled={busy} onClick={() => remove.mutate()}>
             {localize('com_snotra_github_token_remove')}
           </Button>

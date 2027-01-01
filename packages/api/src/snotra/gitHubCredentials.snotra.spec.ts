@@ -8,6 +8,12 @@ import {
 } from './gitPush';
 import { createGitHubCredentialsHandlers } from './gitHubCredentials';
 
+/**
+ * The handlers behind `/api/snotra/github-credentials`, over an in-memory credential store. The
+ * encryption belongs to the store the route passes (`PluginService`), and `requireJwtAuth` to the
+ * route: neither is exercised here.
+ */
+
 /** A placeholder in the executor's token shape; never a real token. */
 const token = `placeholder_${'t'.repeat(20)}`;
 
@@ -28,7 +34,25 @@ function memoryStore() {
   const remove: RemoveUserCredential = async (userId, authField, _all, pluginKey) => {
     values.delete(key(userId, authField, pluginKey));
   };
-  return { values, key, read, save, remove };
+  const tokenKey = key('user-1', GITHUB_TOKEN_AUTH_FIELD, GITHUB_CREDENTIALS_PLUGIN_KEY);
+  const repositoriesKey = key(
+    'user-1',
+    GITHUB_REPOSITORIES_AUTH_FIELD,
+    GITHUB_CREDENTIALS_PLUGIN_KEY,
+  );
+  return { values, tokenKey, repositoriesKey, read, save, remove };
+}
+
+function handlersOver(
+  store: ReturnType<typeof memoryStore>,
+  overrides: Partial<Parameters<typeof createGitHubCredentialsHandlers>[0]> = {},
+) {
+  return createGitHubCredentialsHandlers({
+    readUserCredential: store.read,
+    saveUserCredential: store.save,
+    removeUserCredential: store.remove,
+    ...overrides,
+  });
 }
 
 function call(userId: string | undefined, body?: unknown) {
@@ -47,14 +71,16 @@ function call(userId: string | undefined, body?: unknown) {
   return { request, response, sent };
 }
 
-describe('sre-git-push: the GitHub token of the account (fork snotra)', () => {
-  it('saves the token and repositories encrypted under the person, and never sends the token back', async () => {
+async function readStatus(handlers: ReturnType<typeof handlersOver>, userId: string | undefined) {
+  const read = call(userId);
+  await handlers.read(read.request, read.response);
+  return read.sent;
+}
+
+describe('sre-git-push: the handlers of the account GitHub token (fork snotra)', () => {
+  it('hands the token and repositories to the store under the person, and never sends the token back', async () => {
     const store = memoryStore();
-    const handlers = createGitHubCredentialsHandlers({
-      readUserCredential: store.read,
-      saveUserCredential: store.save,
-      removeUserCredential: store.remove,
-    });
+    const handlers = handlersOver(store);
     const saved = call('user-1', {
       token,
       repositories: 'frinyvonnick/Snotra, frinyvonnick/Snotra',
@@ -62,37 +88,63 @@ describe('sre-git-push: the GitHub token of the account (fork snotra)', () => {
     await handlers.save(saved.request, saved.response);
     expect(saved.sent).toEqual({
       status: 200,
-      body: { saved: true, repositories: ['frinyvonnick/Snotra'] },
+      body: { state: 'saved', repositories: ['frinyvonnick/Snotra'] },
     });
-    expect(
-      store.values.get(store.key('user-1', GITHUB_TOKEN_AUTH_FIELD, GITHUB_CREDENTIALS_PLUGIN_KEY)),
-    ).toBe(token);
-    expect(
-      store.values.get(
-        store.key('user-1', GITHUB_REPOSITORIES_AUTH_FIELD, GITHUB_CREDENTIALS_PLUGIN_KEY),
-      ),
-    ).toBe('frinyvonnick/Snotra');
+    expect(store.values.get(store.tokenKey)).toBe(token);
+    expect(store.values.get(store.repositoriesKey)).toBe('frinyvonnick/Snotra');
 
-    const read = call('user-1');
-    await handlers.read(read.request, read.response);
-    expect(read.sent).toEqual({
+    const read = await readStatus(handlers, 'user-1');
+    expect(read).toEqual({
       status: 200,
-      body: { saved: true, repositories: ['frinyvonnick/Snotra'] },
+      body: { state: 'saved', repositories: ['frinyvonnick/Snotra'] },
     });
-    expect(JSON.stringify(read.sent)).not.toContain(token);
+    expect(JSON.stringify(read)).not.toContain(token);
+    expect((await readStatus(handlers, 'user-2')).body).toEqual({
+      state: 'none',
+      repositories: [],
+    });
+  });
 
-    const other = call('user-2');
-    await handlers.read(other.request, other.response);
-    expect(other.sent.body).toEqual({ saved: false, repositories: [] });
+  it('tells nothing saved, a half-saved pair and an unreadable store apart', async () => {
+    const store = memoryStore();
+    expect((await readStatus(handlersOver(store), 'user-1')).body).toEqual({
+      state: 'none',
+      repositories: [],
+    });
+
+    store.values.set(store.tokenKey, token);
+    expect((await readStatus(handlersOver(store), 'user-1')).body).toEqual({
+      state: 'incomplete',
+      repositories: [],
+    });
+
+    store.values.delete(store.tokenKey);
+    store.values.set(store.repositoriesKey, 'owner/name');
+    expect((await readStatus(handlersOver(store), 'user-1')).body).toEqual({
+      state: 'incomplete',
+      repositories: ['owner/name'],
+    });
+
+    store.values.set(store.tokenKey, 'short');
+    expect((await readStatus(handlersOver(store), 'user-1')).body).toEqual({
+      state: 'incomplete',
+      repositories: ['owner/name'],
+    });
+
+    const unreadable = handlersOver(store, {
+      readUserCredential: async () => {
+        throw new Error('decryption failed');
+      },
+    });
+    expect((await readStatus(unreadable, 'user-1')).body).toEqual({
+      state: 'unreadable',
+      repositories: [],
+    });
   });
 
   it('refuses a token or repositories out of the executor shapes, and saves nothing', async () => {
     const store = memoryStore();
-    const handlers = createGitHubCredentialsHandlers({
-      readUserCredential: store.read,
-      saveUserCredential: store.save,
-      removeUserCredential: store.remove,
-    });
+    const handlers = handlersOver(store);
     for (const [body, error] of [
       [{ token: 'short', repositories: 'owner/name' }, 'invalid_token'],
       [{ token: `${token} x`, repositories: 'owner/name' }, 'invalid_token'],
@@ -108,16 +160,33 @@ describe('sre-git-push: the GitHub token of the account (fork snotra)', () => {
     expect(store.values.size).toBe(0);
   });
 
-  it('answers an error, never a success, when the store does not save', async () => {
+  it('writes no token when the repositories are not saved, and answers an error', async () => {
     const store = memoryStore();
-    const handlers = createGitHubCredentialsHandlers({
-      readUserCredential: store.read,
-      saveUserCredential: async () => new Error('encryption failed'),
+    const handlers = handlersOver(store, {
+      saveUserCredential: async (userId, authField, pluginKey, value, request) =>
+        authField === GITHUB_REPOSITORIES_AUTH_FIELD
+          ? new Error('database down')
+          : store.save(userId, authField, pluginKey, value, request),
+    });
+    const saved = call('user-1', { token, repositories: 'owner/name' });
+    await handlers.save(saved.request, saved.response);
+    expect(saved.sent).toEqual({ status: 500, body: { error: 'not_saved' } });
+    expect(store.values.has(store.tokenKey)).toBe(false);
+  });
+
+  it('answers an error, never a success, when the token or a removal is not saved', async () => {
+    const store = memoryStore();
+    const handlers = handlersOver(store, {
+      saveUserCredential: async (userId, authField, pluginKey, value, request) =>
+        authField === GITHUB_TOKEN_AUTH_FIELD
+          ? new Error('encryption failed')
+          : store.save(userId, authField, pluginKey, value, request),
       removeUserCredential: async () => new Error('database down'),
     });
     const saved = call('user-1', { token, repositories: 'owner/name' });
     await handlers.save(saved.request, saved.response);
     expect(saved.sent).toEqual({ status: 500, body: { error: 'not_saved' } });
+    expect(store.values.has(store.tokenKey)).toBe(false);
     const removed = call('user-1');
     await handlers.remove(removed.request, removed.response);
     expect(removed.sent).toEqual({ status: 500, body: { error: 'not_removed' } });
@@ -125,27 +194,20 @@ describe('sre-git-push: the GitHub token of the account (fork snotra)', () => {
 
   it('removes both values of the person', async () => {
     const store = memoryStore();
-    const handlers = createGitHubCredentialsHandlers({
-      readUserCredential: store.read,
-      saveUserCredential: store.save,
-      removeUserCredential: store.remove,
-    });
+    const handlers = handlersOver(store);
     const saved = call('user-1', { token, repositories: 'owner/name' });
     await handlers.save(saved.request, saved.response);
     const removed = call('user-1');
     await handlers.remove(removed.request, removed.response);
-    expect(removed.sent).toEqual({ status: 200, body: { saved: false, repositories: [] } });
+    expect(removed.sent).toEqual({ status: 200, body: { state: 'none', repositories: [] } });
     expect(store.values.size).toBe(0);
   });
 
-  it('answers 401 without a signed-in person', async () => {
-    const handlers = createGitHubCredentialsHandlers({
-      readUserCredential: memoryStore().read,
-      saveUserCredential: memoryStore().save,
-      removeUserCredential: memoryStore().remove,
+  it('the handlers answer 401 when the request carries no person', async () => {
+    const handlers = handlersOver(memoryStore());
+    expect(await readStatus(handlers, undefined)).toEqual({
+      status: 401,
+      body: { error: 'unauthenticated' },
     });
-    const read = call(undefined);
-    await handlers.read(read.request, read.response);
-    expect(read.sent).toEqual({ status: 401, body: { error: 'unauthenticated' } });
   });
 });
