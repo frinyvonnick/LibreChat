@@ -127,7 +127,12 @@ describe('agent-user as the account default', () => {
       personalization: { statefulCodeEnvironment },
     });
     const handler = createUserPreferencesHandler({ updateStatefulCodeEnvironment });
-    const response = {
+    interface RecordedResponse {
+      statusCode: number;
+      status: jest.Mock<RecordedResponse, [number]>;
+      json: jest.Mock<RecordedResponse, []>;
+    }
+    const response: RecordedResponse = {
       statusCode: 200,
       status: jest.fn((statusCode: number) => {
         response.statusCode = statusCode;
