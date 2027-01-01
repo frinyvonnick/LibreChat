@@ -4307,9 +4307,9 @@ Slug : sre-git-push
 
 Tranche 1 de `docs/reference/spec-sre-depot-git.md` de Snotra, et la part du fork de la tranche 5
 de `docs/reference/spec-sandbox-gate-snotra.md` (« Jeton par compte ») : l'exécuteur de Snotra
-pousse vers une branche `sre/<sujet>`, ou vers `main` pour la mise en prod, le commit testé dans le bac quand le corps de `/exec` porte
-`git_push`, avec le jeton GitHub de la personne et ses dépôts rattachés (`github_token`,
-`github_repositories`), qu'il garde hors du bac. LibreChat d'origine n'a ni champ pour ce jeton
+pousse vers une branche `sre/<sujet>`, ou vers `main` pour la mise en prod, le commit testé dans
+le bac quand le corps de `/exec` porte `git_push`, avec le jeton GitHub de la personne et ses
+dépôts rattachés (`github_token`, `github_repositories`), qu'il garde hors du bac. LibreChat d'origine n'a ni champ pour ce jeton
 ni liste d'agents qui peuvent pousser ; et `bash_tool` recopie dans le corps tout argument du
 modèle, qu'un schéma JSON ne retire pas : sans ce patch, tout agent pourrait envoyer `git_push`.
 Un crochet d'approbation du yaml peut refuser un appel, mais il ne peut ni ajouter le jeton au
@@ -4372,12 +4372,12 @@ Test : [`packages/api/src/snotra/gitPush.run.snotra.spec.ts`](packages/api/src/s
 
 - Étant donné le `bash_tool` que voit le modèle de l'agent SRE
 - Quand on confronte le motif de `git_push.branch` à des noms de branche
-- Alors `main`, `sre/x` et `sre/fix-relay` passent ; `dev`, `snotra`, `mainline`, `main/x`, `sre/` et `sre/Fix` sont refusés
-- Et la description dit que `main` vaut mise en prod, en avance rapide depuis `origin/main` seulement, chaque commit ayant pour auteur `agent-sre@snotra.invalid`, et que l'aperçu liste alors les commits au-dessus de `main`
+- Alors `main`, `sre/x` et `sre/fix-relay` passent ; `dev`, `snotra`, `mainline`, `main/x`, `origin/main`, `xmain`, `sre/`, `sre/Fix` et `x/sre/y` sont refusés (le motif est ancré au début comme à la fin)
+- Et la description dit que `main` vaut mise en prod, en avance rapide depuis `origin/main` seulement, et que l'aperçu liste alors les commits au-dessus de `main`
 
 Le motif du schéma guide le modèle ; ce qui tient vraiment, c'est l'exécuteur de Snotra (branche
-`sre-push-prod`, `docs/reference/spec-sre-depot-git.md`) : il refuse `main` hors avance rapide
-depuis la pointe signée et tout commit d'un autre auteur. Le fork du SDK ne recopie pas le motif
+`sre-push-prod`, `docs/reference/spec-sre-depot-git.md`) : il refuse vers `main` tout push qui
+n'est pas une avance rapide depuis la pointe signée. Le fork du SDK ne recopie pas le motif
 (`src/snotra/gitPushWireFields.ts` ne lit que le nom du champ) : rien à y changer. Ordre : le lot
 de Snotra d'abord ; ce patch seul ne pousse rien de plus, un exécuteur ancien refuse `main`.
 

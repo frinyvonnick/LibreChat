@@ -177,11 +177,10 @@ export async function resolveGitExecutionParams(params: {
 /** The description of `git_push` the model reads: the two calls of a push. */
 const GIT_PUSH_DESCRIPTION = [
   'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic>, or on',
-  'main to ship to production (fast-forward from origin/main only, every commit authored by',
-  'agent-sre@snotra.invalid), of a repository attached to the person token. First call with',
-  'repository, branch, commit and directory only: the executor returns a preview of the commits',
-  'above dev, or above main for main, and a git_push',
-  'line; nothing is pushed. To push, call again with that git_push line',
+  'main to ship to production (fast-forward from origin/main only), of a repository attached to',
+  'the person token. First call with repository, branch, commit and directory only: the executor',
+  'returns a preview of the commits above dev, or above main for main, and a git_push line;',
+  'nothing is pushed. To push, call again with that git_push line',
   'exactly as returned: the person approves on a card, then the executor pushes. In a call that',
   'carries git_push, the command is not run.',
 ].join(' ');

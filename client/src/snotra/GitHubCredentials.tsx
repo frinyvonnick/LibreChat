@@ -9,9 +9,9 @@ import { useLocalize } from '~/hooks';
 /**
  * Fork (snotra) sre-git-push: the « GitHub token » of the account. The token goes to the sandbox
  * executor with each code call, never into the sandbox, and lets it clone the attached
- * repositories (and, for the SRE agent, push a sre/ branch under an approval card). The server
- * never sends the token back: the row says only its state (none, saved, half saved, unreadable),
- * and for which repositories.
+ * repositories (and, for the SRE agent, push a sre/ branch, or main to ship to production, under
+ * an approval card). The server never sends the token back: the row says only its state (none,
+ * saved, half saved, unreadable), and for which repositories.
  */
 export const GITHUB_CREDENTIALS_PATH = '/api/snotra/github-credentials';
 const QUERY_KEY = ['snotraGitHubCredentials'];

@@ -220,10 +220,19 @@ describe('sre-git-push: the bash_tool a model sees (fork snotra)', () => {
       branchPattern.test(branch),
     );
     expect(accepted).toEqual(['main', 'sre/x', 'sre/fix-relay']);
-    const refused = ['dev', 'snotra', 'mainline', 'main/x', 'sre/', 'sre/Fix'].filter(
-      (branch) => !branchPattern.test(branch),
-    );
-    expect(refused).toEqual(['dev', 'snotra', 'mainline', 'main/x', 'sre/', 'sre/Fix']);
+    const outside = [
+      'dev',
+      'snotra',
+      'mainline',
+      'main/x',
+      'origin/main',
+      'xmain',
+      'sre/',
+      'sre/Fix',
+      'x/sre/y',
+    ];
+    const refused = outside.filter((branch) => !branchPattern.test(branch));
+    expect(refused).toEqual(outside);
   });
 
   it('leaves the surface of any other agent as it is', () => {
