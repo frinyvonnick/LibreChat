@@ -1,9 +1,10 @@
 /**
  * Fork (snotra) sre-git-push: the SRE agent pushes the commit it tested in the sandbox to a
  * `sre/<topic>` or `dev` branch of GitHub, or to `main` to ship it to production (the executor
- * takes a fast-forward from `origin/main` on dev and main), through the git relay of the Snotra
- * executor, with the GitHub token the person saved in their account. The sandbox never sees the
- * token: it travels in the `/exec` body, and the executor keeps it in its own process.
+ * takes a fast-forward, from `origin/dev` on dev and from `origin/main` on main), through the
+ * git relay of the Snotra executor, with the GitHub token the person saved in their account. The
+ * sandbox never sees the token: it travels in the `/exec` body, and the executor keeps it in its
+ * own process.
  *
  * - `snotra.gitPush.agentIds` names the agents whose `git_push` argument reaches `/exec`. For any
  *   other agent the argument is dropped, whatever the SDK version: the host parameters come last
@@ -178,7 +179,8 @@ const GIT_PUSH_DESCRIPTION = [
   'Push a commit you made and tested in the sandbox to GitHub, on sre/<topic>, on dev, or on',
   'main to ship to production (fast-forward only on dev and main), of a repository attached to',
   'the person token. One call: the executor checks the objects and pushes, without approval',
-  'card. In a call that carries git_push, the command is not run.',
+  'card. In a call that carries git_push, the command is not run. Toward sre/<topic>, the commit',
+  'descends from origin/dev and carries at least one commit above it.',
 ].join(' ');
 
 /** The `git_push` argument as the executor reads it (`parseGitPushDeclaration`). */

@@ -4329,16 +4329,13 @@ modèle), [`api/server/index.js`](api/server/index.js) (route),
 (réglages du compte). Réglage : `snotra.gitPush.agentIds`.
 
 Limites assumées : le schéma gagne `git_push` sur `bash_tool`, l'outil que le modèle reçoit ; le
-`execute_code` d'origine n'est plus proposé au modèle. La carte d'accord reste au crochet de
-Snotra : son `matcher` doit couvrir `bash_tool` avant que le yaml nomme l'agent SRE dans
-`snotra.gitPush.agentIds`. Le push part en un seul appel, sans carte d'accord (décision Snotra
-du 01/01) : le crochet peut toujours le refuser. Un `bash_tool` d'un projet attaché (le PC) et
-`run_tools_with_bash` ne reçoivent pas ces champs. La route du jeton n'a pas de limiteur de
-débit : le fork n'en a pas de
-prêt pour une route de réglage du compte (ceux de `api/server/middleware/limiters` visent la
-connexion, les messages, les imports, les partages), la route des clés de fournisseur
-(`/api/keys`), de même nature, n'en a pas non plus ; chaque écriture est bornée par la session,
-la forme du jeton et le plafond de 20 dépôts.
+`execute_code` d'origine n'est plus proposé au modèle. Le push part en un seul appel, sans carte
+d'accord (décision Snotra du 01/01) : le crochet peut toujours le refuser. Un `bash_tool` d'un
+projet attaché (le PC) et `run_tools_with_bash` ne reçoivent pas ces champs. La route du jeton n'a
+pas de limiteur de débit : le fork n'en a pas de prêt pour une route de réglage du compte (ceux de
+`api/server/middleware/limiters` visent la connexion, les messages, les imports, les partages), la
+route des clés de fournisseur (`/api/keys`), de même nature, n'en a pas non plus ; chaque écriture
+est bornée par la session, la forme du jeton et le plafond de 20 dépôts.
 
 Le SDK : ce patch tient seul avec le SDK épinglé (`v4.2.31-snotra.5`). L'hôte retire `git_push`
 des agents hors liste (un paramètre d'hôte `undefined` écrase l'argument du modèle et sort du
@@ -4361,7 +4358,7 @@ part avant le SDK, rien ne casse : elle tourne sur `snotra.5`, avec la seule bar
 
 - Et le corps ne porte aucun drapeau de permission, quel que soit l'agent ; l'agent pris en compte est celui dont les outils se chargent, pas l'agent principal de la conversation
 
-Test : [`api/server/services/__tests__/ToolService.gitPush.snotra.spec.js`](api/server/services/__tests__/ToolService.gitPush.snotra.spec.js) (« sends the git_push of the listed agent, with the saved token and repositories » ; « drops the git_push of an agent outside the list, even when the main agent is listed »), par `loadToolsForExecution` et le `bash_tool` du SDK installé, rouge si l'étalement manque ou s'il prend l'agent principal ; [`api/app/clients/tools/util/handleTools.gitPush.snotra.test.js`](api/app/clients/tools/util/handleTools.gitPush.snotra.test.js) (mêmes noms), par `loadTools` et le `execute_code` du SDK ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends to /exec the git_push written by a listed agent » ; « sends no permission flag to /exec, only the fields the executor reads » ; « drops the git_push written by an agent outside the list », rouge sans le patch avec le SDK `v4.2.31-snotra.5` : le champ partait ; « drops git_push for every agent when snotra.gitPush is not set ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list, an empty id or an unknown key ») ; le push vers GitHub : non vérifié ici (exécuteur de Snotra et carte d'Yvonnick)
+Test : [`api/server/services/__tests__/ToolService.gitPush.snotra.spec.js`](api/server/services/__tests__/ToolService.gitPush.snotra.spec.js) (« sends the git_push of the listed agent, with the saved token and repositories » ; « drops the git_push of an agent outside the list, even when the main agent is listed »), par `loadToolsForExecution` et le `bash_tool` du SDK installé, rouge si l'étalement manque ou s'il prend l'agent principal ; [`api/app/clients/tools/util/handleTools.gitPush.snotra.test.js`](api/app/clients/tools/util/handleTools.gitPush.snotra.test.js) (mêmes noms), par `loadTools` et le `execute_code` du SDK ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends to /exec the git_push written by a listed agent » ; « sends no permission flag to /exec, only the fields the executor reads » ; « drops the git_push written by an agent outside the list », rouge sans le patch avec le SDK `v4.2.31-snotra.5` : le champ partait ; « drops git_push for every agent when snotra.gitPush is not set ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list, an empty id or an unknown key ») ; le push vers GitHub : non vérifié ici (exécuteur de Snotra)
 
 #### Scénario : le modèle de l'agent SRE connaît `git_push`
 
@@ -4369,23 +4366,22 @@ Test : [`api/server/services/__tests__/ToolService.gitPush.snotra.spec.js`](api/
 - Quand `createRun` prépare les outils de l'agent SRE, puis ceux d'un autre agent
 - Alors le `bash_tool` de l'agent SRE déclare `git_push` (dépôt, branche, commit et dossier, tout en un seul appel ; aucun champ d'aperçu à recopier), celui de l'autre agent reste tel quel
 
-Test : [`packages/api/src/snotra/gitPush.run.snotra.spec.ts`](packages/api/src/snotra/gitPush.run.snotra.spec.ts) (« hands the graph a bash_tool with git_push for the agent of snotra.gitPush.agentIds » ; « hands the graph the bash_tool unchanged for another agent ») ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« declares git_push on the bash_tool of a listed agent, and nowhere else »)
+Test : [`packages/api/src/snotra/gitPush.run.snotra.spec.ts`](packages/api/src/snotra/gitPush.run.snotra.spec.ts) (« hands the graph a bash_tool with git_push for the agent of snotra.gitPush.agentIds » ; « hands the graph the bash_tool unchanged for another agent ») ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« declares git_push on the bash_tool of a listed agent, and nowhere else » ; « asks for the four fields the executor reads, and no preview field »)
 
 #### Scénario : l'agent SRE peut viser `dev`, `main` ou une branche `sre/<sujet>`, et aucune autre
 
 - Étant donné le `bash_tool` que voit le modèle de l'agent SRE
 - Quand on confronte le motif de `git_push.branch` à des noms de branche
 - Alors `dev`, `main`, `sre/x` et `sre/fix-relay` passent ; `Dev`, `dev/x`, `snotra`, `mainline`, `main/x`, `origin/main`, `xmain`, `sre/`, `sre/Fix` et `x/sre/y` sont refusés (le motif est ancré au début comme à la fin)
-- Et la description dit qu'un seul appel suffit (l'exécuteur vérifie les objets et pousse, sans carte), qu'une avance rapide est requise sur `dev` comme sur `main`, et que `main` vaut mise en prod
+- Et la description dit qu'un seul appel suffit (l'exécuteur vérifie les objets et pousse, sans carte), qu'une avance rapide est requise sur `dev` comme sur `main`, et que `main` vaut mise en prod, et que vers `sre/<sujet>` le commit descend de `origin/dev` et porte au moins un commit au-dessus
 
-Le motif du schéma guide le modèle ; ce qui tient vraiment, c'est l'exécuteur de Snotra (branche
-`sre-push-prod`, `docs/reference/spec-sre-depot-git.md`) : il refuse vers `dev` et vers `main` tout
-push qui n'est pas une avance rapide depuis la pointe signée. Le fork du SDK ne recopie pas le
-motif (`src/snotra/gitPushWireFields.ts` ne lit que le nom du champ) : rien à y changer. Ordre :
-le lot de Snotra d'abord ; ce patch seul ne pousse rien de plus, un exécuteur ancien refuse `dev` et
-`main`.
+Le motif du schéma guide le modèle ; ce qui tient vraiment, c'est l'exécuteur de Snotra (le `dev` de
+Snotra, `docs/reference/spec-sre-depot-git.md`) : il refuse vers `dev` et vers `main` tout push qui
+n'est pas une avance rapide. Le fork du SDK ne recopie pas le motif (`src/snotra/gitPushWireFields.ts`
+ne lit que le nom du champ) : rien à y changer. Ordre : le lot de Snotra d'abord ; ce patch seul ne
+pousse rien de plus, un exécuteur ancien refuse `dev` et `main`.
 
-Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« lets the SRE agent name dev, main or sre/<topic> as the branch, and no other », rouge avant le patch : `dev` refusé) ; le push vers `dev` et vers `main` sur GitHub : non vérifié ici
+Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« lets the SRE agent name dev, main or sre/<topic> as the branch, and no other », rouge avant le patch : `dev` refusé) ; « tells the model one call, no card, and a fast-forward on dev and main » ; le push vers `dev` et vers `main` sur GitHub : non vérifié ici
 
 #### Scénario : le jeton saisi dans le compte part avec chaque appel du bac, jamais celui du modèle
 
