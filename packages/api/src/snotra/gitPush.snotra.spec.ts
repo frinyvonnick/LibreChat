@@ -20,7 +20,12 @@ const config = { agentIds: [sreAgentId] };
 /** Placeholders in the executor's token shape; never a real token. */
 const savedToken = `placeholder_${'s'.repeat(20)}`;
 const modelToken = `placeholder_${'m'.repeat(20)}`;
-const gitPush = { branch: 'sre/fix-relay', commit: 'a'.repeat(40), directory: '/mnt/data/snotra' };
+const gitPush = {
+  repository: 'frinyvonnick/Snotra',
+  branch: 'sre/fix-relay',
+  commit: 'a'.repeat(40),
+  directory: '/mnt/data/snotra',
+};
 
 function credentialStore(values: Record<string, string>): ReadUserCredential {
   return async (_userId, authField, _throwError, pluginKey) => {
@@ -132,11 +137,12 @@ describe('sre-git-push: the sandbox call of an agent (fork snotra)', () => {
 
 describe('sre-git-push: the saved credentials (fork snotra)', () => {
   it('sends nothing when the saved token or repositories are out of shape', async () => {
-    for (const values of [
+    const stores: Record<string, string>[] = [
       { [GITHUB_TOKEN_AUTH_FIELD]: 'short', [GITHUB_REPOSITORIES_AUTH_FIELD]: 'owner/name' },
       { [GITHUB_TOKEN_AUTH_FIELD]: savedToken, [GITHUB_REPOSITORIES_AUTH_FIELD]: '../escape' },
       { [GITHUB_TOKEN_AUTH_FIELD]: savedToken },
-    ]) {
+    ];
+    for (const values of stores) {
       const params = await resolveGitExecutionParams({
         agentId: sreAgentId,
         userId: 'user-1',

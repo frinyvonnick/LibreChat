@@ -138,9 +138,10 @@ export async function resolveGitExecutionParams(params: {
 
 /** The description of `git_push` the model reads: the two calls of a push. */
 const GIT_PUSH_DESCRIPTION = [
-  'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic>.',
-  'First call with branch, commit and directory only: the executor returns a preview of the',
-  'commit and a git_push line; nothing is pushed. To push, call again with that git_push line',
+  'Push a commit you made and tested in the sandbox to GitHub, on a branch sre/<topic> of a',
+  'repository attached to the person token. First call with repository, branch, commit and',
+  'directory only: the executor returns a preview of the commits above dev and a git_push',
+  'line; nothing is pushed. To push, call again with that git_push line',
   'exactly as returned: the person approves on a card, then the executor pushes. In a call that',
   'carries git_push, the command is not run.',
 ].join(' ');
@@ -150,6 +151,7 @@ export const GIT_PUSH_PARAMETER: Readonly<Record<string, unknown>> = {
   type: 'object',
   description: GIT_PUSH_DESCRIPTION,
   properties: {
+    repository: { type: 'string', description: 'GitHub repository, owner/name' },
     branch: { type: 'string', pattern: '^sre/[a-z0-9-]+$', description: 'sre/<topic>' },
     commit: {
       type: 'string',
@@ -160,11 +162,12 @@ export const GIT_PUSH_PARAMETER: Readonly<Record<string, unknown>> = {
       type: 'string',
       description: 'Absolute path of the repository in the sandbox, under /mnt/data or /work',
     },
+    base: { type: 'string', description: 'From the preview, unchanged' },
     stat: { type: 'string', description: 'From the preview, unchanged' },
     expires_at: { type: 'integer', description: 'From the preview, unchanged' },
     approval: { type: 'string', description: 'From the preview, unchanged' },
   },
-  required: ['branch', 'commit', 'directory'],
+  required: ['repository', 'branch', 'commit', 'directory'],
   additionalProperties: false,
 };
 
@@ -179,7 +182,7 @@ function withGitPushParameter(definition: LCTool): LCTool {
     parameters: {
       ...parameters,
       properties: { ...parameters.properties, git_push: GIT_PUSH_PARAMETER },
-    } as LCTool['parameters'],
+    } as unknown as LCTool['parameters'],
   };
 }
 

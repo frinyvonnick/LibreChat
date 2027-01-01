@@ -90,7 +90,7 @@ describe('createRun declares git_push on the bash_tool of the listed agent only 
     const bashTool = await bashToolHandedToGraph('agent_sre');
     const properties = bashTool?.parameters?.properties as Record<string, { required?: string[] }>;
     expect(properties.command).toEqual({ type: 'string' });
-    expect(properties.git_push?.required).toEqual(['branch', 'commit', 'directory']);
+    expect(properties.git_push?.required).toEqual(['repository', 'branch', 'commit', 'directory']);
   });
 
   it('hands the graph the bash_tool unchanged for another agent', async () => {

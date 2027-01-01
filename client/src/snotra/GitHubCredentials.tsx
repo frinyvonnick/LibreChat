@@ -34,8 +34,9 @@ export default function GitHubCredentials() {
   const [token, setToken] = useState('');
   const [repositories, setRepositories] = useState('');
   const [errorKey, setErrorKey] = useState<TranslationKeys>();
-  const status = useQuery<GitHubCredentialsStatus>(QUERY_KEY, () =>
-    request.get(GITHUB_CREDENTIALS_PATH),
+  const status = useQuery<GitHubCredentialsStatus>(
+    QUERY_KEY,
+    () => request.get(GITHUB_CREDENTIALS_PATH) as Promise<GitHubCredentialsStatus>,
   );
   const onSuccess = (next: GitHubCredentialsStatus) => {
     queryClient.setQueryData(QUERY_KEY, next);

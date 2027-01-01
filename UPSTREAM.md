@@ -4335,7 +4335,7 @@ Snotra : son `matcher` doit couvrir `bash_tool` avant que le yaml nomme l'agent 
 #### Scénario : seul un agent de la liste fait partir `git_push`
 
 - Étant donné `snotra.gitPush.agentIds` qui nomme l'agent SRE, et un exécuteur (un vrai serveur HTTP local dans le test) derrière le `bash_tool` du SDK installé
-- Quand le modèle écrit `git_push` (`branch`, `commit`, `directory`) dans son appel
+- Quand le modèle écrit `git_push` (`repository`, `branch`, `commit`, `directory`) dans son appel
 - Alors le corps de `/exec` porte ce `git_push` pour l'agent SRE, et ne le porte pas pour un autre agent, ni pour aucun agent sans la clé `snotra.gitPush`
 
 Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« sends to /exec the git_push written by a listed agent » ; « drops the git_push written by an agent outside the list », rouge sans le patch avec le SDK `v4.2.31-snotra.5` : le champ partait ; « drops git_push for every agent when snotra.gitPush is not set ») ; [`packages/data-provider/src/snotra/config.spec.ts`](packages/data-provider/src/snotra/config.spec.ts) (« keeps the agents it is given » ; « refuses an empty list, an empty id or an unknown key ») ; le push vers GitHub : non vérifié ici (exécuteur de Snotra et carte d'Yvonnick)
@@ -4344,7 +4344,7 @@ Test : [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotr
 
 - Étant donné le même réglage
 - Quand `createRun` prépare les outils de l'agent SRE, puis ceux d'un autre agent
-- Alors le `bash_tool` de l'agent SRE déclare `git_push` (branche, commit, dossier requis ; résumé, échéance et accord recopiés de l'aperçu), celui de l'autre agent reste tel quel
+- Alors le `bash_tool` de l'agent SRE déclare `git_push` (dépôt, branche, commit, dossier requis ; base, résumé, échéance et accord recopiés de l'aperçu), celui de l'autre agent reste tel quel
 
 Test : [`packages/api/src/snotra/gitPush.run.snotra.spec.ts`](packages/api/src/snotra/gitPush.run.snotra.spec.ts) (« hands the graph a bash_tool with git_push for the agent of snotra.gitPush.agentIds » ; « hands the graph the bash_tool unchanged for another agent ») ; [`packages/api/src/snotra/gitPush.snotra.spec.ts`](packages/api/src/snotra/gitPush.snotra.spec.ts) (« declares git_push on the bash_tool of a listed agent, and nowhere else »)
 
