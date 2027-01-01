@@ -13,6 +13,8 @@ import StatefulWorkspaceDefault from '~/components/Nav/Settings/StatefulWorkspac
 import CodeSettings from '~/components/SidePanel/Agents/Code/Settings';
 
 const LISTED_AGENT_ID = 'agent_sre';
+/** `undefined` while the startup config loads. */
+let mockStartupConfig: { statefulCodeAgentUserAgentIds?: string[] } | undefined;
 
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
@@ -32,7 +34,7 @@ jest.mock('~/hooks', () => ({
 
 jest.mock('~/data-provider', () => ({
   useCodeEnvironmentStatusQueries: () => [],
-  useGetStartupConfig: () => ({ data: { statefulCodeAgentUserAgentIds: ['agent_sre'] } }),
+  useGetStartupConfig: () => ({ data: mockStartupConfig }),
   useGetUserQuery: () => ({ data: { personalization: {} } }),
   useUpdateUserPreferencesMutation: () => ({ mutate: jest.fn(), isLoading: false }),
 }));
@@ -51,6 +53,10 @@ function AgentCodeForm({ agentId }: { agentId: string }) {
 
 const agentUserOption = () =>
   screen.queryByRole('option', { name: 'com_ui_stateful_code_environment_agent_user' });
+
+beforeEach(() => {
+  mockStartupConfig = { statefulCodeAgentUserAgentIds: [LISTED_AGENT_ID] };
+});
 
 describe('agent-user in the agent builder', () => {
   it('keeps a new agent in conversation when it turns stateful sessions on', async () => {
@@ -88,5 +94,25 @@ describe('agent-user in the account default', () => {
     expect(trigger).toHaveTextContent('com_ui_stateful_code_environment_conversation');
     await userEvent.click(trigger);
     expect(agentUserOption()).not.toBeInTheDocument();
+  });
+});
+
+describe('agent-user while the startup config loads', () => {
+  it('offers agent-user to no agent, and keeps a new agent in conversation', async () => {
+    mockStartupConfig = undefined;
+    render(<AgentCodeForm agentId={LISTED_AGENT_ID} />);
+    await userEvent.click(screen.getByTestId('stateful-code-sessions'));
+
+    expect(screen.getByTestId('environment')).toHaveTextContent('conversation');
+    await userEvent.click(screen.getByTestId('stateful-code-environment'));
+    expect(agentUserOption()).not.toBeInTheDocument();
+  });
+
+  it('offers agent-user again once loaded without any reservation', async () => {
+    mockStartupConfig = {};
+    render(<AgentCodeForm agentId="" />);
+    await userEvent.click(screen.getByTestId('stateful-code-sessions'));
+
+    expect(screen.getByTestId('environment')).toHaveTextContent('agent-user');
   });
 });

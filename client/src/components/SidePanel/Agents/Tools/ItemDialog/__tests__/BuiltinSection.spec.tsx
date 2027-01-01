@@ -22,7 +22,7 @@ jest.mock('~/hooks', () => ({
 jest.mock('~/data-provider', () => ({
   useVerifyAgentToolAuth: () => ({ data: undefined }),
   useCodeEnvironmentStatusQueries: () => [],
-  useGetStartupConfig: () => ({ data: undefined }),
+  useGetStartupConfig: () => ({ data: {} }),
 }));
 jest.mock('../../../Search/Action', () => ({ __esModule: true, default: () => <div /> }));
 jest.mock('../../../FileContext', () => ({ __esModule: true, default: () => <div /> }));

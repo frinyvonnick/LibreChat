@@ -4,9 +4,11 @@
  * that scope, whatever the deployment's `allowedEnvironments` says.
  */
 import { Tools } from 'librechat-data-provider';
+import type { Response } from 'express';
 import type { AgentCodeRouteAgent } from '../code/agent';
 import { prepareAgentWorkspaceUpdate, validateStatefulCodeEnvironment } from '../agents/workspace';
 import { resolveAgentCodeFlags, withRequestCodeInputs } from '../code/agent';
+import { createUserPreferencesHandler } from '../user/preferences';
 
 const LISTED_AGENT_ID = 'agent_sre';
 const OTHER_AGENT_ID = 'agent_other';
@@ -107,5 +109,51 @@ describe('running an agent in agent-user', () => {
   it('refuses nothing to an agent that runs no stateful code', () => {
     const stateless = { ...request(OTHER_AGENT_ID), statefulSessionsAvailable: false };
     expect(resolveAgentCodeFlags(withRequestCodeInputs(stateless)).statefulSessions).toBe(false);
+  });
+
+  it('runs the listed agent as a parallel node, whose id carries a ____N suffix', () => {
+    expect(
+      resolveAgentCodeFlags(withRequestCodeInputs(request(`${LISTED_AGENT_ID}____1`))),
+    ).toMatchObject({ statefulSessions: true, statefulCodeEnvironment: 'agent-user' });
+    expect(() =>
+      resolveAgentCodeFlags(withRequestCodeInputs(request(`${OTHER_AGENT_ID}____1`))),
+    ).toThrow('Stateful code environment is not allowed by this deployment: agent-user');
+  });
+});
+
+describe('agent-user as the account default', () => {
+  const save = async (requestConfig: unknown, statefulCodeEnvironment: string) => {
+    const updateStatefulCodeEnvironment = jest.fn().mockResolvedValue({
+      personalization: { statefulCodeEnvironment },
+    });
+    const handler = createUserPreferencesHandler({ updateStatefulCodeEnvironment });
+    const response = {
+      statusCode: 200,
+      status: jest.fn((statusCode: number) => {
+        response.statusCode = statusCode;
+        return response;
+      }),
+      json: jest.fn(() => response),
+    };
+    await handler(
+      {
+        body: { statefulCodeEnvironment },
+        user: { id: 'user-1' },
+        config: requestConfig,
+      } as unknown as Parameters<typeof handler>[0],
+      response as unknown as Response,
+    );
+    return { statusCode: response.statusCode, updateStatefulCodeEnvironment };
+  };
+
+  it('refuses agent-user when the yaml reserves it, since the default applies to new agents', async () => {
+    const refused = await save(config, 'agent-user');
+    expect(refused.statusCode).toBe(403);
+    expect(refused.updateStatefulCodeEnvironment).not.toHaveBeenCalled();
+    expect((await save(config, 'conversation')).statusCode).toBe(200);
+  });
+
+  it('keeps agent-user as a default when the yaml lists no agent', async () => {
+    expect((await save({ ...config, config: {} }, 'agent-user')).statusCode).toBe(200);
   });
 });

@@ -1,7 +1,7 @@
 import { logger } from '@librechat/data-schemas';
 import {
   STATEFUL_CODE_ENVIRONMENTS,
-  resolveAllowedStatefulCodeEnvironments,
+  resolveAgentStatefulCodeEnvironments,
 } from 'librechat-data-provider';
 import type { StatefulCodeEnvironment } from 'librechat-data-provider';
 import type { IUser } from '@librechat/data-schemas';
@@ -44,8 +44,12 @@ export function createUserPreferencesHandler(
       });
     }
 
-    const allowedEnvironments = resolveAllowedStatefulCodeEnvironments(
+    /** Fork (snotra) sre-espace-persistant: the default applies to new agents, which never run
+     *  in `agent-user` when `snotra.statefulCode` reserves it. */
+    const allowedEnvironments = resolveAgentStatefulCodeEnvironments(
       req.config?.endpoints?.agents?.statefulCodeSessions?.allowedEnvironments,
+      undefined,
+      req.config?.config?.snotra?.statefulCode?.agentUserAgentIds,
     );
     if (!allowedEnvironments.includes(environment)) {
       return res.status(403).json({

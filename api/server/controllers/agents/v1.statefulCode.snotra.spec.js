@@ -77,7 +77,12 @@ jest.mock('~/cache', () => ({
   getLogStores: jest.fn(() => mockCache),
 }));
 
-const { createAgent: createAgentHandler, updateAgent: routeUpdateAgent } = require('./v1');
+const {
+  createAgent: createAgentHandler,
+  updateAgent: routeUpdateAgent,
+  duplicateAgent: duplicateAgentHandler,
+  revertAgentVersion: revertAgentVersionHandler,
+} = require('./v1');
 const { createAgentAccessMiddleware, toUpdatableAgent } = require('@librechat/api');
 const db = require('~/models');
 
@@ -124,6 +129,8 @@ describe('saving an agent in agent-user through the agent routes', () => {
     app.patch('/api/agents/:id', (req, res) =>
       authorizeUpdate(req, res, () => routeUpdateAgent(req, res)),
     );
+    app.post('/api/agents/:id/duplicate', duplicateAgentHandler);
+    app.post('/api/agents/:id/revert', revertAgentVersionHandler);
   }, 20000);
 
   afterAll(async () => {
@@ -190,5 +197,55 @@ describe('saving an agent in agent-user through the agent routes', () => {
         stateful_code_environment: 'conversation',
       });
     expect(response.status).toBe(201);
+  });
+
+  /** An agent in conversation whose first saved version ran in agent-user. */
+  const agentWithAgentUserVersion = (id) =>
+    Agent.create({
+      id,
+      name: 'Saved',
+      provider: 'openai',
+      model: 'gpt-4',
+      author: user.id,
+      tools: [Tools.execute_code],
+      stateful_code_sessions: true,
+      stateful_code_environment: 'conversation',
+      versions: [
+        {
+          name: 'Saved',
+          provider: 'openai',
+          model: 'gpt-4',
+          tools: [Tools.execute_code],
+          ...toAgentUser,
+        },
+      ],
+    });
+
+  it('restores a version in agent-user for the listed agent only', async () => {
+    await agentWithAgentUserVersion(LISTED_AGENT_ID);
+    const restored = await request(app)
+      .post(`/api/agents/${LISTED_AGENT_ID}/revert`)
+      .send({ version_index: 0 });
+    expect(restored.status).toBe(200);
+    expect((await Agent.findOne({ id: LISTED_AGENT_ID }).lean()).stateful_code_environment).toBe(
+      'agent-user',
+    );
+
+    await agentWithAgentUserVersion(OTHER_AGENT_ID);
+    const refused = await request(app)
+      .post(`/api/agents/${OTHER_AGENT_ID}/revert`)
+      .send({ version_index: 0 });
+    expect(refused.status).toBe(403);
+    expect((await Agent.findOne({ id: OTHER_AGENT_ID }).lean()).stateful_code_environment).toBe(
+      'conversation',
+    );
+  });
+
+  it('refuses to duplicate the listed agent while it runs in agent-user: the copy has a new id', async () => {
+    await savedAgent(LISTED_AGENT_ID);
+    await Agent.updateOne({ id: LISTED_AGENT_ID }, { stateful_code_environment: 'agent-user' });
+    const response = await request(app).post(`/api/agents/${LISTED_AGENT_ID}/duplicate`).send({});
+    expect(response.status).toBe(403);
+    expect(await Agent.countDocuments()).toBe(1);
   });
 });

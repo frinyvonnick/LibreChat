@@ -11,6 +11,7 @@ import {
   useGetStartupConfig,
   useUpdateUserPreferencesMutation,
 } from '~/data-provider';
+import { agentUserAgentIdsOf } from '~/snotra/statefulCodeAgentUser';
 import { useGetAgentsConfig, useLocalize } from '~/hooks';
 
 const FALLBACK_ENVIRONMENT: StatefulCodeEnvironment = 'user';
@@ -29,7 +30,7 @@ export default function StatefulWorkspaceDefault() {
   const configuredEnvironments = agentsConfig?.statefulCodeSessions?.allowedEnvironments;
   /** Fork (snotra) sre-espace-persistant: the default applies to new agents, never in `agent-user`
    *  when the yaml reserves it. */
-  const agentUserAgentIds = startupConfig?.statefulCodeAgentUserAgentIds;
+  const agentUserAgentIds = agentUserAgentIdsOf(startupConfig);
   const allowedEnvironments = resolveAgentStatefulCodeEnvironments(
     configuredEnvironments,
     undefined,

@@ -4421,7 +4421,10 @@ client sous `statefulCodeAgentUserAgentIds`) ; au client,
 [`client/src/components/SidePanel/Agents/Code/Settings.tsx`](client/src/components/SidePanel/Agents/Code/Settings.tsx)
 (portées proposées à l'agent ouvert),
 [`client/src/components/Nav/Settings/StatefulWorkspaceDefault.tsx`](client/src/components/Nav/Settings/StatefulWorkspaceDefault.tsx)
-(préférence du compte, qui ne vaut que pour un agent neuf).
+(préférence du compte, qui ne vaut que pour un agent neuf),
+[`client/src/snotra/statefulCodeAgentUser.ts`](client/src/snotra/statefulCodeAgentUser.ts) (la liste
+lue dans la configuration de démarrage) ; la préférence du compte est aussi refusée au serveur,
+[`packages/api/src/user/preferences.ts`](packages/api/src/user/preferences.ts).
 
 Limites assumées : un agent de la liste se crée d'abord dans une autre portée, puis passe en
 `agent-user` par une mise à jour, son identifiant n'existant qu'après la création. Un agent déjà
@@ -4431,13 +4434,29 @@ comme l'origine le fait quand la liste du déploiement se resserre. Les identifi
 partent dans la configuration de démarrage : ce ne sont pas des secrets, ils figurent déjà dans
 les adresses des agents.
 
+Dupliquer un agent de la liste pendant qu'il est en `agent-user` répond 403 : la copie reçoit un
+identifiant neuf, hors liste, et le fork ne la ramène pas en `conversation`. Il faut d'abord
+repasser la fiche dans une autre portée, ou dupliquer puis régler la copie. Tant que la
+configuration de démarrage n'est pas chargée, le client ne propose `agent-user` à aucun agent et
+un agent neuf prend `conversation` ; une fois chargée sans `snotra.statefulCode`, l'origine
+reprend. Un agent de la liste lancé comme nœud parallèle porte un identifiant suffixé `____N` :
+la garde retire ce suffixe avant de comparer, c'est la même fiche, et elle tourne en
+`agent-user`. La préférence du compte `agent-user` est refusée (403) quand la liste existe, car
+elle ne vaut que pour un agent neuf ; une préférence `agent-user` enregistrée avant reste
+affichée, grisée, comme l'origine affiche une préférence que le déploiement ne permet plus.
+
+La clé ne retient que `agent-user`. Si `allowedEnvironments` permet aussi `user`, un agent neuf
+d'un compte sans préférence prend `user` (le premier de l'ordre fixe), pas `conversation` : un
+espace avec état partagé entre toutes les conversations du compte. Un déploiement qui veut
+`conversation` par défaut ne liste donc pas `user`.
+
 #### Scénario : un agent neuf reste en `conversation`
 
 - Étant donné `allowedEnvironments` qui permet `agent-user` et `conversation`, et `snotra.statefulCode.agentUserAgentIds` qui nomme l'agent SRE
 - Quand une personne, avec ou sans préférence de compte, crée un agent et active les sessions avec état
 - Alors l'agent prend `conversation`, `agent-user` ne lui est pas proposé, et l'écran « Espace par défaut » du compte ne le propose pas non plus
 
-Test : [`client/src/snotra/StatefulCodeAgentUser.spec.tsx`](client/src/snotra/StatefulCodeAgentUser.spec.tsx) (« keeps a new agent in conversation when it turns stateful sessions on », rouge sans le patch : l'agent prenait `agent-user` ; « starts on conversation and never offers agent-user ») ; [`packages/data-provider/src/snotra/statefulCode.snotra.spec.ts`](packages/data-provider/src/snotra/statefulCode.snotra.spec.ts) (« keeps a new agent in conversation when agent-user is reserved, whatever the preference » ; « gives agent-user, as upstream does, when no agent is reserved ») ; [`api/server/routes/__tests__/config.spec.js`](api/server/routes/__tests__/config.spec.js) (« sends the agents reserved to agent-user, and nothing when the yaml lists none ») ; non joué en navigateur
+Test : [`client/src/snotra/StatefulCodeAgentUser.spec.tsx`](client/src/snotra/StatefulCodeAgentUser.spec.tsx) (« keeps a new agent in conversation when it turns stateful sessions on », rouge sans le patch : l'agent prenait `agent-user` ; « starts on conversation and never offers agent-user » ; « offers agent-user to no agent, and keeps a new agent in conversation », quand la configuration de démarrage n'est pas chargée) ; [`client/src/components/SidePanel/Agents/AgentPanel.test.tsx`](client/src/components/SidePanel/Agents/AgentPanel.test.tsx) (« keeps conversation when the yaml reserves agent-user » ; « keeps conversation while the startup config loads », rouges si le panneau lit la liste d'origine) ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses agent-user when the yaml reserves it, since the default applies to new agents », la préférence du compte au serveur) ; [`packages/data-provider/src/snotra/statefulCode.snotra.spec.ts`](packages/data-provider/src/snotra/statefulCode.snotra.spec.ts) (« keeps a new agent in conversation when agent-user is reserved, whatever the preference » ; « gives agent-user, as upstream does, when no agent is reserved ») ; [`api/server/routes/__tests__/config.spec.js`](api/server/routes/__tests__/config.spec.js) (« sends the agents reserved to agent-user, and nothing when the yaml lists none ») ; non joué en navigateur
 
 #### Scénario : le serveur refuse d'enregistrer un agent hors liste en `agent-user`
 
@@ -4445,7 +4464,7 @@ Test : [`client/src/snotra/StatefulCodeAgentUser.spec.tsx`](client/src/snotra/St
 - Quand une requête crée un agent en `agent-user`, ou fait passer en `agent-user` un agent hors liste
 - Alors la route répond 403 et n'enregistre rien ; l'agent SRE, lui, passe en `agent-user` ; un agent neuf en `conversation` se crée toujours
 
-Test : [`api/server/controllers/agents/v1.statefulCode.snotra.spec.js`](api/server/controllers/agents/v1.statefulCode.snotra.spec.js) (« refuses a new agent in agent-user and saves nothing » et « refuses to move an agent outside the list to agent-user », rouges sans le patch : 201 et 200 ; « moves the listed agent to agent-user »), par HTTP, les vrais gestionnaires des routes et une base en mémoire ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses a new agent, which has no id in the list yet » ; « reads the id of the agent being updated ») ; [`packages/data-provider/src/snotra/statefulCode.snotra.spec.ts`](packages/data-provider/src/snotra/statefulCode.snotra.spec.ts) (« refuses an empty list, an empty id or an unknown key »)
+Test : [`api/server/controllers/agents/v1.statefulCode.snotra.spec.js`](api/server/controllers/agents/v1.statefulCode.snotra.spec.js) (« refuses a new agent in agent-user and saves nothing » et « refuses to move an agent outside the list to agent-user », rouges sans le patch : 201 et 200 ; « moves the listed agent to agent-user » ; « restores a version in agent-user for the listed agent only », rouge si la restauration ne passe pas l'identifiant ; « refuses to duplicate the listed agent while it runs in agent-user: the copy has a new id »), par HTTP, les vrais gestionnaires des routes et une base en mémoire ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses a new agent, which has no id in the list yet » ; « reads the id of the agent being updated ») ; [`packages/data-provider/src/snotra/statefulCode.snotra.spec.ts`](packages/data-provider/src/snotra/statefulCode.snotra.spec.ts) (« refuses an empty list, an empty id or an unknown key »)
 
 #### Scénario : le serveur refuse d'exécuter un agent hors liste en `agent-user`
 
@@ -4453,4 +4472,4 @@ Test : [`api/server/controllers/agents/v1.statefulCode.snotra.spec.js`](api/serv
 - Quand un tour de conversation le lance
 - Alors le tour s'arrête avec l'erreur de portée non permise avant le chargement de ses outils ; l'agent SRE, lui, tourne sur la route avec état
 
-Test : [`packages/api/src/snotra/statefulCode.run.snotra.spec.ts`](packages/api/src/snotra/statefulCode.run.snotra.spec.ts) (« stops before any tool loads when the agent is not in the list », rouge sans le patch ; « runs the listed agent on the stateful route »), par le vrai `initializeAgent` ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses an agent saved in agent-user before the list left it out », par `withRequestCodeInputs`, la ligne d'appel des chargeurs d'outils)
+Test : [`packages/api/src/snotra/statefulCode.run.snotra.spec.ts`](packages/api/src/snotra/statefulCode.run.snotra.spec.ts) (« stops before any tool loads when the agent is not in the list », rouge sans le patch ; « runs the listed agent on the stateful route »), par le vrai `initializeAgent` ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses an agent saved in agent-user before the list left it out », par `withRequestCodeInputs`, la ligne d'appel des chargeurs d'outils ; « runs the listed agent as a parallel node, whose id carries a ____N suffix »)

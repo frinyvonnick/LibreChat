@@ -53,6 +53,8 @@ let mockPermissionsLoading = false;
 let mockPermissionBits: number | undefined;
 let mockRolePermissions: Record<string, boolean> = {};
 let mockChannelsProps: unknown;
+/** Fork (snotra) sre-espace-persistant: the default scope the panel gives a new agent. */
+let mockAgentSelectDefaultEnvironment: string | undefined;
 let mockAutomationsProps: unknown;
 let mockPersonalApprovalModesEnabled = true;
 type AgentConfigFixture = Pick<TAgentsEndpoint, 'allowedProviders'> & {
@@ -248,8 +250,9 @@ jest.mock('./AgentConfig', () => ({
 
 jest.mock('./AgentSelect', () => ({
   __esModule: true,
-  default: (props: { agentQuery: { data?: Agent } }) => {
+  default: (props: { agentQuery: { data?: Agent }; defaultStatefulCodeEnvironment?: string }) => {
     mockAgentSelectAgentQueryData = props.agentQuery?.data;
+    mockAgentSelectDefaultEnvironment = props.defaultStatefulCodeEnvironment;
     return <div>{`Agent Select`}</div>;
   },
 }));
@@ -1877,6 +1880,56 @@ describe('AgentPanel - Select Agent', () => {
     const start = mockRevealChat.mock.calls[0][0] as () => void;
     start();
     expect(mockSelectAgent).toHaveBeenCalledWith('agent-123');
+  });
+});
+
+/** Fork (snotra) sre-espace-persistant: the scope a new agent starts from. */
+describe('AgentPanel - default scope of a new agent', () => {
+  const renderWith = (startupConfig: object | undefined) => {
+    mockAgentSelectDefaultEnvironment = undefined;
+    mockAgentPanelContext = {
+      ...mockAgentPanelContext,
+      agentsConfig: {
+        allowedProviders: [],
+        channels: undefined,
+        statefulCodeSessions: { allowedEnvironments: ['agent-user', 'conversation'] },
+      },
+      startupConfig,
+    } as typeof mockAgentPanelContext;
+    render(<AgentPanel />, { wrapper: createWrapper() });
+    return mockAgentSelectDefaultEnvironment;
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockShowToast = jest.fn();
+    mockFormDefaults = {};
+    mockHasPermission = true;
+    mockUserRole = 'USER';
+    mockModelsQuery = createModelsQuery({ openai: ['gpt-4'] });
+    mockAgentPanelContext = {
+      activePanel: 'builder',
+      agentsConfig: { allowedProviders: [], channels: undefined },
+      setActivePanel: jest.fn(),
+      endpointsConfig: { openai: {} },
+      setCurrentAgentId: jest.fn(),
+      agent_id: 'agent-123',
+      revealChat: mockRevealChat,
+    };
+    const { mockUseGetAgentByIdQuery } = setupMocks();
+    mockAgentQuery(mockUseGetAgentByIdQuery, {});
+  });
+
+  it('keeps conversation when the yaml reserves agent-user', () => {
+    expect(renderWith({ statefulCodeAgentUserAgentIds: ['agent_sre'] })).toBe('conversation');
+  });
+
+  it('keeps conversation while the startup config loads', () => {
+    expect(renderWith(undefined)).toBe('conversation');
+  });
+
+  it('gives agent-user, as upstream does, when the yaml reserves nothing', () => {
+    expect(renderWith({})).toBe('agent-user');
   });
 });
 

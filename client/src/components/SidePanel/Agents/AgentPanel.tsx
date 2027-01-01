@@ -85,6 +85,7 @@ import Leaving from './Page/Leaving';
 import Back from './Page/Back';
 import '~/components/Workspace/Page/page.css';
 import './Page/page.css';
+import { agentUserAgentIdsOf } from '~/snotra/statefulCodeAgentUser';
 import AdvancedPanel from './Advanced/AdvancedPanel';
 import { Panel, isEphemeralAgent } from '~/common';
 import AgentConfig from './AgentConfig';
@@ -591,7 +592,7 @@ export default function AgentPanel() {
     resolveNewAgentStatefulCodeEnvironment(
       user?.personalization?.statefulCodeEnvironment ?? 'user',
       agentsConfig?.statefulCodeSessions?.allowedEnvironments,
-      startupConfig?.statefulCodeAgentUserAgentIds, // fork (snotra) sre-espace-persistant
+      agentUserAgentIdsOf(startupConfig), // fork (snotra) sre-espace-persistant
     ) ?? 'user';
 
   const { onSelect: onSelectAgent } = useSelectAgent();

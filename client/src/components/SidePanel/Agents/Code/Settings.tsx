@@ -13,6 +13,7 @@ import type { StatefulCodeEnvironment } from 'librechat-data-provider';
 import type { AgentForm } from '~/common';
 import { useCodeEnvironmentStatusQueries, useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useGetAgentsConfig, useLocalize } from '~/hooks';
+import { agentUserAgentIdsOf } from '~/snotra/statefulCodeAgentUser';
 import { ESide } from '~/common';
 
 const ENVIRONMENT_LABELS = {
@@ -62,7 +63,7 @@ export default function CodeSettings() {
   const allowedEnvironments = resolveAgentStatefulCodeEnvironments(
     configuredEnvironments,
     watch('id') || undefined,
-    startupConfig?.statefulCodeAgentUserAgentIds,
+    agentUserAgentIdsOf(startupConfig),
   );
   const effectiveExecutionEnvironment = codeEnvironmentId
     ? executionEnvironments.find((candidate) => candidate.id === codeEnvironmentId)

@@ -1,4 +1,4 @@
-import { Tools } from 'librechat-data-provider';
+import { Tools, stripAgentIdSuffix } from 'librechat-data-provider';
 import type { Agent, StatefulCodeEnvironment } from 'librechat-data-provider';
 import type { IConversation } from '@librechat/data-schemas';
 import type { CodeEnvironmentConfig, CodeExecutionContext } from '~/agents/execution';
@@ -80,7 +80,8 @@ export interface AgentCodeFlagsParams {
   attachedEnvironmentOptOut?: boolean;
   /**
    * Fork (snotra) sre-espace-persistant: `snotra.statefulCode.agentUserAgentIds`. When present, a
-   * stateful agent outside this list is refused in `agent-user`.
+   * stateful agent outside this list is refused in `agent-user`. A parallel node's `____N` suffix
+   * is dropped first: it is the same saved agent.
    */
   agentUserAgentIds?: readonly string[];
 }
@@ -132,7 +133,7 @@ export function resolveAgentCodeFlags(params: AgentCodeFlagsParams): AgentCodeFl
     statefulSessions &&
     statefulCodeEnvironment === 'agent-user' &&
     params.agentUserAgentIds != null &&
-    (agent?.id == null || !params.agentUserAgentIds.includes(agent.id))
+    (agent?.id == null || !params.agentUserAgentIds.includes(stripAgentIdSuffix(agent.id)))
   ) {
     throw createStatefulCodeEnvironmentPolicyError(statefulCodeEnvironment);
   }
