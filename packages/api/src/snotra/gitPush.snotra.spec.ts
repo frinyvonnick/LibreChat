@@ -210,7 +210,7 @@ describe('sre-git-push: the bash_tool a model sees (fork snotra)', () => {
       toolRegistry: undefined,
     });
     const properties = (
-      surface.toolDefinitions[0].parameters as {
+      surface.toolDefinitions[0].parameters as unknown as {
         properties: { git_push: { properties: { branch: { pattern: string } } } };
       }
     ).properties;
