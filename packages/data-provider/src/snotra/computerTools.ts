@@ -14,7 +14,6 @@ export const COMPUTER_TOOL_NAMES = [
   'search_workspace',
   'bash_tool',
   'run_tools_with_bash',
-  'run_tools_with_code',
   'create_worktree',
   'remove_worktree',
 ] as const;

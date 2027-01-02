@@ -81,7 +81,6 @@ import { refuseWithdrawnComputerTool } from './computerTools';
 const CODER_LEGER_TOOL_OPTIONS: AgentToolOptions = {
   bash_tool: { enabled: false },
   run_tools_with_bash: { enabled: false },
-  run_tools_with_code: { enabled: false },
   list_workspace_files: { enabled: false },
   search_workspace: { enabled: false },
   create_worktree: { enabled: false },

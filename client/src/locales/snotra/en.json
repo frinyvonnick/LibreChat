@@ -7,7 +7,6 @@
   "com_snotra_computer_tool_read_file": "Read a file",
   "com_snotra_computer_tool_remove_worktree": "Remove a worktree",
   "com_snotra_computer_tool_run_tools_with_bash": "Call tools from a command",
-  "com_snotra_computer_tool_run_tools_with_code": "Call tools from code",
   "com_snotra_computer_tool_search_workspace": "Search the files",
   "com_snotra_computer_tools_title": "Tools on the PC",
   "com_snotra_github_repositories_invalid": "Write each repository as owner/name, separated by commas, 20 at most.",

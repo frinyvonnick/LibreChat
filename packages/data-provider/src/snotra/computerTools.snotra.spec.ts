@@ -17,7 +17,6 @@ describe('the tools of the PC an agent receives', () => {
         'search_workspace',
         'bash_tool',
         'run_tools_with_bash',
-        'run_tools_with_code',
         'create_worktree',
         'remove_worktree',
       ]),

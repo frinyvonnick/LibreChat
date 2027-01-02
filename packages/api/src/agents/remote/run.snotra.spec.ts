@@ -17,7 +17,6 @@ const restricted = {
   tool_options: {
     bash_tool: { enabled: false },
     run_tools_with_bash: { enabled: false },
-    run_tools_with_code: { enabled: false },
   },
 } as unknown as RemoteRunStep['agent'];
 
@@ -70,7 +69,7 @@ describe('a withdrawn tool of the PC on the remote routes', () => {
     expect(options.refuseToolCall?.(call, 'ordinateur')).toBeUndefined();
   });
 
-  it.each(['bash_tool', 'run_tools_with_bash', 'run_tools_with_code'])(
+  it.each(['bash_tool', 'run_tools_with_bash'])(
     'refuses an invented %s call without loading anything',
     async (name) => {
       const { options, services } = remoteOptions();

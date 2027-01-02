@@ -7,7 +7,6 @@
   "com_snotra_computer_tool_read_file": "Lire un fichier",
   "com_snotra_computer_tool_remove_worktree": "Retirer un arbre de travail",
   "com_snotra_computer_tool_run_tools_with_bash": "Appeler des outils depuis une commande",
-  "com_snotra_computer_tool_run_tools_with_code": "Appeler des outils depuis du code",
   "com_snotra_computer_tool_search_workspace": "Chercher dans les fichiers",
   "com_snotra_computer_tools_title": "Outils du PC",
   "com_snotra_github_repositories_invalid": "Écrivez chaque dépôt sous la forme propriétaire/nom, séparés par des virgules, 20 au plus.",

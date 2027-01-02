@@ -38,6 +38,13 @@ describe('the tools of the PC in the agent builder', () => {
     expect(options()).toBeNull();
   });
 
+  test('offers no box for a tool the server never creates', () => {
+    renderComputerTools();
+
+    expect(screen.queryByTestId('computer-tool-run_tools_with_code')).toBeNull();
+  });
+
+
   test('unchecking the command tool withdraws it and only it', () => {
     renderComputerTools({ tool_options: { bash_tool: { run_in_background: false } } });
 

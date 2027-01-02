@@ -276,7 +276,7 @@ Test : [le test preToolUseFailClosed du fork du SDK](https://github.com/frinyvon
 
 Slug : programmatic-tool-approval
 
-`run_tools_with_bash` et `run_tools_with_code` laissent un script du bac à sable appeler les
+`run_tools_with_bash` laisse un script du bac à sable appeler les
 outils de l'agent. LibreChat exécute les outils par événement : c'est l'hôte qui invoque l'outil
 du script, et sa configuration ne portait pas le registre des crochets d'accord. Le pont du SDK
 sautait alors tous les crochets `PreToolUse` : un script atteignait un outil en `ask` ou en
