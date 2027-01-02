@@ -4492,3 +4492,26 @@ Test : [`api/server/controllers/agents/v1.statefulCode.snotra.spec.js`](api/serv
 - Alors le tour s'arrête avec l'erreur de portée non permise avant le chargement de ses outils ; l'agent SRE, lui, tourne sur la route avec état
 
 Test : [`packages/api/src/snotra/statefulCode.run.snotra.spec.ts`](packages/api/src/snotra/statefulCode.run.snotra.spec.ts) (« stops before any tool loads when the agent is not in the list », rouge sans le patch ; « runs the listed agent on the stateful route »), par le vrai `initializeAgent` ; [`packages/api/src/snotra/statefulCode.snotra.spec.ts`](packages/api/src/snotra/statefulCode.snotra.spec.ts) (« refuses an agent saved in agent-user before the list left it out », par `withRequestCodeInputs`, la ligne d'appel des chargeurs d'outils ; « runs the listed agent as a parallel node, whose id carries a ____N suffix »)
+### Fonctionnalité : la description de `tool_search` ne change plus quand un outil est découvert
+
+Slug : stable-deferred-listing
+
+`finalizeAgentInput` ajoute à la description de `tool_search` la liste des outils différés que le modèle peut y chercher (`getDeferredToolsListing` du SDK, dans `packages/api/src/agents/run.ts`). Or `createRun` lie, à partir du tour qui suit une découverte, chaque outil qu'un résultat de `tool_search` a trouvé, en écrivant `defer_loading: false` sur son entrée de registre — c'est le même objet que sa définition (`overrideDeferLoadingForDiscoveredTools`). L'outil trouvé sortait donc de la liste, la description changeait d'un tour à l'autre, et le cache de prompt du boîtier ne tenait plus : mesuré au tour 1 et au tour 2 de la conversation de l'agent SRE avec Qwen4, 60 000 à 85 000 jetons relus par tour. La liste doit nommer les outils de l'agent tels qu'ils ont été configurés, pour rester la même d'un tour à l'autre tant que les outils de l'agent ne changent pas ; un outil que la conversation a trouvé s'appelle directement ensuite, ce qui n'a rien à voir avec la liste, et la recherche du SDK le retrouve encore par son nom et dit qu'il est déjà disponible (`tool-search-discovered`).
+
+Le fork calcule donc la liste depuis une copie du registre où `defer_loading` est remis à vrai pour les seuls outils que `configuredToolState` (l'état d'origine que `createRun` garde déjà pour le cache de prompt) note différés. Les copies portent le drapeau, jamais les objets du registre, que le run partage avec le graphe et qui portent l'état lié. L'état d'origine voyage sur l'entrée de l'agent (`configuredToolState`, champ structurel comme `graphTools` juste au-dessus), pour que `finalizeAgentInput` le lise là où le graphe construit le catalogue : chaque agent et chaque sous-agent lit le registre du sien. Un outil ajouté pendant la conversation (`appended`) n'a jamais été différé, et un nom qui n'est plus au registre (son serveur absent ce tour-là) reste dehors : la liste ne change pas plus qu'avant. Le catalogue vit dans [`packages/api/src/snotra/deferredToolListing.ts`](packages/api/src/snotra/deferredToolListing.ts) ; ligne d'appel : [`packages/api/src/agents/run.ts`](packages/api/src/agents/run.ts) (l'import du listing du SDK cède sa place, `finalizeAgentInput` lit le catalogue, `buildAgentInput` pose l'état d'origine sur l'entrée).
+
+#### Scénario : la description du tour 2 est celle du tour 1
+
+- Étant donné un agent dont trois outils sont différés (`coolify` : deux, `memos` : un), et un historique où un résultat de `tool_search` a trouvé `manage_service_mcp_coolify`
+- Quand le run se construit, une fois sans historique, une fois avec
+- Alors les deux tours reçoivent la même description de `tool_search`, qui nomme les trois outils différés comme à l'origine
+
+Test : [`packages/api/src/snotra/deferredToolListing.run.snotra.spec.ts`](packages/api/src/snotra/deferredToolListing.run.snotra.spec.ts) (« names the same deferred tools once a tool_search result found one », rouge sans le patch : le tour 2 recevait « coolify: get_logs(…) », sans l'outil trouvé) ; « keeps the discovered tool in the listing, still to be searched by name » ; par le vrai `createRun`, seul `Run.create` est bouchonné pour lire les entrées remises au graphe ; prod : non vérifié, après la mise en service relancer la conversation de l'agent SRE et regarder les jetons du tour suivant une découverte
+
+#### Scénario : l'outil découvert reste appelable directement
+
+- Étant donné le même historique avec un outil trouvé
+- Quand le run se construit
+- Alors l'entrée du registre porte toujours `defer_loading: false`, et la définition à laquelle le modèle est lié aussi ; la copie que la liste lit est jetée
+
+Test : [`packages/api/src/snotra/deferredToolListing.run.snotra.spec.ts`](packages/api/src/snotra/deferredToolListing.run.snotra.spec.ts) (« leaves the agent’s own registry as it was configured ») ; [`packages/api/src/agents/deferral.spec.ts`](packages/api/src/agents/deferral.spec.ts) (« rejoins an already-deferred MCP tool a later pass split from its registry entry ») ; non vérifié en prod : après la mise en service, appeler directement un outil trouvé à un tour précédent

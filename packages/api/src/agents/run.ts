@@ -9,7 +9,6 @@ import {
   GraphEvents,
   HookRegistry,
   createToolPolicyHook,
-  getDeferredToolsListing,
   ProviderTextProtectionError,
   ToolResultProtectionError,
 } from '@librechat/agents';
@@ -166,6 +165,11 @@ import {
   protectCalculatorHandler,
 } from '~/protection/calculator';
 import { collectNonBaseToolNames, sendBaseToolNames } from '~/snotra/baseToolNames'; // Fork (snotra) base-tool-names
+import {
+  deferredToolsCatalog,
+  toConfiguredToolState,
+  type ConfiguredToolState,
+} from '~/snotra/deferredToolListing'; // Fork (snotra) stable-deferred-listing
 import { resolveToolApprovalAutoMode } from '~/snotra/toolApprovalAutoMode'; // Fork (snotra) tool-approval-auto-mode
 import {
   isHITLEnabled,
@@ -2370,14 +2374,15 @@ function finalizeAgentInput(input: AgentInputs, handoffEdges?: readonly unknown[
   if (index < 0) {
     return;
   }
-  let listing: string;
-  try {
-    listing = getDeferredToolsListing(toolRegistry, true);
-  } catch {
-    // The SDK groups by server in a plain object. Names like "constructor" can break listing.
-    logger.warn('[createRun] Could not list deferred tools, keeping the search instructions');
-    return;
-  }
+  /**
+   * Fork (snotra) stable-deferred-listing: the catalog names the agent's tools as they were
+   * configured, so binding a tool this conversation discovered leaves this description alone.
+   */
+  const listing =
+    deferredToolsCatalog(
+      toolRegistry,
+      (input as { configuredToolState?: ConfiguredToolState }).configuredToolState ?? new Map(),
+    ) ?? '';
   if (!listing) {
     return;
   }
@@ -3744,6 +3749,13 @@ export async function createRun({
     if (Object.keys(configuredToolState).length > 0) {
       cacheOptions.promptCacheConfiguredToolState = configuredToolState;
     }
+    /**
+     * Fork (snotra) stable-deferred-listing: the state travels on the input, so `finalizeAgentInput`
+     * reads it where the graph builds the catalog, after the background-task tools were registered.
+     */
+    (
+      agentInput as AgentInputs & { configuredToolState?: ConfiguredToolState }
+    ).configuredToolState = toConfiguredToolState(configuredToolState);
     return agentInput;
   };
 
