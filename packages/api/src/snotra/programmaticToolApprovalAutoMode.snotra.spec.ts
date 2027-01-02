@@ -11,14 +11,14 @@ import type {
   ToolExecuteResult,
   ToolMap,
 } from '@librechat/agents';
-import type { ToolExecuteOptions } from '~/agents/handlers';
 import type {
   AutoModeJudgeInput,
   AutoModeJudgeVerdict,
   ToolApprovalArbiter,
 } from './toolApprovalAutoMode';
-import { buildToolApprovalArbiter } from './toolApprovalAutoMode';
+import type { ToolExecuteOptions } from '~/agents/handlers';
 import { withProgrammaticToolApproval } from './programmaticToolApproval';
+import { buildToolApprovalArbiter } from './toolApprovalAutoMode';
 import { createToolExecuteHandler } from '~/agents/handlers';
 
 jest.mock('~/agents/prewarm', () => ({ markSandboxReady: jest.fn() }));
@@ -73,16 +73,19 @@ function askingPolicy(requiresHuman = false): HookRegistry {
   const registry = new HookRegistry();
   registry.register('PreToolUse', {
     hooks: [
-      async (input) =>
-        input.toolName === GUARDED_TOOL
-          ? requiresHuman
-            ? {
-                decision: 'ask' as const,
-                reason: 'Cette action demande toujours une personne.',
-                requiresHuman: true,
-              }
-            : { decision: 'ask' as const, reason: 'mcp:*:get_env_values' }
-          : {},
+      async (input) => {
+        if (input.toolName !== GUARDED_TOOL) {
+          return {};
+        }
+        if (!requiresHuman) {
+          return { decision: 'ask' as const, reason: 'mcp:*:get_env_values' };
+        }
+        return {
+          decision: 'ask' as const,
+          reason: 'Cette action demande toujours une personne.',
+          requiresHuman: true,
+        };
+      },
     ],
   });
   return registry;

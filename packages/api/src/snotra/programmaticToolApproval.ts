@@ -11,6 +11,7 @@
  * the run's judge decides first. The judge only loosens, so it is consulted where the bridge
  * refuses in block — on an `ask` a human may grant — and never for a `humanOnly` card.
  */
+import { HookRegistry, executeHooks } from '@librechat/agents';
 import type {
   EventHandler,
   PreToolUseHookOutput,
@@ -18,7 +19,6 @@ import type {
   SubagentExecutionContext,
   ToolExecuteBatchRequest,
 } from '@librechat/agents';
-import { HookRegistry, executeHooks } from '@librechat/agents';
 import type { ToolApprovalArbiter, ToolApprovalArbiterRequest } from './toolApprovalAutoMode';
 
 /** The configurable key the turn's hook registry travels under, from the run to the handler. */
@@ -88,7 +88,10 @@ function withRunJudge(outer: HookRegistry, judge: ProgrammaticApprovalJudge): Ho
         let verdict;
         try {
           verdict = await arbiter(request, {
-            signal: timeoutMs == null ? signal : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+            signal:
+              timeoutMs == null
+                ? signal
+                : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
           });
         } catch {
           /** A judge that never answered leaves the card it would have had. */

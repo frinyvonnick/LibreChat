@@ -44,7 +44,6 @@ describe('the tools of the PC in the agent builder', () => {
     expect(screen.queryByTestId('computer-tool-run_tools_with_code')).toBeNull();
   });
 
-
   test('unchecking the command tool withdraws it and only it', () => {
     renderComputerTools({ tool_options: { bash_tool: { run_in_background: false } } });
 

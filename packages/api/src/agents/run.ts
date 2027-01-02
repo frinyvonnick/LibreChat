@@ -69,6 +69,7 @@ import type { AppConfig, IAgentFadingTier } from '@librechat/data-schemas';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { Callbacks } from '@langchain/core/callbacks/manager';
 import type { ToolApprovalConversation } from '~/snotra/toolApprovalConversation'; // Fork (snotra) tool-approval-auto-mode
+import type { ToolApprovalArbiter } from '~/snotra/toolApprovalAutoMode'; // Fork (snotra) tool-approval-auto-mode
 import type { TerminalSteerHook, SteerPreemption } from '~/agents/steering/runtime';
 import type { ModelBoundChatModelCallback } from '~/middleware/modelBoundContent';
 import type { createQueuedCompactionControl } from '~/agents/queuedCompaction';
@@ -136,6 +137,11 @@ import {
   stripBackgroundFromToolDefinitions,
 } from '~/agents/background';
 import {
+  deferredToolsCatalog,
+  toConfiguredToolState,
+  type ConfiguredToolState,
+} from '~/snotra/deferredToolListing'; // Fork (snotra) stable-deferred-listing
+import {
   createSubagentWakeupHandleHook,
   agentUsesSubagentCompletionWakeups,
   usesSubagentCompletionWakeups,
@@ -159,18 +165,12 @@ import {
   isSteerTerminalContinuationSupported,
 } from '~/agents/steering/runtime';
 import { withProgrammaticToolApproval } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
-import type { ToolApprovalArbiter } from '~/snotra/toolApprovalAutoMode'; // Fork (snotra) tool-approval-auto-mode
 import {
   assertCalculatorSurface,
   createCalculatorProtection,
   protectCalculatorHandler,
 } from '~/protection/calculator';
 import { collectNonBaseToolNames, sendBaseToolNames } from '~/snotra/baseToolNames'; // Fork (snotra) base-tool-names
-import {
-  deferredToolsCatalog,
-  toConfiguredToolState,
-  type ConfiguredToolState,
-} from '~/snotra/deferredToolListing'; // Fork (snotra) stable-deferred-listing
 import { resolveToolApprovalAutoMode } from '~/snotra/toolApprovalAutoMode'; // Fork (snotra) tool-approval-auto-mode
 import {
   isHITLEnabled,
