@@ -241,4 +241,45 @@ describe('sre-git-push: the bash_tool a model sees (fork snotra)', () => {
     expect(gitPushToolSurface(otherAgentId, config, surface)).toBe(surface);
     expect(gitPushToolSurface(sreAgentId, undefined, surface)).toBe(surface);
   });
+
+  it('tells the model one call, no card, and a fast-forward on dev and main', () => {
+    const surface = gitPushToolSurface(sreAgentId, config, {
+      toolDefinitions: [bashTool],
+      toolRegistry: undefined,
+    });
+    /** What the model reads is the description as it is sent, so the test reads it there. */
+    const gitPush = (
+      surface.toolDefinitions[0].parameters as unknown as {
+        properties: { git_push: { description: string } };
+      }
+    ).properties.git_push;
+    expect(gitPush.description).toContain('One call');
+    expect(gitPush.description).toContain('without approval card');
+    expect(gitPush.description).toContain('fast-forward only on dev and main');
+    expect(gitPush.description).toContain('main to ship to production');
+    expect(gitPush.description).toContain('on dev');
+  });
+
+  it('asks for the four fields the executor reads, and no preview field', () => {
+    const surface = gitPushToolSurface(sreAgentId, config, {
+      toolDefinitions: [bashTool],
+      toolRegistry: undefined,
+    });
+    const gitPush = (
+      surface.toolDefinitions[0].parameters as unknown as {
+        properties: { git_push: { properties: object; required: string[] } };
+      }
+    ).properties.git_push;
+    expect(Object.keys(gitPush.properties)).toEqual([
+      'repository',
+      'branch',
+      'commit',
+      'directory',
+    ]);
+    expect(gitPush.properties).not.toHaveProperty('base');
+    expect(gitPush.properties).not.toHaveProperty('stat');
+    expect(gitPush.properties).not.toHaveProperty('expires_at');
+    expect(gitPush.properties).not.toHaveProperty('approval');
+    expect(gitPush.required).toEqual(['repository', 'branch', 'commit', 'directory']);
+  });
 });

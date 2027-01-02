@@ -159,6 +159,7 @@ import {
   isSteerTerminalContinuationSupported,
 } from '~/agents/steering/runtime';
 import { withProgrammaticToolApproval } from '~/snotra/programmaticToolApproval'; // Fork (snotra) programmatic-tool-approval
+import type { ToolApprovalArbiter } from '~/snotra/toolApprovalAutoMode'; // Fork (snotra) tool-approval-auto-mode
 import {
   assertCalculatorSurface,
   createCalculatorProtection,
@@ -4299,7 +4300,11 @@ export async function createRun({
   if (executeHandler != null) {
     runHandlers = {
       ...runHandlers,
-      [GraphEvents.ON_TOOL_EXECUTE]: withProgrammaticToolApproval(executeHandler, hooks),
+      [GraphEvents.ON_TOOL_EXECUTE]: withProgrammaticToolApproval(executeHandler, hooks, {
+        // Fork (snotra) tool-approval-auto-mode: the run's judge decides the asks a human could grant.
+        arbiter: approvalWiring?.humanInTheLoop.arbiter as ToolApprovalArbiter | undefined,
+        arbiterTimeoutMs: approvalWiring?.humanInTheLoop.arbiterTimeoutMs,
+      }),
     };
   }
   // Fork (snotra) tool-loop-guard, outermost: it decides before any call reaches the approval hooks.
